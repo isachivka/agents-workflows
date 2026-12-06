@@ -9,8 +9,8 @@ test("a role's agent is told by its spawn command", () => {
 });
 
 test("skills are named the way the agent loads them: /name, $name for Codex", () => {
-  assert.deepEqual(skillRefs(["deliver", "bos:peer-chat"], "claude"), ["/deliver", "/bos:peer-chat"]);
-  assert.deepEqual(skillRefs(["deliver", "bos:peer-chat"], "codex"), ["$deliver", "$bos:peer-chat"]);
+  assert.deepEqual(skillRefs(["deliver", "bos:agterm-ask"], "claude"), ["/deliver", "/bos:agterm-ask"]);
+  assert.deepEqual(skillRefs(["deliver", "bos:agterm-ask"], "codex"), ["$deliver", "$bos:agterm-ask"]);
   assert.deepEqual(skillRefs(["deliver"], "other"), ["/deliver"]);
 });
 
