@@ -105,7 +105,7 @@ test("step files need frontmatter with summary and a body", () => {
 
 test("a step names the skills its agent should have loaded", () => {
   assert.deepEqual(step("x").skills, []);
-  assert.deepEqual(parseStep("x", "---\nsummary: s\nskills: [deliver, bos:peer-chat]\n---\nDo it.\n").skills, ["deliver", "bos:peer-chat"]);
+  assert.deepEqual(parseStep("x", "---\nsummary: s\nskills: [deliver, bos:agterm-ask]\n---\nDo it.\n").skills, ["deliver", "bos:agterm-ask"]);
   assert.deepEqual(errorsOf(() => parseStep("x", "---\nsummary: s\nskills: deliver\n---\nDo it.\n")), ["skills must be a list of skill names (deliver, plugin:skill)"]);
   assert.deepEqual(errorsOf(() => parseStep("x", "---\nsummary: s\nskills: [\"/deliver\"]\n---\nDo it.\n")), ["skills must be a list of skill names (deliver, plugin:skill)"]);
   assert.deepEqual(splitStep("---\nsummary: s\nskills: [aqa]\n---\nbody\n").skills, ["aqa"]);
