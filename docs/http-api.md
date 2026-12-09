@@ -48,7 +48,7 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 | POST | `/api/runs/:id/ping` | | `{run}`; types a request to nudge whoever the current step waits on (a review, a merge) into the step's agent, or any agent of the run with a session for a human step; the run does not change. Refused (409) unless the run is running and its current step waits for an event |
 | POST | `/api/runs/:id/nest` | `{process}` | `{run}` of the nested run; starts `process` in the run's current `inner` entry, on that entry's agent. Refused (409) when the run is not waiting on a bare `inner`, or the process cannot run there (no matching role, invalid, repeating); the `inner` keeps waiting |
 | POST | `/api/runs/:id/vars` | `{vars: {k: v}}` | `{run}` |
-| POST | `/api/runs/:id/entries/:entry/done` · `/failed` | `{note?, evidence?}` | `{run}`; closes the entry as the human (`failed` needs a note) |
+| POST | `/api/runs/:id/entries/:entry/done` · `/failed` | `{note?, evidence?, iteration?, attempt?}` | `{run}`; closes the entry as the human (`failed` needs a note). `iteration` and `attempt` (the run's `iteration` and `currentAttempt` the person saw) pin it: when the run has moved on to another round or attempt, it is refused instead of closing that one. The UI always sends them |
 | POST | `/api/runs/:id/entries/:entry/skip` | `{note}` | `{run}`; a skip needs a reason |
 | POST | `/api/runs/:id/entries/:entry/retry` · `/goto` | | `{run}` |
 | POST | `/api/runs/:id/reopen` | `{entry, note?}` | `{run}`; an ended run back to work at `entry`, its agents asleep with their conversations until the run next needs them (`flow reopen`). 409 on an open run (`goto` there; a `goto` on an ended run is refused and points here), a nested run, an unknown entry |
@@ -58,7 +58,7 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 | POST | `/api/runs/:id/roles/:role/respawn` | | `{run}`; a new agent takes the role's step, and the agterm session it replaces is closed |
 | POST | `/api/runs/:id/roles/:role/restore` | | `{session}`; reopens the role's conversation in a new agterm session and focuses it: Claude with `<spawn> --resume <id>` (found in `~/.claude/projects`), Codex with `<spawn> resume <id>` (found in `~/.codex/sessions`), by the step lines flowd typed into it; an open session is just focused. The run does not change, except that a role asleep (`hibernate`) is bound to the new session: awake again. 409 when the role is not Claude or Codex in agterm, or no conversation is found |
 
-`RunSummary`: `{id, name, label, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind,
+`RunSummary`: `{id, name, label, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
 waitingOn, roles, vars, needsYou, agentWait, waitUntil, parent, child, heldBy, queue, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as

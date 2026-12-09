@@ -122,7 +122,7 @@ function WaitingCard({ r, now }) {
   const cur = currentEntry(r);
   const url = prUrl(r.vars);
   const sid = cur && cur.role && cur.role !== "human" ? r.roles[cur.role] : null;
-  const post = (path) => attempt(() => api("POST", `/api/runs/${enc(r.id)}${path}`, {}), setErr);
+  const post = (path, body = {}) => attempt(() => api("POST", `/api/runs/${enc(r.id)}${path}`, body), setErr);
   const about = runTitle(r);
   return html`<article class="box you">
     <div class="meta"><${Pill} tone="you">${d.tag}<//>${cardLabel(r, about) && html`<span class="muted small">${cardLabel(r, about)}</span>`}
@@ -134,7 +134,7 @@ function WaitingCard({ r, now }) {
     <div class="acts">
       ${url && html`<a class="btn ${s === "human" ? "primary" : ""}" href=${url} target="_blank" rel="noreferrer">${t("act.openPr")}<${Icon} name="external" /></a>`}
       <${WorkLinks} vars=${r.vars} />
-      ${s === "human" && !r.waitingOn && html`<button class="btn ${url ? "" : "primary"}" onClick=${post(`/entries/${enc(cur.id)}/done`)}>${t("act.done")}</button>`}
+      ${s === "human" && !r.waitingOn && html`<button class="btn ${url ? "" : "primary"}" onClick=${post(`/entries/${enc(cur.id)}/done`, pinned(r))}>${t("act.done")}</button>`}
       ${(s === "failed" || s === "stopped") && html`<a class="btn primary" href="#/run/${enc(r.id)}">${t("act.sortOut")}</a>`}
       ${s === "failed" && html`<button class="btn" onClick=${post(`/entries/${enc(cur.id)}/retry`)}>${t("act.retry")}</button>`}
       ${s === "agentAsks" && sid && html`<button class="btn primary" onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: cur.role })}</button>`}
@@ -288,6 +288,9 @@ function ProcessLine({ name }) {
   return html`<p class="muted">${p ? `${p.description} ` : ""}<a href="#/process/${enc(name)}">${t("run.howProcess")}</a></p>`;
 }
 
+/** The round and attempt a Done was clicked on: a second click arrives too late and is refused, not counted for the next round. */
+const pinned = (r) => ({ iteration: r.iteration, attempt: r.currentAttempt ?? undefined });
+
 function Decide({ r, s, d, post, setErr, stop }) {
   const cur = currentEntry(r);
   const sid = cur && cur.role && cur.role !== "human" ? r.roles[cur.role] : null;
@@ -335,7 +338,7 @@ function HumanStep({ r, cur, post, detail }) {
       <${WorkLinks} vars=${r.vars} />
       ${r.waitingOn
         ? html`<p class="muted">${detail}</p>`
-        : html`<button class="btn primary" onClick=${post(`/entries/${enc(cur.id)}/done`)}>${t("act.done")}</button>`}
+        : html`<button class="btn primary" onClick=${post(`/entries/${enc(cur.id)}/done`, pinned(r))}>${t("act.done")}</button>`}
     </div>`;
 }
 
@@ -344,7 +347,7 @@ function OtherOptions({ r, cur, post }) {
   const [target, setTarget] = useState("");
   const [sess, setSess] = useState("");
   return html`<details class="more"><summary>${t("run.otherOptions")}</summary><div class="ov">
-    <div><button class="btn" onClick=${post(`/entries/${enc(cur.id)}/done`)}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
+    <div><button class="btn" onClick=${post(`/entries/${enc(cur.id)}/done`, pinned(r))}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
     <div><select value=${target} onChange=${(e) => setTarget(e.target.value)}>
         <option value="">${t("act.goto")}</option>
         ${r.plan.map((e, i) => html`<option value=${e.id}>${i + 1}. ${entryPhrase(e)}</option>`)}</select>
@@ -448,7 +451,7 @@ function Current({ r, e, now, post, setErr, live, quiet }) {
     ${sid && html`<div class="acts"><button class=${`btn${quiet ? "" : " primary"}`} onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: e.role })}</button></div>`}
     ${(e.kind === "agent" || e.kind === "human") && html`<${PromptFold} run=${r.id} entry=${e.id} step=${e.step} label=${e.kind === "agent" ? t("run.toldAgent") : t("proc.toldHuman")} />`}
     ${live && !quiet && html`<details class="more"><summary>${t("run.stepIn")}</summary><div class="ov">
-      <div><button class="btn" onClick=${post(`${path}/done`)}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
+      <div><button class="btn" onClick=${post(`${path}/done`, pinned(r))}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
       <div><button class="btn" onClick=${post(`${path}/retry`)}>${t("run.startAgain")}</button><span class="muted small">${t("why.restart")}</span></div>
       <div><input class="grow" placeholder=${t("skip.reason")} value=${why} onInput=${(ev) => setWhy(ev.target.value)} />
         <button class="btn" disabled=${!why.trim()} onClick=${post(`${path}/skip`, { note: why.trim() })}>${t("act.skip")}</button></div>

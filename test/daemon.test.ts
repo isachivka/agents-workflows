@@ -1801,3 +1801,32 @@ test("hibernate never closes an agent waiting for the person: flow wait --human,
   await q.f.close();
   resetSubs();
 });
+
+
+test("two quick Done clicks on a repeating human step close one round, not two", async () => {
+  const { f } = await startFlowd(makeHome({ ...STEP_FILES, ...proc("  - {step: c, role: human}\n", "repeat: true\n") }));
+  await f.submit(start("p"));
+  await settle(f);
+  const done = { type: "entry.report", data: { run: "p#1", entry: "c", outcome: "done", by: "human", iteration: 1, attempt: 1 }, source: "ui" };
+  assert.deepEqual(await f.submit(done), { run: "p#1" });
+  assert.match((await f.submit(done)).error!, /round 1 .*over/);
+  const run = f.store.getRun("p#1")!;
+  assert.equal(run.iteration, 2);
+  assert.equal(run.entries.c.status, "active");
+  await f.close();
+});
+
+test("a retry before the step's line went out types only the new line", async () => {
+  const { f, agterm, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+  await f.submit(status("S1", "active")); // mid-turn: the first line waits in the outbox
+  await f.submit(start("p", { pm: "S1" }));
+  await settle(f);
+  assert.deepEqual(agterm.typed(), []);
+  await f.submit({ type: "entry.retry", run: "p#1", entry: "b", data: {}, source: "ui" });
+  await f.submit(status("S1", "completed"));
+  for (let i = 0; i < 3; i++) { clock.t += 3_000; await settle(f); }
+  assert.deepEqual(agterm.typed(), ["type S1 ▶ flow: step b · p#1 it.1 — run `flow show` for the instructions"]);
+  assert.equal(f.store.getRun("p#1")!.entries.b.attempts, 2);
+  assert.deepEqual(f.store.pendingOutbox(), []);
+  await f.close();
+});

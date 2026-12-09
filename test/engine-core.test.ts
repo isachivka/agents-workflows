@@ -240,3 +240,39 @@ test("run.date is the local day the run started", () => {
   s.send({ kind: "start" });
   assert.equal((renderData(s.run).run as any).date, "2026-10-08");
 });
+
+
+test("a report pinned to a round that is over is refused and leaves the next round open", () => {
+  const s = new Sim(ONE_ROLE("  - {step: b, role: human}\n", "repeat: true\n"), STEPS).send({ kind: "start" });
+  const done1 = { kind: "report", entry: "b", outcome: "done", by: "human", iteration: 1, attempt: 1 } as const;
+  s.send(done1);
+  assert.equal(s.error, undefined);
+  assert.equal(s.run.iteration, 2);
+  s.send(done1); // the same click again: it meant round 1
+  assert.match(s.error!, /round 1 .*over/);
+  assert.equal(s.run.iteration, 2);
+  assert.equal(s.status("b"), "active");
+  s.send({ ...done1, iteration: 2 });
+  assert.equal(s.error, undefined);
+  assert.equal(s.run.iteration, 3);
+  s.send(rep("b", "done", "human")); // unpinned, as from the CLI: closes the current round as before
+  assert.equal(s.run.iteration, 4);
+});
+
+test("a report pinned to an earlier attempt is refused after a retry", () => {
+  const s = new Sim(ONE_ROLE("  - {step: b, role: human}\n  - {step: c, role: human}\n"), STEPS).send({ kind: "start" });
+  s.send({ kind: "retry", entry: "b" });
+  assert.equal(s.run.entries.b.attempts, 2);
+  s.send({ kind: "report", entry: "b", outcome: "done", by: "human", iteration: 1, attempt: 1 });
+  assert.match(s.error!, /attempt 1 .*over/);
+  assert.equal(s.status("b"), "active");
+  s.send({ kind: "report", entry: "b", outcome: "done", by: "human", iteration: 1, attempt: 2 });
+  assert.equal(s.run.current, "c");
+});
+
+test("a step's line carries the round and attempt it was written for", () => {
+  const s = new Sim(ONE_ROLE("  - {step: b, role: pm}\n"), STEPS).send({ kind: "start" });
+  assert.deepEqual(s.actions.filter((a) => a.kind === "deliver").map((a) => a.kind === "deliver" && a.pass), ["1.1"]);
+  s.send({ kind: "retry", entry: "b" });
+  assert.deepEqual(s.actions.filter((a) => a.kind === "deliver").map((a) => a.kind === "deliver" && a.pass), ["1.2"]);
+});

@@ -33,6 +33,9 @@ export function formatDuration(ms: number): string {
 export const notStartedText = (entry: string) =>
   `${entry}: the agent has not started 2 min after its line was delivered — look at its terminal (a trust or login prompt, an error)`;
 
+/** Which round and attempt of an entry a line or a report belongs to. */
+export const passOf = (run: RunState, entry: string): string => `${run.iteration}.${run.entries[entry]?.attempts ?? 0}`;
+
 export const blankEntry = (): EntryState => ({ status: "pending", attempts: 0, failures: 0, sawActive: false, reminded: 0 });
 
 export function newRun(id: string, p: Process, bind: Record<string, string> = {}): RunState {
@@ -191,7 +194,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
   const byId = (id: string) => p.entries.find((e) => e.id === id);
   const st = (id: string) => run.entries[id];
   const deliver = (role: string, text: string, entry?: string) => {
-    actions.push(entry ? { kind: "deliver", role, text, entry } : { kind: "deliver", role, text });
+    actions.push(entry ? { kind: "deliver", role, text, entry, pass: passOf(run, entry) } : { kind: "deliver", role, text });
   };
   let iterationsEnded = 0;
 
@@ -428,6 +431,12 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
     case "report": {
       if (input.entry !== curId) return fail(`step ${input.entry} is not the current step (current: ${curId ?? "none"})`);
       const s = st(curId);
+      if (input.iteration !== undefined && input.iteration !== run.iteration) {
+        return fail(`step ${curId} of round ${input.iteration} is already over (the run is on round ${run.iteration}); reload to see where it is`);
+      }
+      if (input.attempt !== undefined && input.attempt !== s.attempts) {
+        return fail(`step ${curId} attempt ${input.attempt} is already over (it is on attempt ${s.attempts}); reload to see where it is`);
+      }
       if (input.by === "agent") {
         if (cur!.kind === "human") return fail(`${curId} is the human's step; a human closes it`);
         // its own failed step is still current only when the run stopped on it; the agent gets a

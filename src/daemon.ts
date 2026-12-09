@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Cron } from "croner";
 import { linkedDirs, linkedState, loadDefs, type DefCtx } from "./defs.ts";
-import { formatDuration, matches, missingProcess, newRun, ordinal, renderData, renderPrompt, renderWith, step } from "./engine.ts";
+import { formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
 import { expandHome, shq, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
 import { findClaudeSession, findCodexSession } from "./transcripts.ts";
@@ -84,6 +84,8 @@ export interface RunSummary {
   /** who paused it: "off" (flows is off), "pause_on" (its process's switch), null (the person) */
   pausedBy: string | null;
   current: string | null; currentStatus: string | null; currentKind: string | null; waitingOn: string | null;
+  /** how many times the current entry has been started in this round: a Done from the UI names it, with `iteration` */
+  currentAttempt: number | null;
   roles: Record<string, string | null>; vars: Record<string, string>; needsYou: boolean;
   agentWait: { note: string; human: boolean; since: number } | null;
   /** the current entry is a pause: when it ends (ms) */
@@ -712,7 +714,8 @@ export class Flowd {
           const foreign = this.foreignAgent(d, t);
           if (foreign) return { error: foreign };
         }
-        return this.apply(t.run, { kind: "report", entry: t.entry, outcome, note: str(d.note), evidence: str(d.evidence), by });
+        const pin = (v: unknown) => (typeof v === "number" && Number.isInteger(v) ? v : undefined);
+        return this.apply(t.run, { kind: "report", entry: t.entry, outcome, note: str(d.note), evidence: str(d.evidence), by, iteration: pin(d.iteration), attempt: pin(d.attempt) });
       }
       case "entry.wait": {
         const t = this.resolveTarget(d);
@@ -1326,7 +1329,7 @@ export class Flowd {
     this.store.tx(() => {
       this.store.saveRun(res.run, this.now());
       for (const a of res.actions) {
-        if (a.kind === "deliver") this.store.enqueue(runId, a.role, a.text, a.entry ?? null, this.now());
+        if (a.kind === "deliver") this.store.enqueue(runId, a.role, a.text, a.entry ?? null, this.now(), false, a.pass ?? null);
         if (a.kind === "emit") emitted.push(this.store.addEvent(a.event, this.now()));
       }
       if (res.run.status === "stopped") this.store.dropOutbox(runId);
@@ -1490,8 +1493,10 @@ export class Flowd {
       // a done run still types its last session action (a final type or clear) into a live session
       const finished = run && TERMINAL.includes(run.status) && (run.status === "stopped" || row.entry_id || !run.roles[row.role]);
       if (!run || finished) { this.store.markSent(row.id, this.now()); continue; }
-      if (row.entry_id && (run.current !== row.entry_id || run.entries[row.entry_id]?.status !== "active")) {
-        this.store.markSent(row.id, this.now()); // stale: the step moved on before its line went out
+      // stale: the step moved on before its line went out, or was started again (retry, a new round) and
+      // has a newer line of its own
+      if (row.entry_id && (run.current !== row.entry_id || run.entries[row.entry_id]?.status !== "active" || (row.pass !== null && row.pass !== passOf(run, row.entry_id)))) {
+        this.store.markSent(row.id, this.now());
         continue;
       }
       // a /clear for an agent that is gone: a new one starts clean anyway, and spawned with "/clear" as its
@@ -1911,7 +1916,7 @@ export class Flowd {
     const times = this.store.runTimes(run.id);
     return {
       id: run.id, name: this.nameOf(run), label: p?.label ?? run.process, process: run.process, asleep: Object.keys(run.asleep ?? {}), iteration: run.iteration, status: run.status, pausedBy: run.pausedBy ?? null, reason: run.reason ?? null,
-      current: run.current, currentStatus: s?.status ?? null, currentKind: cur?.kind ?? null,
+      current: run.current, currentStatus: s?.status ?? null, currentKind: cur?.kind ?? null, currentAttempt: s?.attempts ?? null,
       waitingOn: s?.status === "waiting" && !s.queued ? cur?.waitFor?.on ?? null : null,
       roles: run.roles, vars: run.vars,
       needsYou: this.needsYou(run),

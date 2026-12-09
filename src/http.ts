@@ -262,7 +262,7 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
     ["POST", /^\/api\/runs\/([^/]+)\/vars$/, ([id], b) => submit({ type: "run.set", run: id, data: { vars: b.vars ?? {} }, source: "ui" })],
     ["POST", /^\/api\/runs\/([^/]+)\/entries\/([^/]+)\/(done|failed|skip|retry|goto)$/, ([id, entry, verb], b) =>
       submit(verb === "done" || verb === "failed"
-        ? { type: "entry.report", data: { run: id, entry, outcome: verb, note: b.note, evidence: b.evidence, by: "human" }, source: "ui" }
+        ? { type: "entry.report", data: { run: id, entry, outcome: verb, note: b.note, evidence: b.evidence, by: "human", iteration: b.iteration, attempt: b.attempt }, source: "ui" }
         : { type: `entry.${verb}`, run: id, entry, data: { note: b.note }, source: "ui" })],
     ["GET", /^\/api\/runs\/([^/]+)\/entries\/([^/]+)\/prompt$/, ([id, entry]) => {
       const r = f.show({ run: id, entry });

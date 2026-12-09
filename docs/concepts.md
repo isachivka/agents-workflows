@@ -76,7 +76,8 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   caret, not the screen text: after a turn Claude Code draws a greyed suggestion in the empty
   input box, which the screen text cannot tell from typed text. Send or clear the draft and the
   line goes out within a second. When the caret cannot be read, the line goes out as before.
-- A line whose step moved on before it went out is dropped.
+- A line whose step moved on before it went out is dropped, and so is one written for an earlier round or
+  attempt of the same step (a retry before the first line went out): only the newest line is typed.
 - Besides step lines a session can get notices that ask nothing of the step: its place in a
   run queue, or a ping. The UI's **Ping** button, on a run whose step waits for an event (a
   review, a merge, CI), types a line asking the agent to nudge whoever the run waits on, with the

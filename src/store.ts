@@ -7,7 +7,8 @@ import type { Answer, FlowEvent, Question, RunState } from "./types.ts";
 
 export interface StoredEvent extends FlowEvent { id: number; ts: number; processed: boolean }
 /** `person`: a line a person wrote (a chat message, an answer), typed even while the run is held */
-export interface OutboxRow { id: number; run_id: string; role: string; text: string; entry_id: string | null; created: number; attempts: number; person: boolean }
+/** `pass`: for a step's line, the round and attempt of the step it was written for (engine `passOf`) */
+export interface OutboxRow { id: number; run_id: string; role: string; text: string; entry_id: string | null; created: number; attempts: number; person: boolean; pass: string | null }
 
 export function statePath(): string {
   return process.env.FLOWS_STATE || join(homedir(), ".local", "state", "flows", "flows.db");
@@ -76,6 +77,7 @@ export class Store {
     if (!questionCols.some((c) => c.name === "closed")) this.db.exec("ALTER TABLE questions ADD COLUMN closed REAL");
     const outboxCols = this.db.prepare("PRAGMA table_info(outbox)").all() as Row[];
     if (!outboxCols.some((c) => c.name === "person")) this.db.exec("ALTER TABLE outbox ADD COLUMN person INTEGER NOT NULL DEFAULT 0");
+    if (!outboxCols.some((c) => c.name === "pass")) this.db.exec("ALTER TABLE outbox ADD COLUMN pass TEXT");
   }
 
   close(): void { this.db.close(); }
@@ -187,16 +189,16 @@ export class Store {
     else this.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
   }
 
-  enqueue(runId: string, role: string, text: string, entry: string | null = null, now = Date.now(), person = false): number {
-    const r = this.db.prepare("INSERT INTO outbox (run_id, role, text, entry_id, created, person) VALUES (?, ?, ?, ?, ?, ?)").run(runId, role, text, entry, now, person ? 1 : 0);
+  enqueue(runId: string, role: string, text: string, entry: string | null = null, now = Date.now(), person = false, pass: string | null = null): number {
+    const r = this.db.prepare("INSERT INTO outbox (run_id, role, text, entry_id, created, person, pass) VALUES (?, ?, ?, ?, ?, ?, ?)").run(runId, role, text, entry, now, person ? 1 : 0, pass);
     return Number(r.lastInsertRowid);
   }
 
   pendingOutbox(): OutboxRow[] {
-    const rows = this.db.prepare("SELECT id, run_id, role, text, entry_id, created, attempts, person FROM outbox WHERE sent IS NULL ORDER BY id").all() as Row[];
+    const rows = this.db.prepare("SELECT id, run_id, role, text, entry_id, created, attempts, person, pass FROM outbox WHERE sent IS NULL ORDER BY id").all() as Row[];
     return rows.map((r) => ({
       id: Number(r.id), run_id: r.run_id, role: r.role, text: r.text, entry_id: r.entry_id ?? null,
-      created: Number(r.created), attempts: Number(r.attempts), person: Number(r.person) === 1,
+      created: Number(r.created), attempts: Number(r.attempts), person: Number(r.person) === 1, pass: r.pass ?? null,
     }));
   }
 

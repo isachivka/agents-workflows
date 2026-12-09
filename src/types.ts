@@ -181,7 +181,8 @@ export type SessionStatus = "active" | "completed" | "idle" | "blocked" | "close
 
 export type Input =
   | { kind: "start"; event?: FlowEvent; vars?: Record<string, string> }
-  | { kind: "report"; entry: string; outcome: Outcome; note?: string; evidence?: string; by: "agent" | "human" | "system" }
+  /** `iteration` and `attempt` pin a report to the round and attempt it was meant for (the UI sends them), so a repeated click cannot close the next one */
+  | { kind: "report"; entry: string; outcome: Outcome; note?: string; evidence?: string; by: "agent" | "human" | "system"; iteration?: number; attempt?: number }
   | { kind: "skip"; entry: string; note: string }
   | { kind: "goto"; entry: string }
   /** an ended run back to work at entry: roles not in `keep` are unbound, those in `asleep` sleep with their conversation */
@@ -208,7 +209,8 @@ export type Input =
   | { kind: "wait"; entry: string; note: string; human: boolean; sessionActive: boolean };
 
 export type Action =
-  | { kind: "deliver"; role: string; text: string; entry?: string }
+  /** `pass`: the round and attempt of `entry` the line was written for (`passOf`); a line from an earlier one is not typed */
+  | { kind: "deliver"; role: string; text: string; entry?: string; pass?: string }
   | { kind: "watch"; entry: string; waitFor: WaitFor; previous?: { type: string; data: Dict } }
   | { kind: "unwatch"; entry: string }
   | { kind: "plugin-action"; entry: string; name: string; with: Dict }
