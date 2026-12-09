@@ -223,3 +223,24 @@ test("a chosen-ahead chain goes on down; an inner already passed is busy as befo
     "pm is busy with early#1 at step b; a nested process can start when it reaches inner");
   await past.f.close();
 });
+
+
+const PAIR = { "processes/pair.yaml": "description: d\ncwd: /tmp\nroles: {pm: {spawn: claude}, peer: {spawn: claude}}\nsteps:\n  - {step: b, role: pm}\n  - {step: c, role: peer}\n" };
+
+test("one session for two roles of the run being started is refused before anything changes, the choice for a parent's inner too", async () => {
+  const t = await startFlowd(makeHome({ ...HOME, ...PAIR }));
+  t.agterm.addSession("S1", "S2");
+  assert.equal((await t.f.submit(start("pair", { pm: "S2", peer: "S2" }))).error,
+    "session S2 is given to two roles of pair, pm and peer: one session plays one role of a run; bind the other role to another session or leave it for flowd to spawn");
+  assert.equal(t.f.store.openRuns().length, 0);
+  // S1 is outer's, before its inner: a start on S1 would be the choice for that inner, but not a doubled one
+  await t.f.submit(start("outer", { pm: "S1" }));
+  await settle(t.f);
+  assert.equal((await t.f.submit(start("pair", { pm: "S1", peer: "S1" }))).error,
+    "session S1 is given to two roles of pair, pm and peer: one session plays one role of a run; bind the other role to another session or leave it for flowd to spawn");
+  assert.equal(t.f.store.getRun("outer#1")!.inner, undefined);
+  assert.deepEqual(t.f.store.openRuns().map((r) => r.id), ["outer#1"]);
+  // the same session lent to a nested run in one role is as before
+  assert.deepEqual(await t.f.submit(start("pair", { pm: "S1" })), { run: "outer#1", nests: { process: "pair", in: "outer#1" } });
+  await t.f.close();
+});

@@ -101,6 +101,9 @@ for both "none" and "refused" is enough: `flow ls --process "$FLOW_PROCESS" --st
   anywhere else it is refused. A nested process may not `do: clear` the borrowed role (use
   `compact`), and a `repeat: true` process cannot run nested.
 
+- One session plays one role of a run: `flow start p --bind lead=S --bind peer=S` (or a rebind of a
+  second role to S) is refused, since `flow` finds a session's step by its role. Two agents in one
+  terminal are `beside` (the split pane is its own session); one agent doing both jobs is one role.
 - Two entries with the same `step` or `do` need explicit ids: `{id: clear-lead, do: clear, role: lead}`.
   An explicit id is lowercase letters, digits and dashes (`review-pr`, never `review pr`): it is typed
   in `--step` and goes into the agent's line. `flow check` names the fix.

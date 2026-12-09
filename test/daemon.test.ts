@@ -1901,3 +1901,19 @@ test("a human report must name its run and step: from an agent's session without
   assert.equal(f.store.getRun("p#1")!.status, "done");
   await f.close();
 });
+
+
+test("a rebind may not give a session a second role of the same run; the same role again, or another run's lending, is as before", async () => {
+  const pair = { "processes/pair.yaml": "description: d\ncwd: /tmp\nroles: {pm: {spawn: claude}, peer: {spawn: claude}}\nsteps:\n  - {step: b, role: pm}\n  - {step: c, role: peer}\n" };
+  const { f } = await startFlowd(makeHome({ ...STEP_FILES, ...pair }), { agterm: new FakeAgterm().addSession("S1", "S2") });
+  await f.submit(start("pair", { pm: "S1" }));
+  await settle(f);
+  const bind = (role: string, session: string) => f.submit({ type: "role.bind", run: "pair#1", data: { role, session, by: "human" }, source: "ui" });
+  assert.equal((await bind("peer", "S1")).error,
+    "session S1 is already pm of pair#1: one session plays one role of a run; bind peer to another session or leave it for flowd to spawn");
+  assert.equal(f.store.getRun("pair#1")!.roles.peer, null);
+  assert.deepEqual(await bind("pm", "S1"), { run: "pair#1" });
+  assert.deepEqual(await bind("peer", "S2"), { run: "pair#1" });
+  assert.deepEqual(f.store.getRun("pair#1")!.roles, { pm: "S1", peer: "S2" });
+  await f.close();
+});

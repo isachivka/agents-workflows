@@ -207,7 +207,8 @@ session id; unbound roles are spawned when their first line is due. `--var` (rep
 variables before the first entry starts, so its prompt and a role's `name:` can read them; a value
 may hold spaces and `=`: `flow start triage --var title="Fix the login timeout" --var item=42`. In
 a repeating process they last for the first iteration, like any vars. Refused when the process is
-invalid or a session is bound to another open run — unless that run stands on an `inner` entry
+invalid, when one session is given to two roles (`--bind a=S --bind b=S`: a session plays one
+role of a run), or a session is bound to another open run — unless that run stands on an `inner` entry
 lending that session's agent: then the new run is nested there (see "Nested runs" in
 [processes.md](processes.md)) and starts with a copy of that run's vars. When that run has not
 reached its `inner` yet, the start is the choice for it: it prints

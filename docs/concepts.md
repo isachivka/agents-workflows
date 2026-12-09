@@ -136,6 +136,10 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   caller. The exception is a nested run: a run standing on an `inner` entry lends its session to
   one more run, which sits on top of it until it ends. The session's events and commands go to the
   top run (`store.runBySession`). See "Nested runs" in [processes](processes.md).
+- A session plays one role of a run: `flow` finds a session's step by its role, so a start that
+  gives one session two roles, or a rebind of a second role to a session that already holds one,
+  is refused (`session S1 is already pm of p#1: one session plays one role of a run; …`). Lending
+  a session to a nested run is a different run and stays as it is.
 - A closed session unbinds its role. The run stops (`role <role> session closed`) only if that
   role was in the middle of a step; otherwise its next line spawns a new session.
 - **Respawn** forgets the session (the next line spawns a new one); **rebind** points the role at

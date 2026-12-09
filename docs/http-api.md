@@ -54,7 +54,7 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 | POST | `/api/runs/:id/reopen` | `{entry, note?}` | `{run}`; an ended run back to work at `entry`, its agents asleep with their conversations until the run next needs them (`flow reopen`). 409 on an open run (`goto` there; a `goto` on an ended run is refused and points here), a nested run, an unknown entry |
 | POST | `/api/skip` | `{session? \| run?, note}` | `{run}`; skips the current step of `run`, or of the session's top run (`flow skip`) |
 | GET | `/api/runs/:id/entries/:entry/prompt` | | `{text}`, what `flow show` prints for that entry |
-| POST | `/api/runs/:id/roles/:role/rebind` | `{session}` | `{run}` |
+| POST | `/api/runs/:id/roles/:role/rebind` | `{session}` | `{run}`. 409 when the session holds another role of this run (one session plays one role of a run) or is bound to another open run |
 | POST | `/api/runs/:id/roles/:role/respawn` | | `{run}`; a new agent takes the role's step, and the agterm session it replaces is closed |
 | POST | `/api/runs/:id/roles/:role/restore` | | `{session}`; reopens the role's conversation in a new agterm session and focuses it: Claude with `<spawn> --resume <id>` (found in `~/.claude/projects`), Codex with `<spawn> resume <id>` (found in `~/.codex/sessions`), by the step lines flowd typed into it; an open session is just focused. The run does not change, except that a role asleep (`hibernate`) is bound to the new session: awake again. 409 when the role is not Claude or Codex in agterm, or no conversation is found |
 

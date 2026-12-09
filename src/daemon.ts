@@ -778,6 +778,10 @@ export class Flowd {
         const session = str(d.session) ?? null;
         const by = d.by === "spawn" ? "spawn" : "human";
         if (session && by === "human") {
+          const role = String(d.role ?? "");
+          const target = this.store.getRun(run);
+          const other = target ? Object.keys(target.roles).find((k) => k !== role && target.roles[k] === session) : undefined;
+          if (other) return { error: `session ${session} is already ${other} of ${run}: one session plays one role of a run; bind ${role} to another session or leave it for flowd to spawn` };
           const taken = this.store.runBySession(session);
           if (taken && taken.run.id !== run) return { error: `session ${session} is already bound to ${taken.run.id}` };
         }
@@ -882,6 +886,14 @@ export class Flowd {
     const why = this.defs.invalid[`process:${name}`];
     // an invalid edit's last good version serves the runs it has, not new ones
     if (!p || why) return { error: `no valid process ${name}${why ? `: ${why.join("; ")}` : ""}` };
+    // one session plays one role of a run: flow finds a session's step by its role, so a second role there
+    // could never be reported. Checked first, before a start becomes the choice for a parent's inner.
+    const roleOf = new Map<string, string>();
+    for (const [role, session] of Object.entries(bind)) {
+      const other = roleOf.get(session);
+      if (other) return { error: `session ${session} is given to two roles of ${name}, ${other} and ${role}: one session plays one role of a run; bind the other role to another session or leave it for flowd to spawn` };
+      roleOf.set(session, role);
+    }
     const chainError = this.chainError(name, opts.inner ?? []);
     if (chainError) return { error: chainError };
     let parent = opts.parent;
