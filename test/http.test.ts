@@ -130,6 +130,18 @@ test("the switch: read it, turn it off and on, refuse anything but a boolean", a
   await s.close();
 });
 
+test("a path segment with a broken % escape is a 400 naming the bad address, not a 500", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  await s.call("POST", "/api/runs", { process: "p" });
+  assert.equal((await s.call("GET", "/api/runs/p%231")).status, 200); // a valid escape still decodes
+  for (const [method, path] of [["GET", "/api/runs/%E0"], ["POST", "/api/runs/p%231/entries/%ZZ/done"]] as const) {
+    const r = await s.call(method, path, method === "POST" ? {} : undefined);
+    assert.deepEqual([r.status, r.body], [400, { error: `malformed address: ${path} has a % escape that does not decode; encode the id with encodeURIComponent` }]);
+  }
+  assert.equal((await s.call("GET", "/api/runs/nope")).status, 404); // other errors as before
+  await s.close();
+});
+
 test("static files, unknown routes, bad JSON", async () => {
   const s = await serve({ ...STEP_FILES, ...TWO });
   const index = await s.call("GET", "/");

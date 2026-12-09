@@ -16,8 +16,8 @@ pages out. The web UI and the
   too: a name can be rebound, an IP cannot.
 - Path ids are URI-encoded: run `pr-loop#3` is `/api/runs/pr-loop%233`.
 - Errors: `{"error": "…"}` with **409** (the engine refused, for example `step c is not the
-  current step`), **404** (no such run, process or step, or no route), **400** (bad JSON, a malformed request target, missing
-  `type`); `{"errors": ["…"]}` with **409** (the definition changed on disk since `mtime`),
+  current step`), **404** (no such run, process or step, or no route), **400** (bad JSON, a malformed request target, a path segment
+  whose `%` escape does not decode, missing `type`); `{"errors": ["…"]}` with **409** (the definition changed on disk since `mtime`),
   **422** (the definition is invalid) or **404** (deleting a definition that does not exist). An unexpected error gives **500** `{"error": "…"}`.
 
 ## Definitions

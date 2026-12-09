@@ -396,7 +396,7 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
           throw new HttpError(415, { error: "send the body as application/json" });
         }
         const body = method === "GET" || method === "DELETE" ? {} : await readBody(req);
-        const out = await handler(m.slice(1).map(decodeURIComponent), body, url.searchParams, res);
+        const out = await handler(m.slice(1).map((part) => decodePart(part, url.pathname)), body, url.searchParams, res);
         return send(res, 200, out ?? {});
       }
       if (req.method === "GET" && !url.pathname.startsWith("/api/")) return serveStatic(uiDir, url.pathname, res);
@@ -406,4 +406,13 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       else send(res, 500, { error: e instanceof Error ? e.message : String(e) });
     }
   });
+}
+
+/** A route's path segment, decoded; a broken % escape is the caller's mistake (400), not the server's. */
+function decodePart(part: string, path: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new HttpError(400, { error: `malformed address: ${path} has a % escape that does not decode; encode the id with encodeURIComponent` });
+  }
 }
