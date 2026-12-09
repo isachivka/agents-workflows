@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS events (
   processed INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS events_run ON events(run_id);
 CREATE INDEX IF NOT EXISTS events_unprocessed ON events(processed);
+-- runEvents' other half: without it the OR turns the query into a scan of every event ever stored
+CREATE INDEX IF NOT EXISTS events_data_run ON events(json_extract(data, '$.run'));
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL,
   entry_id TEXT, created REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent REAL);
@@ -38,6 +40,9 @@ CREATE TABLE IF NOT EXISTS questions (
   role TEXT NOT NULL, url TEXT NOT NULL, created REAL NOT NULL, answer TEXT, answered REAL, draft TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
+
+/** A run's events, newest first: by run_id or by data.run, each half served by its own index. */
+export const RUN_EVENTS = "SELECT * FROM events WHERE run_id = ? OR json_extract(data, '$.run') = ? ORDER BY id DESC LIMIT ?";
 
 // node:sqlite rows are untyped records
 type Row = Record<string, any>;
@@ -120,7 +125,7 @@ export class Store {
 
   runEvents(runId: string, limit = 300): StoredEvent[] {
     const rows = this.db
-      .prepare("SELECT * FROM events WHERE run_id = ? OR json_extract(data, '$.run') = ? ORDER BY id DESC LIMIT ?")
+      .prepare(RUN_EVENTS)
       .all(runId, runId, limit) as Row[];
     return rows.map(toEvent);
   }

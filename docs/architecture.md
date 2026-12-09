@@ -82,7 +82,7 @@ flushed every second.
 | Table | Holds |
 |---|---|
 | `runs` | One row per run: id, process, number, status, and the engine's whole run state as JSON (iteration, vars, role bindings, per-entry status, attempts, failures, notes, the waking event, delivery and reminder marks). |
-| `events` | Every event, with its run and entry, outcome, data, source, and whether it was processed. Past iterations are read back from here. |
+| `events` | Every event, with its run and entry, outcome, data, source, and whether it was processed. Past iterations are read back from here. Kept for good (no pruning); a run's events are found through two indexes, on `run_id` and on `data.run`, so reading them does not slow down as the table grows. |
 | `outbox` | Lines to type: run, role (not session: the session is resolved when the line goes out), text, the step it carries and the round and attempt of that step it was written for (`pass`), attempts, when it was sent. |
 | `sessions` | The last agterm status seen per session. |
 

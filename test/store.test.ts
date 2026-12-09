@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Store } from "../src/store.ts";
+import { RUN_EVENTS, Store } from "../src/store.ts";
 import type { RunState } from "../src/types.ts";
 
 const run = (id: string, process = "p", extra: Partial<RunState> = {}): RunState => ({
@@ -148,4 +148,38 @@ test("a login is found by its token's hash until it expires; an expired one is g
   s.addLogin("h3", "5", "Ann", 9_000);
   s.dropLogin("h3");
   assert.equal(s.login("h3", 1_000), null);
+});
+
+test("a run's events are read through indexes: an existing database gets the data.run index on open, rows unchanged", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "flows-idx-")), "flows.db");
+  const s1 = new Store(path);
+  for (let i = 0; i < 40; i++) {
+    s1.addEvent({ type: "agterm.status", data: { session: `S${i}`, status: "active" }, source: "agterm" });
+    s1.addEvent({ type: "entry.report", run: i % 2 ? "p#1" : "q#1", data: {}, source: "cli" });
+    s1.addEvent({ type: "run.nested-end", data: { run: i % 3 ? "p#1" : "q#1" }, source: "flowd" });
+  }
+  s1.close();
+  // a database from before the index: same rows, no index
+  const old = new DatabaseSync(path);
+  old.exec("DROP INDEX IF EXISTS events_data_run");
+  const reference = (run: string, limit: number) =>
+    (old.prepare(`${RUN_EVENTS.replace("FROM events", "FROM events NOT INDEXED")}`).all(run, run, limit) as { id: number }[]).map((r) => Number(r.id));
+  const expected = { p: reference("p#1", 300), q: reference("q#1", 300), p5: reference("p#1", 5) };
+  old.close();
+  assert.equal(expected.p.length, 46); // 20 by run_id, 26 by data.run
+
+  const s2 = new Store(path);
+  const indexes = () => (s2.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+  assert.ok(indexes().includes("events_data_run"));
+  assert.deepEqual(s2.runEvents("p#1").map((e) => e.id), expected.p, "same rows in the same order");
+  assert.deepEqual(s2.runEvents("q#1").map((e) => e.id), expected.q);
+  assert.deepEqual(s2.runEvents("p#1", 5).map((e) => e.id), expected.p5);
+  const plan = (s2.db.prepare(`EXPLAIN QUERY PLAN ${RUN_EVENTS}`).all("p#1", "p#1", 300) as { detail: string }[]).map((r) => r.detail).join(" | ");
+  assert.match(plan, /USING INDEX events_run/);
+  assert.match(plan, /USING INDEX events_data_run/);
+  assert.doesNotMatch(plan, /SCAN events/);
+  s2.close();
+  const s3 = new Store(path); // opening again changes nothing
+  assert.deepEqual(s3.runEvents("p#1").map((e) => e.id), expected.p);
+  s3.close();
 });
