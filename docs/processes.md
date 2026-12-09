@@ -55,7 +55,8 @@ that an event woke has `{{event.*}}`: an agent step or action with its own `wait
 entry of a run that an `on:` trigger started, in its first iteration. A human step's event closes
 it, so its prompt never has one.
 The validator rejects `{{event.*}}` in any other step body or `text` (also on the first entry
-when the process repeats). It does not check `with`, where `{{event.*}}` never works. A manual or
+when the process repeats), and in a string of any `with` (an action's or a `wait_for`'s), where it never
+works: `with` is rendered from the run and its vars only. A manual or
 cron start of a triggered process, or a `goto` back to its first entry, has no event either: the
 step then stops the run with a render error.
 

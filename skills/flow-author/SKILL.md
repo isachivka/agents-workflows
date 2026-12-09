@@ -86,6 +86,8 @@ From the installed copy of this skill, the repo is
   trigger started, in its first iteration (not with `repeat: true`). A detour reached by `goto`
   has no event — have the agent read the state (`gh pr checks {{vars.pr}}`) instead.
   `flow check` reports this.
+- `with` (an action's arguments, a `wait_for`'s parameters) never has `{{event.*}}`, not even on an
+  entry an event woke: use `{{vars.*}}` (a trigger's event data are vars). `flow check` reports it.
 - A missing `{{vars.x}}` stops the run for the user rather than sending a broken prompt: an earlier
   step of the same iteration must `flow set` it.
 - Ad-hoc events need the `signal.` prefix in definitions (`wait_for: signal.deploy-done`);

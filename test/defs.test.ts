@@ -323,3 +323,24 @@ test("linkedState changes when a linked definition's target changes, and not for
   utimesSync(join(repo, "lp.yaml"), new Date(), new Date(Date.now() + 5_000));
   assert.notEqual(linkedState(home), before);
 });
+
+
+test("{{event.*}} in an action's with or a wait_for's with is reported: with never gets an event", () => {
+  const base = (steps: string, extra = "") => `description: d\ncwd: /tmp\n${extra}roles: {pm: {spawn: c}}\nsteps:\n${steps}`;
+  // an action woken by its own wait: its text could read the event, its with cannot
+  assert.deepEqual(errorsOf(() => parseProcess("w", base("  - {do: slack.post, wait_for: gh.merged, with: {text: 'merged {{event.data.pr}}', n: 1}}\n"), ctx)),
+    ["slack.post: with.text uses {{event.*}}, but with is rendered from the run and its vars only, never from an event; use {{vars.*}} (a trigger's event data are vars) or read the event in a step's text"]);
+  // the first entry of a triggered run: its event becomes vars, not {{event.*}} in with
+  assert.deepEqual(errorsOf(() => parseProcess("t", base("  - {do: slack.post, with: {pr: '{{ event.data.pr }}'}}\n", "triggers: [{on: gh.merged}]\n"), ctx)).length, 1);
+  assert.deepEqual(errorsOf(() => parseProcess("v", base("  - {step: pick, role: pm, wait_for: {on: gh.checks, with: {pr: '{{event.data.pr}}'}}}\n"), ctx)),
+    ["pick: wait_for.with.pr uses {{event.*}}, but with is rendered from the run and its vars only, never from an event; use {{vars.*}} (a trigger's event data are vars) or read the event in a step's text"]);
+});
+
+test("with templates over run and vars, nested values and names that merely start with event still pass", () => {
+  const p = parseProcess("ok", `description: d\ncwd: /tmp\ntriggers: [{on: gh.merged}]\nroles: {pm: {spawn: c}}\nsteps:
+  - {do: slack.post, with: {text: '{{run.id}} {{vars.pr}}', nested: {raw: '{{event.data.pr}}'}, n: 2}}
+  - {step: pick, role: pm, wait_for: {on: gh.checks, with: {pr: '{{vars.pr}}'}}}
+  - {do: type, role: pm, text: 'eventful {{ eventual }}'}
+`, ctx);
+  assert.equal(p.entries.length, 3);
+});

@@ -351,6 +351,18 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
       err(`${e.id}: ${e.step ? `step ${e.step}` : "text"} uses {{event.*}}, but only an agent step or action with wait_for (or the first entry of a non-repeating run an on: trigger started) gets an event`);
     }
   }
+  // with (an action's arguments, a wait's parameters) is rendered from the run and its vars only, so
+  // {{event.*}} there fails at run time even on an entry an event woke; only its top-level strings are
+  // rendered, so only those are checked
+  for (const e of entries) {
+    for (const [where, w] of [["with", e.with], ["wait_for.with", e.waitFor?.with]] as const) {
+      for (const [k, v] of Object.entries(w ?? {})) {
+        if (typeof v === "string" && /\{\{\s*event\b/.test(v)) {
+          err(`${e.id}: ${where}.${k} uses {{event.*}}, but with is rendered from the run and its vars only, never from an event; use {{vars.*}} (a trigger's event data are vars) or read the event in a step's text`);
+        }
+      }
+    }
+  }
   const notify = parseNotify(raw.notify, "", err, true);
   if (errors.length) throw new DefError(errors);
   return { name, ...(typeof raw.label === "string" ? { label: raw.label.trim() } : {}), description, cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,

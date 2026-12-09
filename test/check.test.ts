@@ -88,6 +88,15 @@ test("{{event.*}} in a step no event reaches is reported", async () => {
   assert.equal(repeating.ok, false);
 });
 
+test("flow check reports {{event.*}} in a wait_for's with, even on a step an event wakes", async () => {
+  const files = { "steps/a.md": STEP, "steps/fix.md": "---\nsummary: fix\n---\nCI said {{event.data.failed}}.\n" };
+  const yaml = (pr: string) => `description: d\ncwd: /tmp\nroles: {dev: {spawn: claude}}\nsteps:\n  - {step: fix, role: dev, wait_for: {on: gh.checks, with: {pr: "${pr}"}}}\n`;
+  const bad = await checkDefs(home({ ...files, "processes/p.yaml": yaml("{{event.data.pr}}") }));
+  assert.deepEqual(bad.lines, ["process p: fix: wait_for.with.pr uses {{event.*}}, but with is rendered from the run and its vars only, never from an event; use {{vars.*}} (a trigger's event data are vars) or read the event in a step's text"]);
+  const good = await checkDefs(home({ ...files, "processes/p.yaml": yaml("{{vars.pr}}") }));
+  assert.equal(good.ok, true, good.lines.join("\n"));
+});
+
 test("flow check reports two chat adapters set up at once", async () => {
   const adapter = (n: string) => `export default { name: "${n}", chat: { open() { return ""; }, post() {}, close() {} } };`;
   const h = home({ "steps/a.md": STEP, "plugins/tg.ts": adapter("tg"), "plugins/mm.ts": adapter("mm"), "plugins.yaml": "tg: {token: t}\nmm: {url: u}\n" });
