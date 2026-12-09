@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_POLLS, MISSING_POLLS, checksOutcome, countedItems, parseReviewAnswer, pollOnce, pollRepo, reviewOutcome, makeGhPlugin, type Exec } from "../plugins/gh.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { EMPTY_POLLS, MISSING_POLLS, checksOutcome, countedItems, ghExec, parseReviewAnswer, pollOnce, pollRepo, reviewOutcome, makeGhPlugin, type Exec } from "../plugins/gh.ts";
 import type { PluginCtx, PluginEvent } from "../src/plugins.ts";
 
 const fake = (answers: Record<string, { code?: number; stdout?: string; stderr?: string }>): Exec & { calls: string[][]; cwds: (string | undefined)[] } => {
@@ -456,4 +458,21 @@ test("pollOnce checks: a required check of the base's rulesets that never report
   // no access to the rules: as before
   const denied = fake({ ...answers, "api repos/o/r/rules/branches/main": { code: 1, stderr: "HTTP 403" } });
   assert.deepEqual(await pollOnce("checks", "7", denied), { emit: { outcome: "done", data: { failed: [], links: [] } } });
+});
+
+
+test("a gh that cannot start in a missing cwd says which folder is missing, not a bare exit 1", async () => {
+  const missing = join(tmpdir(), "flows-no-such-dir-" + process.pid, "my-repo");
+  const r = await ghExec("/usr/bin/true")(["pr", "list"], missing);
+  assert.notEqual(r.code, 0);
+  assert.equal(r.stderr, `cwd ${missing} does not exist`);
+  await assert.rejects(pollRepo("merged", { with: {}, cwd: missing }, ghExec("/usr/bin/true")), (e: Error) => e.message === `gh pr list: cwd ${missing} does not exist`);
+});
+
+test("gh runs normally in a cwd that exists; a gh that is not installed is named as such", async () => {
+  const ok = await ghExec("/usr/bin/true")(["pr", "list"], tmpdir());
+  assert.deepEqual(ok, { code: 0, stdout: "", stderr: "" });
+  const none = await ghExec("/nonexistent/bin/gh")(["pr", "list"], tmpdir());
+  assert.notEqual(none.code, 0);
+  assert.equal(none.stderr, "/nonexistent/bin/gh is not installed or not on PATH");
 });

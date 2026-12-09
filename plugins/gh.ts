@@ -1,17 +1,24 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import type { Plugin, PluginCtx, Watch } from "../src/plugins.ts";
 import type { Dict } from "../src/types.ts";
 
 /** Runs gh with these args, in `cwd` when given (a repo-mode watch without with.repo uses the process cwd). */
 export type Exec = (args: string[], cwd?: string) => Promise<{ code: number; stdout: string; stderr: string }>;
 
-const realExec: Exec = (args, cwd) =>
+export const ghExec = (bin = "gh"): Exec => (args, cwd) =>
   new Promise((resolve) => {
-    execFile("gh", args, { timeout: 30_000, cwd }, (err, stdout, stderr) => {
+    execFile(bin, args, { timeout: 30_000, cwd }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : 1) : 0;
-      resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+      // gh that never started (its cwd or gh itself missing) leaves no stderr and Node says ENOENT
+      // either way: name which, or all anyone sees is "exit 1"
+      const unstarted = (err as { code?: unknown } | null)?.code === "ENOENT" && !String(stderr).trim();
+      const why = !unstarted ? "" : cwd && !existsSync(cwd) ? `cwd ${cwd} does not exist` : `${bin} is not installed or not on PATH`;
+      resolve({ code, stdout: String(stdout), stderr: why || String(stderr) });
     });
   });
+
+const realExec = ghExec();
 
 export function checksOutcome(rows: { name: string; bucket: string; link?: string }[]): { outcome: "done" | "failed"; data: Dict } | null {
   if (rows.some((r) => r.bucket === "pending")) return null;

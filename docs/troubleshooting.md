@@ -110,7 +110,9 @@ The plist and the hooks call node by its absolute path, which nvm changes with e
   finished before flowd started (or while it was down) never fires.
 - For `gh`: `gh auth status` must pass for the user flowd runs as, and the process `cwd` must be
   inside the repository, or the trigger must name it with `with: {repo: owner/name}`. Polls run
-  every 60 s by default (`interval_ms` in `plugins.yaml`).
+  every 60 s by default (`interval_ms` in `plugins.yaml`). `gh …: cwd <path> does not exist` means the
+  process `cwd` (a copied example's, another Mac's) is not there: gh runs in it even for a PR URL.
+  `gh is not installed or not on PATH` means flowd cannot find `gh` at all.
 - `where` must match the event's data exactly (values compared as strings), for example
   `where: {conclusion: failure}` for `gh.ci`.
 - `max_runs` reached: an event trigger's run is `queued` and starts when a run of the process ends;
