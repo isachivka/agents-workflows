@@ -231,8 +231,8 @@ flow ls [--all] [--status S[,S…]] [--process NAME] [--where key=value …]
 
 One line per open run: id, iteration, status, current entry and its status, what it waits on, and
 the reason it stopped, and `↳ <run>` for a nested run working in that run's agent. `--all` adds
-finished runs, within one list of 200 (open runs first, then the most recently updated finished
-ones): an older run is not shown. Prints `no runs` when there are none.
+finished runs: up to 200 runs total, open runs first; most recently updated first within each
+group. An older finished run is not shown. Prints `no runs` when there are none.
 
 `--status` keeps runs in those statuses (`queued`, `running`, `paused`, `needs-human`, `done`,
 `stopped`; comma-separated). It is passed to flowd as `GET /api/runs?status=` and filtered there, with

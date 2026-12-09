@@ -38,7 +38,7 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow reopen RUN --at ENTRY [--note T]  put an ended run back to work at ENTRY; its agents resume their
                                          conversations when the run next needs them
   flow ls [--all] [--status S[,S…]] [--process P] [--where k=v …]
-                                         open runs (--all: finished ones too, the newest 200 in all); --status:
+                                         open runs (--all: finished ones too; up to 200 runs total, open first); --status:
                                          only those statuses, as flowd filters them; filtered, exit 1 when none match
   flow check [name]                      validate FLOWS_HOME offline (all, or one process or step)
   flow done|failed --human --run ID --step ID

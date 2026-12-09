@@ -549,9 +549,9 @@ steps:
 ```
 
 One run per PR, not `repeat: true`: vars are cleared between iterations, so a repeating run
-would forget which PRs it had. `flow ls --all` sees the 200 most recently updated runs, open ones
-included: with a cron this frequent, a PR reviewed more than about a day ago may be past that list
-and get picked again.
+would forget which PRs it had. `flow ls --all` sees up to 200 runs total (open runs first; most
+recently updated first within each group): with a cron this frequent, a PR reviewed more than about
+a day ago may be past that list and get picked again.
 
 **Act on the runs waiting in line.** `GET /api/runs?status=queued` (or `flow ls --status queued`)
 lists them; a step that must tell "nothing queued" from "flowd could not be asked" uses the HTTP form:
