@@ -12,7 +12,7 @@ export default {
   name: "gh",                                  // lowercase: ^[a-z][a-z0-9-]*$
   events: ["checks", "merged", "review"],      // emitted as gh.checks, gh.merged, gh.review
   start(ctx) {},                               // optional: once at daemon start
-  watch(w, ctx) { return () => {}; },          // optional: a wait or a trigger wants one of its events
+  watch(w, ctx) { return () => {}; },          // optional: a wait or a trigger wants one of its events (may be async)
   actions: { post(args, ctx) {} },             // optional: `do: gh.post` in a process
   title({ vars, cwd }, ctx) {},                // optional: what a run is about, from its vars
   chat: { open, post, close },                 // optional: a messenger for runs' conversations
@@ -27,7 +27,7 @@ export default {
 | `name` | The namespace of its events and actions. `flow` and `signal` are reserved. |
 | `events` | The event types it emits, without the prefix. They feed validation and the editor's dropdown. |
 | `start(ctx)` | For sources that push: a socket, a webhook listener. May return a promise; a rejection is reported. |
-| `watch(w, ctx)` | Called when someone subscribes to one of the plugin's types: an entry starts waiting on it (a **wait**), or a process has an `on:` trigger for it (a **trigger subscription**). Returns a function that stops the watch; it is called when the entry stops waiting (event arrived, timeout, goto, stop) or the trigger goes away. Throw to refuse what it cannot serve, with a message that says what to write instead. |
+| `watch(w, ctx)` | Called when someone subscribes to one of the plugin's types: an entry starts waiting on it (a **wait**), or a process has an `on:` trigger for it (a **trigger subscription**). Returns a function that stops the watch, or nothing; it is called when the entry stops waiting (event arrived, timeout, goto, stop) or the trigger goes away. It may be `async` and resolve to that function: a watch dropped before it resolves is stopped as soon as it does. Throw (or reject) to refuse what it cannot serve, with a message that says what to write instead. Returning anything else is refused the same way. |
 | `actions` | Functions called by `{do: <name>.<action>, with: {...}}` entries. Resolving marks the entry done; throwing fails it with the error as the note. |
 | `chat` | A messenger: see [Chat adapters](#chat-adapters). |
 | `login` | A login for the UI from outside: see [Logins](#logins). |
@@ -57,7 +57,7 @@ trigger's `where`) and wakes no waiting entry.
 
 | Field | Meaning |
 |---|---|
-| `emit({type, data?, outcome?, run?, entry?})` | Sends an event. The plugin name is prefixed if missing (`checks` → `gh.checks`); `source` is set to the plugin name. With `run` and `entry` it goes to that entry only. Without them, from a trigger subscription's `ctx` it starts only that subscription's processes; from `start` it is a broadcast that wakes every matching wait and trigger. `outcome: "failed"` fails a pure wait or a human step; an agent step sees it as `{{event.outcome}}`. |
+| `emit({type, data?, outcome?, run?, entry?})` | Sends an event. The plugin name is prefixed if missing (`checks` → `gh.checks`); `source` is set to the plugin name. An event flowd cannot take (data that is not JSON, such as a circular object) is reported on the plugin and its watch, and dropped. With `run` and `entry` it goes to that entry only. Without them, from a trigger subscription's `ctx` it starts only that subscription's processes; from `start` it is a broadcast that wakes every matching wait and trigger. `outcome: "failed"` fails a pure wait or a human step; an agent step sees it as `{{event.outcome}}`. |
 | `message({address, text, from})` | A chat adapter: the person wrote `text` in the conversation at `address`; `from` is their display name. The adapter decides who may write; flowd trusts what it is given. |
 | `answer({id, answer})` | A pages adapter: the person answered the question flowd asked under `id`; `answer` is the page's JSON. Send each answer once. |
 | `log(msg)` | A line in flowd's log, prefixed with the plugin name. |
@@ -81,9 +81,15 @@ trigger's `where`) and wakes no waiting entry.
   repo mode) does not miss or repeat an event.
 - **Failures.** A throw from `start` or an action is caught and reported. An action still running
   when flowd stops is not resumed: at the next start its entry fails with
-  `flowd restarted while the action ran`, and `on_fail` decides. A `watch` that throws is
-  retried after 5 s, doubling each time, up to 5 minutes. A problem inside a running watch (a
+  `flowd restarted while the action ran`, and `on_fail` decides. A `watch` that throws, rejects or
+  returns something other than a stop function is shown on that watch and retried after 5 s,
+  doubling each time, up to 5 minutes; other watches are not touched. A stop function that throws
+  or rejects is logged. A problem inside a running watch (a
   failed poll) should go to `ctx.error(e, w)`; keep polling.
+- **What flowd cannot catch.** Plugins run inside flowd's process. A throw from the plugin's own
+  timer or socket callback, a rejected promise nobody awaits, a busy loop or `process.exit` still
+  end or stall flowd (launchd starts it again, and every wait is re-armed). Catch inside your
+  callbacks and report through `ctx.error`.
 
 ## Configuration
 

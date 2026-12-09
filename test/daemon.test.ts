@@ -87,6 +87,43 @@ test("broadcast events wake matching waits and start triggered processes; over m
   await f.close();
 });
 
+test("a plugin whose async watch rejects fails only its own wait: flowd stays up and another run moves on", async () => {
+  resetWatches();
+  const FLAKY = 'export default { name: "flaky", events: ["ping"], async watch() { throw new Error("flaky is down"); } };\n';
+  const home = makeHome({ ...STEP_FILES, "plugins/flaky.ts": FLAKY,
+    ...proc("  - {id: w, wait_for: flaky.ping}\n  - {step: c, role: human}\n"),
+    ...proc("  - {id: w, wait_for: test.ping}\n  - {step: c, role: human}\n", "", "q") });
+  const { f } = await startFlowd(home);
+  await f.submit(start("p"));
+  await f.submit(start("q"));
+  await settle(f);
+  await new Promise((r) => setTimeout(r, 5));
+  const flaky = f.plugins.status().find((s) => s.name === "flaky")!;
+  assert.deepEqual(flaky.watches.map((x) => [x.run, x.error]), [["p#1", "flaky is down"]]);
+  await f.submit({ type: "test.ping", data: {}, source: "test" });
+  assert.equal(f.store.getRun("q#1")!.current, "c", "the neighbour's wait was woken");
+  assert.equal(f.store.getRun("p#1")!.entries.w.status, "waiting", "the failing wait stays, to be retried");
+  await f.close();
+});
+
+test("an event flowd cannot take (circular data) fails the plugin that sent it, not flowd", async () => {
+  resetWatches();
+  const BAD = 'export default { name: "bad", events: ["ping"], watch(w, ctx) { const t = setTimeout(() => { const d = {}; d.self = d; ctx.emit({ type: "ping", run: w.run, entry: w.entry, data: d }); }, 1); return () => clearTimeout(t); } };\n';
+  const home = makeHome({ ...STEP_FILES, "plugins/bad.ts": BAD,
+    ...proc("  - {id: w, wait_for: bad.ping}\n  - {step: c, role: human}\n"),
+    ...proc("  - {id: w, wait_for: test.ping}\n  - {step: c, role: human}\n", "", "q") });
+  const { f } = await startFlowd(home);
+  await f.submit(start("p"));
+  await f.submit(start("q"));
+  await settle(f);
+  await new Promise((r) => setTimeout(r, 10));
+  const bad = f.plugins.status().find((s) => s.name === "bad")!;
+  assert.match(bad.lastError ?? "", /^bad\.ping: flowd could not take the event: /);
+  await f.submit({ type: "test.ping", data: {}, source: "test" });
+  assert.equal(f.store.getRun("q#1")!.current, "c");
+  await f.close();
+});
+
 test("after a restart, waits are re-armed and queued lines are delivered; stale nudges are dropped", async () => {
   resetWatches();
   const home = makeHome({

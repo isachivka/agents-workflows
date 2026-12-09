@@ -64,6 +64,67 @@ test("an unwatch cancels a pending retry", async () => {
   assert.equal(calls, 1);
 });
 
+test("an async watch: unwatch calls the stop function it resolved to", async () => {
+  const { h } = host();
+  const log: string[] = [];
+  h.add({ name: "demo", async watch(x) { await sleep(1); log.push(`watch ${x.entry}`); return () => { log.push(`stop ${x.entry}`); }; } });
+  h.watch(w("demo.ping"));
+  await sleep(10);
+  h.unwatch("p#1", "e1");
+  assert.deepEqual(log, ["watch e1", "stop e1"]);
+  assert.equal(h.status()[0].lastError, null);
+});
+
+test("an async watch dropped before it resolves is stopped as soon as it does", async () => {
+  const { h } = host();
+  const log: string[] = [];
+  h.add({ name: "demo", async watch() { await sleep(5); log.push("armed"); return () => { log.push("stop"); }; } });
+  h.watch(w("demo.ping"));
+  h.unwatch("p#1", "e1");
+  await sleep(20);
+  assert.deepEqual(log, ["armed", "stop"]);
+});
+
+test("an async watch that rejects is reported on its watch and retried; a neighbour keeps working", async () => {
+  const { h, sunk } = host();
+  let calls = 0;
+  h.add({ name: "flaky", async watch() { if (++calls === 1) throw new Error("flaky down"); } });
+  h.add({ name: "demo", watch: (x, ctx) => { const t = setInterval(() => ctx.emit({ type: "ping", run: x.run, entry: x.entry }), 2); return () => clearInterval(t); } });
+  h.watch(w("flaky.ping", "e1"));
+  h.watch(w("demo.ping", "e2"));
+  await sleep(1);
+  const flaky = () => h.status().find((s) => s.name === "flaky")!;
+  assert.equal(flaky().watches[0].error, "flaky down");
+  assert.equal(flaky().lastError, "flaky down");
+  await sleep(40);
+  assert.equal(calls, 2, "retried with backoff");
+  assert.equal(flaky().watches[0].error, null);
+  assert.ok(sunk.some((e) => e.type === "demo.ping" && e.entry === "e2"), "the other plugin's watch kept emitting");
+  h.stopAll();
+});
+
+test("a watch that returns something other than a stop function is refused with a reason", async () => {
+  const { h } = host();
+  h.add({ name: "demo", watch: (() => ({ stop() {} })) as unknown as Plugin["watch"] });
+  h.watch(w("demo.ping"));
+  assert.match(h.status()[0].watches[0].error!, /demo\.ping: watch returned an object, not a stop function/);
+  h.unwatch("p#1", "e1");
+});
+
+test("a stop function that throws or rejects is logged, and the watch is still dropped", async () => {
+  const logs: string[] = [];
+  const { h } = host({ log: (m) => logs.push(m) });
+  h.add({ name: "demo", watch: (x) => (x.entry === "e1" ? () => { throw new Error("sync stop"); } : async () => { throw new Error("async stop"); }) });
+  h.watch(w("demo.ping", "e1"));
+  h.watch(w("demo.ping", "e2"));
+  h.unwatch("p#1", "e1");
+  h.unwatch("p#1", "e2");
+  await sleep(5);
+  assert.deepEqual(h.status()[0].watches, []);
+  assert.ok(logs.some((m) => m.includes("sync stop")), logs.join("\n"));
+  assert.ok(logs.some((m) => m.includes("async stop")), logs.join("\n"));
+});
+
 test("flow.* and signal.* waits need no plugin", () => {
   const { h } = host();
   h.watch(w("signal.deploy"));

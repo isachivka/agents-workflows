@@ -72,7 +72,8 @@ export interface Plugin {
   name: string;
   events?: string[];
   start?(ctx: PluginCtx): unknown;
-  watch?(w: Watch, ctx: PluginCtx): (() => void) | void;
+  /** returns (or resolves to) what stops the watch; a throw or a rejection fails only this watch, which is retried */
+  watch?(w: Watch, ctx: PluginCtx): WatchStop | void | Promise<WatchStop | void>;
   actions?: Record<string, (args: Dict, ctx: PluginCtx) => unknown>;
   /** What a run is about, in words (a PR's title), from its vars; flowd keeps it in vars.title. */
   title?(run: { vars: Record<string, string>; cwd: string }, ctx: PluginCtx): Promise<string | undefined> | string | undefined;
@@ -94,8 +95,9 @@ export interface PluginStatus {
   watches: { run: string | null; entry: string | null; type: string; processes: string[] | null; error: string | null }[];
 }
 
+export type WatchStop = () => unknown;
 interface Loaded { plugin: Plugin; ctx: PluginCtx; source: string; lastError?: string }
-interface Active { key: string; w: Watch; stop?: () => void; error?: string; attempt: number; retry?: ReturnType<typeof setTimeout> }
+interface Active { key: string; w: Watch; stop?: WatchStop; error?: string; attempt: number; retry?: ReturnType<typeof setTimeout> }
 
 export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const key = (run: string, entry: string) => `${run}\u0000${entry}`;
@@ -104,6 +106,8 @@ const stable = (v: unknown): string =>
 export const subscriptionKey = (w: Pick<Watch, "type" | "cwd" | "with">) => `trigger\u0000${w.type}\u0000${w.cwd}\u0000${stable(w.with)}`;
 const keyOf = (w: Watch) => (w.run ? key(w.run, w.entry ?? "") : subscriptionKey(w));
 const RESERVED = new Set(["flow", "signal"]);
+const isThenable = (v: unknown): v is PromiseLike<unknown> => !!v && (typeof v === "object" || typeof v === "function") && typeof (v as { then?: unknown }).then === "function";
+const kindOf = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "an array" : typeof v === "object" ? "an object" : `a ${typeof v}`);
 
 export class PluginHost {
   loaded = new Map<string, Loaded>();
@@ -215,7 +219,16 @@ export class PluginHost {
     const type = e.type.startsWith(`${name}.`) ? e.type : `${name}.${e.type}`;
     const ev: FlowEvent = { type, data: e.data ?? {}, outcome: e.outcome, run: e.run, entry: e.entry, source: name };
     if (subscription && !e.run) ev.subscription = subscription; // starts only the processes that asked for it
-    this.sink(ev);
+    try {
+      this.sink(ev);
+    } catch (err) {
+      // the plugin called emit from its own timer or socket: a throw back into it would end flowd, so the
+      // failure stays with the plugin (and the watch that sent it), where its status shows it
+      const why = `${type}: flowd could not take the event: ${msg(err)}`;
+      const a = this.active.get(subscription && !e.run ? subscription : key(e.run ?? "", e.entry ?? ""));
+      if (a) a.error = why;
+      this.fault(name, why);
+    }
   }
 
   eventTypes(): Set<string> {
@@ -253,18 +266,54 @@ export class PluginHost {
   private arm(a: Active): void {
     const l = this.loaded.get(a.w.type.split(".")[0]);
     if (!l?.plugin.watch) return; // flow.* and signal.* arrive without a watcher
-    try {
-      // a trigger subscription gets its own emit, which stamps its key on what it sends
-      const ctx = a.w.run ? l.ctx : { ...l.ctx, emit: (e: PluginEvent) => this.emitFrom(l.plugin.name, e, a.key) };
-      a.stop = l.plugin.watch(a.w, ctx) || undefined;
-      a.error = undefined;
-      a.attempt = 0;
-    } catch (e) {
+    const live = () => this.active.get(a.key) === a;
+    // the watch's own failure, not flowd's: shown on this watch and retried; other watches go on
+    const failed = (e: unknown) => {
+      if (!live()) { // dropped meanwhile: the key may belong to a newer watch now, which must not wear this error
+        this.log(`[${l.plugin.name}] ${a.w.type}: ${msg(e)} (the watch had already been dropped)`);
+        return;
+      }
       l.ctx.error(e, a.w);
       const delay = Math.min(this.retryBaseMs * 2 ** a.attempt++, 300_000);
       a.retry = setTimeout(() => {
-        if (this.active.get(a.key) === a) this.arm(a);
+        if (live()) this.arm(a);
       }, delay);
+    };
+    const armed = (stop: unknown) => {
+      if (stop !== undefined && stop !== null && stop !== false && typeof stop !== "function") {
+        failed(new Error(`${a.w.type}: watch returned ${kindOf(stop)}, not a stop function: return () => {…} that ends the watch, or nothing`));
+        return;
+      }
+      const fn = (stop || undefined) as WatchStop | undefined;
+      if (!live()) { // dropped while an async watch was starting: stop what it started
+        if (fn) this.stopQuietly(a.w, fn);
+        return;
+      }
+      a.stop = fn;
+      a.error = undefined;
+      a.attempt = 0;
+    };
+    let result: unknown;
+    try {
+      // a trigger subscription gets its own emit, which stamps its key on what it sends
+      const ctx = a.w.run ? l.ctx : { ...l.ctx, emit: (e: PluginEvent) => this.emitFrom(l.plugin.name, e, a.key) };
+      result = l.plugin.watch(a.w, ctx);
+    } catch (e) {
+      failed(e);
+      return;
+    }
+    if (isThenable(result)) Promise.resolve(result).then(armed, failed);
+    else armed(result);
+  }
+
+  /** A failing stop is the plugin's problem: log it, never let it reach the daemon. */
+  private stopQuietly(w: Watch, stop: WatchStop): void {
+    const log = (e: unknown) => this.log(`unwatch ${w.type}: ${msg(e)}`);
+    try {
+      const r = stop();
+      if (isThenable(r)) Promise.resolve(r).catch(log);
+    } catch (e) {
+      log(e);
     }
   }
 
@@ -288,12 +337,8 @@ export class PluginHost {
     const a = this.active.get(k);
     if (!a) return;
     clearTimeout(a.retry);
-    try {
-      a.stop?.();
-    } catch (e) {
-      this.log(`unwatch ${a.w.type}: ${msg(e)}`);
-    }
     this.active.delete(k);
+    if (a.stop) this.stopQuietly(a.w, a.stop);
   }
 
   /** The first title a plugin gives for these vars; a failing plugin is skipped (its error shows in its status). */
