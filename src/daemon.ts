@@ -209,6 +209,7 @@ export class Flowd {
       onAnswer: (adapter, a) => { void this.enqueue(async () => this.answerFrom(adapter, a)); },
       log: this.log,
       retryBaseMs: o.retryBaseMs,
+      refresh: (w) => this.waitNow(w),
     });
   }
 
@@ -512,6 +513,14 @@ export class Flowd {
         }
       }
     }
+  }
+
+  /** A failed wait about to be retried, with the run's vars and `with` as they are now; null when it no longer waits there. */
+  private waitNow(w: Watch): Watch | null {
+    const run = w.run ? this.store.getRun(w.run) : null;
+    const cur = run && w.entry ? this.defs.processes[run.process]?.entries.find((x) => x.id === w.entry) : undefined;
+    if (!run || !cur?.waitFor || cur.waitFor.on !== w.type || run.entries[cur.id]?.status !== "waiting") return null;
+    return { ...w, with: renderWith(cur.waitFor.with, run), cwd: this.cwdOf(run.process), vars: run.vars };
   }
 
   private rearm(run: RunState): void {

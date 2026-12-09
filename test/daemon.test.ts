@@ -124,6 +124,20 @@ test("an event flowd cannot take (circular data) fails the plugin that sent it, 
   await f.close();
 });
 
+test("a gh-like wait that failed for want of vars.pr picks up a pr set later and wakes the run", async () => {
+  const NEEDPR = 'export default { name: "needpr", events: ["ready"], watch(w, ctx) { if (!w.vars.pr) throw new Error("needpr.ready needs a PR (vars.pr)"); const t = setTimeout(() => ctx.emit({ type: "ready", run: w.run, entry: w.entry, data: { pr: w.vars.pr } }), 1); return () => clearTimeout(t); } };\n';
+  const home = makeHome({ ...STEP_FILES, "plugins/needpr.ts": NEEDPR, ...proc("  - {id: w, wait_for: needpr.ready}\n  - {step: c, role: human}\n") });
+  const { f } = await startFlowd(home);
+  await f.submit(start("p"));
+  await settle(f);
+  const needpr = () => f.plugins.status().find((s) => s.name === "needpr")!;
+  assert.equal(needpr().watches[0].error, "needpr.ready needs a PR (vars.pr)");
+  await f.submit({ type: "run.set", run: "p#1", data: { vars: { pr: "https://example.com/o/r/pull/7" } }, source: "cli" });
+  for (let i = 0; i < 50 && f.store.getRun("p#1")!.current !== "c"; i++) { await new Promise((r) => setTimeout(r, 10)); await settle(f); }
+  assert.equal(f.store.getRun("p#1")!.current, "c", "the retry saw the new pr and the event woke the wait");
+  await f.close();
+});
+
 test("after a restart, waits are re-armed and queued lines are delivered; stale nudges are dropped", async () => {
   resetWatches();
   const home = makeHome({

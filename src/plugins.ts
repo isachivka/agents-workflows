@@ -120,8 +120,10 @@ export class PluginHost {
   onAnswer: (adapter: string, a: PageAnswer) => void;
   log: (m: string) => void;
   retryBaseMs: number;
+  /** A failed wait's retry asks for its Watch as it is now (the run's vars may have changed); null: the run no longer waits there. */
+  refresh?: (w: Watch) => Watch | null;
 
-  constructor(o: { dirs: string[]; config: Record<string, Dict>; sink: (e: FlowEvent) => void; log?: (m: string) => void; retryBaseMs?: number;
+  constructor(o: { dirs: string[]; config: Record<string, Dict>; sink: (e: FlowEvent) => void; log?: (m: string) => void; retryBaseMs?: number; refresh?: (w: Watch) => Watch | null;
     onMessage?: (adapter: string, m: ChatMessage) => void; onAnswer?: (adapter: string, a: PageAnswer) => void }) {
     this.dirs = o.dirs;
     this.config = o.config;
@@ -130,6 +132,7 @@ export class PluginHost {
     this.onAnswer = o.onAnswer ?? (() => {});
     this.log = o.log ?? ((m) => console.error(m));
     this.retryBaseMs = o.retryBaseMs ?? 5_000;
+    this.refresh = o.refresh;
   }
 
   async load(): Promise<void> {
@@ -276,7 +279,24 @@ export class PluginHost {
       l.ctx.error(e, a.w);
       const delay = Math.min(this.retryBaseMs * 2 ** a.attempt++, 300_000);
       a.retry = setTimeout(() => {
-        if (live()) this.arm(a);
+        if (!live()) return;
+        // a wait that failed on a snapshot (no vars.pr yet) must see what the run has now, or it never recovers
+        if (a.w.run && this.refresh) {
+          let fresh: Watch | null;
+          try {
+            fresh = this.refresh(a.w);
+          } catch (e) {
+            failed(e);
+            return;
+          }
+          if (!fresh) {
+            this.log(`[${l.plugin.name}] ${a.w.type}: ${a.w.run} no longer waits at ${a.w.entry}, not retried`);
+            this.drop(a.key);
+            return;
+          }
+          a.w = { ...fresh, run: a.w.run, entry: a.w.entry }; // same key: still this wait
+        }
+        this.arm(a);
       }, delay);
     };
     const armed = (stop: unknown) => {

@@ -257,3 +257,42 @@ test("the login is the plugin with login whose section is in plugins.yaml; two a
   assert.deepEqual(two.h.login(), { error: "two logins are set up (gh, tg): keep one section in plugins.yaml" });
   assert.equal(two.h.loadErrors.login, "two logins are set up (gh, tg): keep one section in plugins.yaml");
 });
+
+test("a failed wait is retried with what refresh gives: the run's vars as they are now", async () => {
+  let pr = "";
+  const { h } = host({ refresh: (x) => ({ ...x, vars: { pr } }) });
+  const seen: string[] = [];
+  h.add({ name: "demo", watch: (x) => { seen.push(x.vars.pr ?? ""); if (!x.vars.pr) throw new Error("demo.ping needs a PR"); } });
+  h.watch(w("demo.ping"));
+  assert.equal(h.status()[0].watches[0].error, "demo.ping needs a PR");
+  pr = "42";
+  await sleep(40);
+  assert.deepEqual(seen, ["", "42"]);
+  assert.equal(h.status()[0].watches[0].error, null);
+});
+
+test("a retry whose refresh says the wait is gone is dropped, not re-armed", async () => {
+  const { h } = host({ refresh: () => null });
+  let calls = 0;
+  h.add({ name: "demo", watch: () => { calls++; throw new Error("x"); } });
+  h.watch(w("demo.ping"));
+  await sleep(40);
+  assert.equal(calls, 1);
+  assert.deepEqual(h.status()[0].watches, []);
+});
+
+test("refresh is not asked for an unwatched or replaced wait, nor for a subscription", async () => {
+  const asked: string[] = [];
+  const { h } = host({ refresh: (x) => { asked.push(x.entry ?? "sub"); return x; } });
+  let calls = 0;
+  h.add({ name: "demo", watch: (x) => { calls++; if (x.with.fail) throw new Error("x"); } });
+  h.watch({ ...w("demo.ping"), with: { fail: true } });
+  h.unwatch("p#1", "e1"); // dropped while its retry waits
+  h.watch({ ...w("demo.ping", "e2"), with: { fail: true } });
+  h.watch(w("demo.ping", "e2")); // replaced by one that works
+  h.watch({ ...sub("demo.ping"), with: { fail: true } });
+  await sleep(40);
+  assert.deepEqual(asked, []);
+  assert.ok(calls >= 4); // the subscription is retried as it was
+  h.stopAll();
+});

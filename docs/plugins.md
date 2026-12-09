@@ -43,7 +43,7 @@ export default {
 | `type` | The full event type wanted (`gh.checks`). |
 | `with` | A wait: the entry's `wait_for.with`, templates already rendered. A trigger: the trigger's `with`, plain values. |
 | `cwd` | The process's `cwd`, `~` expanded: where a repo-bound plugin should run its commands. |
-| `vars` | A wait: the run's vars when the watch started. A trigger: `{}`. |
+| `vars` | A wait: the run's vars when the watch started; a retry after a failed watch gets them (and `with`) as they are then, so a `vars.pr` set after the wait began is seen. A trigger: `{}`. |
 | `processes` | A trigger subscription: the processes that asked for it (it is shared by identical triggers). |
 | `previous` | A wait armed again in the same iteration (after `retry`, or a `goto` back to it): `{type, data}` of the event that last woke its entry. Use it to avoid firing again on that same thing. Absent on a first arm and in a new iteration. |
 
@@ -83,7 +83,8 @@ trigger's `where`) and wakes no waiting entry.
   when flowd stops is not resumed: at the next start its entry fails with
   `flowd restarted while the action ran`, and `on_fail` decides. A `watch` that throws, rejects or
   returns something other than a stop function is shown on that watch and retried after 5 s,
-  doubling each time, up to 5 minutes; other watches are not touched. A stop function that throws
+  doubling each time, up to 5 minutes; other watches are not touched. A wait's retry is armed with
+  the run's current vars, and is dropped if the run no longer waits there. A stop function that throws
   or rejects is logged. A problem inside a running watch (a
   failed poll) should go to `ctx.error(e, w)`; keep polling.
 - **What flowd cannot catch.** Plugins run inside flowd's process. A throw from the plugin's own
