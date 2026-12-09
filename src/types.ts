@@ -139,6 +139,7 @@ export interface AgentWait { note: string; human: boolean; since: number; parked
 /** queued: started over max_runs; open (it binds sessions), waits for a free slot */
 export type RunStatus = "queued" | "running" | "paused" | "needs-human" | "done" | "stopped";
 export const TERMINAL: RunStatus[] = ["done", "stopped"];
+export const RUN_STATUSES: RunStatus[] = ["queued", "running", "paused", "needs-human", "done", "stopped"];
 
 export interface RunState {
   id: string;

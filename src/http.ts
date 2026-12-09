@@ -7,6 +7,18 @@ import { parse, stringify } from "yaml";
 import { CORE_EVENTS, deleteDef, readDef, splitStep, writeDef, type DefKind } from "./defs.ts";
 import { agentOf } from "./skills.ts";
 import type { Flowd, Result } from "./daemon.ts";
+import { RUN_STATUSES, type RunStatus } from "./types.ts";
+
+/** `?status=a,b`: empty items dropped (an empty value is no filter); an unknown one is the caller's mistake. */
+function runStatuses(raw: string | null): RunStatus[] {
+  const asked = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  for (const s of asked) {
+    if (!(RUN_STATUSES as string[]).includes(s)) {
+      throw new HttpError(400, { error: `unknown run status "${s}": use ${RUN_STATUSES.slice(0, -1).join(", ")} or ${RUN_STATUSES.at(-1)}` });
+    }
+  }
+  return asked as RunStatus[];
+}
 
 class HttpError extends Error {
   status: number;
@@ -243,7 +255,7 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       if ("error" in r) throw new HttpError(409, r);
       return r;
     }],
-    ["GET", /^\/api\/runs$/, (_p, _b, q) => f.runSummaries(q.get("all") === "1")],
+    ["GET", /^\/api\/runs$/, (_p, _b, q) => f.runSummaries(q.get("all") === "1", runStatuses(q.get("status")))],
     ["POST", /^\/api\/runs$/, (_p, b) => {
       if (b.inner !== undefined && (!Array.isArray(b.inner) || !b.inner.every((x: unknown) => typeof x === "string" && x))) {
         throw new HttpError(400, { error: "inner must be a list of process names (or none)" });

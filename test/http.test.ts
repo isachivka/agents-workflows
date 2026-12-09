@@ -39,6 +39,45 @@ test("runs: start, list, detail by an encoded id, overrides, refusals", async ()
   await s.close();
 });
 
+test("runs by status: one server-side filter; no status is the old list; a bad status is a 400", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  for (let i = 0; i < 3; i++) await s.call("POST", "/api/runs", { process: "p" }); // p#1 running, p#2 and p#3 queued
+  await settle(s.f);
+  assert.equal((await s.call("POST", "/api/runs/p%233/stop")).status, 200);
+  const ids = async (q: string) => { const r = await s.call("GET", `/api/runs${q}`); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.map((x: any) => `${x.id} ${x.status}`); };
+  assert.deepEqual(await ids("?status=queued"), ["p#2 queued"]);
+  assert.deepEqual(await ids("?status=queued,running"), ["p#1 running", "p#2 queued"]);
+  assert.deepEqual(await ids("?status=queued&all=1"), ["p#2 queued"], "all is ignored with a status");
+  assert.deepEqual(await ids("?status=stopped"), ["p#3 stopped"]);
+  assert.deepEqual(await ids("?status=queued,,"), ["p#2 queued"]);
+  assert.deepEqual(await ids("?status="), await ids(""));
+  assert.deepEqual(await ids("?status=&all=1"), await ids("?all=1"));
+  assert.deepEqual(await ids(""), ["p#1 running", "p#2 queued"]);
+  assert.deepEqual(await ids("?all=1"), ["p#1 running", "p#2 queued", "p#3 stopped"]);
+  const bad = await s.call("GET", "/api/runs?status=queued,bogus");
+  assert.deepEqual([bad.status, bad.body], [400, { error: 'unknown run status "bogus": use queued, running, paused, needs-human, done or stopped' }]);
+  await s.close();
+});
+
+test("runs by status: a finished status sees the ?all=1 list, one limit of 200 with the open runs first", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  await s.call("POST", "/api/runs", { process: "p" });
+  await s.call("POST", "/api/runs", { process: "p" }); // p#1 running, p#2 queued
+  await settle(s.f);
+  const open = s.f.store.getRun("p#1")!;
+  for (let n = 3; n <= 207; n++) s.f.store.createRun({ ...open, id: `p#${n}`, status: "done" }, n, 1_000 + n); // 205 finished, p#207 newest
+  const all = (await s.call("GET", "/api/runs?all=1")).body;
+  assert.equal(all.length, 200);
+  assert.deepEqual(all.slice(0, 2).map((r: any) => r.status).sort(), ["queued", "running"]);
+  const done = (await s.call("GET", "/api/runs?status=done")).body.map((r: any) => r.id);
+  assert.equal(done.length, 198, "the 200 minus the open runs");
+  assert.equal(done[0], "p#207");
+  assert.equal(done.at(-1), "p#10");
+  assert.ok(!done.includes("p#9"), "the oldest finished runs are past the limit");
+  assert.deepEqual((await s.call("GET", "/api/runs?status=queued")).body.map((r: any) => r.id), ["p#2"]);
+  await s.close();
+});
+
 test("agents: show and report by session; vars by session", async () => {
   const s = await serve({ ...STEP_FILES, ...TWO });
   await s.call("POST", "/api/runs", { process: "p" });

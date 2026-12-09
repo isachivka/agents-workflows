@@ -17,7 +17,7 @@ import { killGroup, Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
 import { TERMINAL } from "./types.ts";
-import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, Input, Notify, OnFail, Process, RunState, SessionStatus, StepResult } from "./types.ts";
+import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, Input, Notify, OnFail, Process, RunState, RunStatus, SessionStatus, StepResult } from "./types.ts";
 
 export interface FlowdOptions {
   home: string;
@@ -2153,8 +2153,15 @@ export class Flowd {
     return { session };
   }
 
-  runSummaries(all = false): RunSummary[] {
-    return (all ? this.store.listRuns() : this.store.openRuns()).map((r) => this.runSummary(r));
+  /**
+   * Without statuses: the open runs, or with `all` the store's list (one limit of 200, open runs first).
+   * With statuses, `all` is not looked at: a finished status needs the store's list, open ones alone the
+   * complete open runs; then only those statuses are kept.
+   */
+  runSummaries(all = false, statuses: RunStatus[] = []): RunSummary[] {
+    const listed = statuses.length ? statuses.some((s) => TERMINAL.includes(s)) : all;
+    const runs = listed ? this.store.listRuns() : this.store.openRuns();
+    return (statuses.length ? runs.filter((r) => statuses.includes(r.status)) : runs).map((r) => this.runSummary(r));
   }
 
   runDetail(id: string) {
