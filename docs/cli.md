@@ -226,16 +226,23 @@ place changes. Stop it like any run to drop it from the line.
 ### `flow ls`
 
 ```
-flow ls [--all] [--process NAME] [--where key=value …]
+flow ls [--all] [--status S[,S…]] [--process NAME] [--where key=value …]
 ```
 
 One line per open run: id, iteration, status, current entry and its status, what it waits on, and
 the reason it stopped, and `↳ <run>` for a nested run working in that run's agent. `--all` adds
-finished runs. Prints `no runs` when there are none.
+finished runs, within one list of 200 (open runs first, then the most recently updated finished
+ones): an older run is not shown. Prints `no runs` when there are none.
+
+`--status` keeps runs in those statuses (`queued`, `running`, `paused`, `needs-human`, `done`,
+`stopped`; comma-separated). It is passed to flowd as `GET /api/runs?status=` and filtered there, with
+flowd's rules: open statuses see every open run, `done`/`stopped` only the list `--all` sees, and an
+unknown status is refused with flowd's message (exit 1). `--all` adds nothing to `--status`.
 
 `--process` keeps one process's runs; `--where` keeps runs whose variable equals the value
-exactly (repeat it to require several). A filtered `ls` exits 1 when nothing matches, so a
-script can ask "was there a run for this PR":
+exactly (repeat it to require several). A filtered `ls` (`--status`, `--process` or `--where`)
+exits 1 when nothing matches, so a script can ask "was there a run for this PR" or "is anything
+queued" (`flow ls --process review --status queued`):
 
 ```
 flow ls --all --process review --where pr=https://github.com/o/r/pull/7 >/dev/null || echo new

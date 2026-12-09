@@ -549,7 +549,26 @@ steps:
 ```
 
 One run per PR, not `repeat: true`: vars are cleared between iterations, so a repeating run
-would forget which PRs it had.
+would forget which PRs it had. `flow ls --all` sees the 200 most recently updated runs, open ones
+included: with a cron this frequent, a PR reviewed more than about a day ago may be past that list
+and get picked again.
+
+**Act on the runs waiting in line.** `GET /api/runs?status=queued` (or `flow ls --status queued`)
+lists them; a step that must tell "nothing queued" from "flowd could not be asked" uses the HTTP form:
+
+```yaml
+steps:
+  - id: queued
+    # this process's runs waiting in line: an empty answer is not an error, a failed request is
+    sh: |
+      if ! out=$(curl -sS --fail-with-body "${FLOWD_URL:-http://127.0.0.1:7420}/api/runs?status=queued"); then
+        echo "could not ask flowd: $out" >&2; exit 2
+      fi
+      ids=$(printf '%s' "$out" | jq -r --arg p "$FLOW_PROCESS" '[.[] | select(.process == $p) | .id] | join(" ")')
+      if [ -z "$ids" ]; then echo "nothing queued"; exit 0; fi
+      flow set --run "$FLOW_RUN" queued="$ids"
+  - {step: drain, role: dev}             # the prompt reads {{vars.queued}}
+```
 
 **Close the agent's terminal when the work is done.** Closing is just the last thing a step
 tells the agent to do, after it reports. Each role is spawned into a workspace named after the

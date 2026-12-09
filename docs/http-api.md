@@ -41,7 +41,7 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/api/runs` | `?all=1` adds finished runs | `RunSummary[]`, open runs first |
+| GET | `/api/runs` | `?all=1` adds finished runs; `?status=` keeps only those statuses (below) | `RunSummary[]`: without a query every open run, oldest first; with `?all=1` one list of at most 200, open runs first, each group by last update, newest first — older finished runs are not returned. 400 `{error}` for an unknown status |
 | POST | `/api/runs` | `{process, bind?: {role: session}, vars?: {key: value}, inner?: [process \| "none", …]}` (vars are set before the first entry; `inner`: what runs in its `inner` entry, then in that one's — see "Nested runs" in processes.md) | `{run}`, plus `queued: {position, open, max}` when the process was at `max_runs` and the run waits in line |
 | GET | `/api/runs/:id` | | `RunSummary` plus `entries` (per-entry state), `events` (newest first) and `sessions` (`{sessionId: agterm status}`) |
 | POST | `/api/runs/:id/pause` · `/resume` · `/stop` | | `{run}` |
@@ -57,6 +57,15 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 | POST | `/api/runs/:id/roles/:role/rebind` | `{session}` | `{run}` |
 | POST | `/api/runs/:id/roles/:role/respawn` | | `{run}`; a new agent takes the role's step, and the agterm session it replaces is closed |
 | POST | `/api/runs/:id/roles/:role/restore` | | `{session}`; reopens the role's conversation in a new agterm session and focuses it: Claude with `<spawn> --resume <id>` (found in `~/.claude/projects`), Codex with `<spawn> resume <id>` (found in `~/.codex/sessions`), by the step lines flowd typed into it; an open session is just focused. The run does not change, except that a role asleep (`hibernate`) is bound to the new session: awake again. 409 when the role is not Claude or Codex in agterm, or no conversation is found |
+
+**Runs by status.** `GET /api/runs?status=queued` (several: `status=queued,paused`). The statuses are
+`queued`, `running`, `paused`, `needs-human` (open) and `done`, `stopped` (finished). With only open
+statuses the filter runs over every open run (no limit, oldest first). With `done` or `stopped` among
+them it runs over the `?all=1` list, so a finished run past that list's 200 is not returned; open runs
+asked for in the same request come in that list's order. `all` is ignored when `status` is given; an empty
+`status=` (or empty items, `status=queued,`) is no filter. An unknown status is
+`400 {"error": "unknown run status \"x\": use queued, running, paused, needs-human, done or stopped"}`.
+`flow ls --status` sends the same parameter.
 
 `RunSummary`: `{id, name, label, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
 waitingOn, roles, vars, needsYou, agentWait, waitUntil, parent, child, heldBy, queue, resumable, created, updated, plan}`, where `created` and

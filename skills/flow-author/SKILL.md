@@ -46,6 +46,7 @@ From the installed copy of this skill, the repo is
 | the person decides on the agent's report (approve/decline, A/B/C) on a page, not in the terminal | with a pages plugin: the prompt has the agent build the decision page where that plugin reads answers (the setup's skill says how) and run `flow ask --link <url> --note "…"`; the decision comes back as JSON into its terminal (docs/reports.md#pages-from-a-plugin) |
 | retry, or loop back on failure | `on_fail: retry` or `on_fail: {goto: <id>}`; `retries` caps failures per iteration (default 3) |
 | stop quietly when there is nothing to do | `on_fail: end` — the run is done (or the next iteration starts), nobody is asked |
+| act on runs in a state (queued, paused, stopped…) | `GET /api/runs?status=queued` (several: `status=queued,paused`), or `flow ls --status queued` (exit 1: none, or flowd refused it). Only open statuses: every open run; `done`/`stopped`: only within the `?all=1` list (the 200 most recently updated runs, open ones counted). See "Runs in a state" below |
 | skip work a run already did (a PR reviewed once) | in an `sh` step: `flow ls --all --process "$FLOW_PROCESS" --where pr="$u" >/dev/null && continue` — exit 1 means no such run; see the review-queue recipe in docs/processes.md |
 | a fix-up branch | `{step: <id>, role: <role>, detour: true, after: {goto: <id>}}` after the main line; reached only by a `goto` |
 | start by hand with inputs the first step needs | `flow start <name> --var key=value …` — vars exist before the first prompt and role `name:` render; `flow set` after the start is too late |
@@ -73,6 +74,26 @@ From the installed copy of this skill, the repo is
 | no "waits for you" for one step, or no "is done" for a process | `notify: {waits: false}` on the step or entry; `notify: {end: false}` on the process |
 | tell the person the result of a mechanical step | in the `sh`: `r=$(./do-it) && echo "$r" && flow say --run "$FLOW_RUN" "Done: $r"` |
 | close the agent's terminal at the end | the last step's prompt says: after a successful `flow done`, run `agtermctl workspace delete --target "$AGTERM_WORKSPACE_ID"` (with `max_runs` > 1 or a shared `workspace:`: `agtermctl session close --target "$AGTERM_SESSION_ID"`); on failure leave it open. See the recipe in docs/processes.md |
+
+### Runs in a state
+
+A step that needs the runs in one state asks flowd. Over HTTP it can tell "none" from "could not ask":
+
+```yaml
+  - id: queued
+    # this process's runs waiting in line: an empty answer is not an error, a failed request is
+    sh: |
+      if ! out=$(curl -sS --fail-with-body "${FLOWD_URL:-http://127.0.0.1:7420}/api/runs?status=queued"); then
+        echo "could not ask flowd: $out" >&2; exit 2
+      fi
+      ids=$(printf '%s' "$out" | jq -r --arg p "$FLOW_PROCESS" '[.[] | select(.process == $p) | .id] | join(" ")')
+      if [ -z "$ids" ]; then echo "nothing queued"; exit 0; fi
+      flow set --run "$FLOW_RUN" queued="$ids"
+```
+
+`curl --fail-with-body` fails on flowd being down and on a refused request (`400 {error: "unknown run status
+…"}`), with flowd's message; `jq` keeps this process's runs. The same question as a command, when exit 1
+for both "none" and "refused" is enough: `flow ls --process "$FLOW_PROCESS" --status queued >/dev/null`.
 
 ## Traps
 
