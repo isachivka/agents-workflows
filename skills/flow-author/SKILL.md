@@ -81,6 +81,8 @@ From the installed copy of this skill, the repo is
   `compact`), and a `repeat: true` process cannot run nested.
 
 - Two entries with the same `step` or `do` need explicit ids: `{id: clear-lead, do: clear, role: lead}`.
+  An explicit id is lowercase letters, digits and dashes (`review-pr`, never `review pr`): it is typed
+  in `--step` and goes into the agent's line. `flow check` names the fix.
 - `{{event.*}}` exists only in an entry an event woke: an agent step with its own `wait_for` (a
   human step's event closes it, so its prompt has none), or the first entry of a run an `on:`
   trigger started, in its first iteration (not with `repeat: true`). A detour reached by `goto`

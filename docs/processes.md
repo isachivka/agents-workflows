@@ -16,8 +16,9 @@ $FLOWS_HOME/
   plugins.yaml             plugin configuration, one mapping per plugin name
 ```
 
-Step ids and process names match `^[a-z0-9][a-z0-9-]*$`: lowercase letters, digits and dashes,
-not starting with a dash. flowd notices saved files by itself (within about 300 ms) and the UI
+Step ids, process names and an entry's explicit `id:` match `^[a-z0-9][a-z0-9-]*$`: lowercase
+letters, digits and dashes, not starting with a dash (`review-pr`, not `review pr`). An entry id
+flowd computes from `do` or `wait_for` keeps its dot (`slack.post`, `gh.merged`). flowd notices saved files by itself (within about 300 ms) and the UI
 updates.
 
 ## Step files
@@ -164,7 +165,7 @@ Keys on any entry:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `id` | string | the `step`, else the `do`, else the `wait_for` type, else `wait`, else `sh`, else `inner` | Unique in the process; `goto` targets it. Two entries with the same step or action need explicit ids. |
+| `id` | string | the `step`, else the `do`, else the `wait_for` type, else `wait`, else `sh`, else `inner` | Unique in the process; `goto` targets it. Two entries with the same step or action need explicit ids. An explicit id is a name: lowercase letters, digits and dashes. |
 | `step` | string | | A step id (a file in `steps/`). |
 | `role` | string | | A declared role, or `human`. |
 | `do` | string | | `clear`, `compact`, `type`, or `<plugin>.<action>`. |
@@ -333,7 +334,7 @@ name the entry as `steps[N]` (counting from 1) or by id:
 | actions | `steps[N]: do: clear needs a declared agent role`, `steps[N]: do: type needs text`, `steps[N]: unknown action X` |
 | events | `steps[N]: unknown event type X`, `steps[N]: wait_for must be an event type or {on, where, with}`, `steps[N]: wait_for.where must be a mapping`, `steps[N]: wait_for.with must be a mapping`, `X: step Y uses {{event.*}}, but only an agent step or action with wait_for (or the first entry of a non-repeating run an on: trigger started) gets an event` |
 | failure handling | `steps[N]: with must be a mapping`, `steps[N]: on_fail must be retry, human, end or {goto: id}`, `steps[N]: retries must be an integer >= 0`, `steps[N]: hold must be a name: lowercase letters, digits, dashes`, `steps[N]: after must be {goto: id}`, `steps[N]: bad duration …` |
-| detours and ids | `steps[N]: detour must be true or false`, `steps[N]: a detour needs after.goto`, `at least one entry must not be a detour`, `duplicate entry id X (give one an explicit id)`, `X: goto target Y does not exist` |
+| detours and ids | `steps[N]: detour must be true or false`, `steps[N]: a detour needs after.goto`, `at least one entry must not be a detour`, `duplicate entry id X (give one an explicit id)`, `steps[N]: id "X" must be lowercase letters, digits and dashes (…): write x`, `X: goto target Y does not exist` |
 
 An event type is known when a loaded plugin declares it (`gh.checks`), when it is a core
 `flow.*` event, or when it starts with `signal.`.

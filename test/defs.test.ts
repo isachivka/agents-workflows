@@ -344,3 +344,14 @@ test("with templates over run and vars, nested values and names that merely star
 `, ctx);
   assert.equal(p.entries.length, 3);
 });
+
+
+test("an explicit entry id follows the name rule; a computed one may keep its dot", () => {
+  const p = (steps: string) => `description: d\ncwd: /tmp\nroles: {pm: {spawn: c}}\nsteps:\n${steps}`;
+  assert.deepEqual(errorsOf(() => parseProcess("s", p("  - {id: 'review pr', step: pick, role: pm}\n"), ctx)),
+    ['steps[1]: id "review pr" must be lowercase letters, digits and dashes (^[a-z0-9][a-z0-9-]*$): write review-pr']);
+  assert.deepEqual(errorsOf(() => parseProcess("q", p("  - {id: \"it's\", step: pick, role: pm}\n"), ctx)),
+    ['steps[1]: id "it\'s" must be lowercase letters, digits and dashes (^[a-z0-9][a-z0-9-]*$): write it-s']);
+  const ok = parseProcess("ok", p("  - {id: review-pr-2, step: pick, role: pm}\n  - {do: slack.post, with: {text: hi}}\n  - {wait_for: gh.merged}\n"), ctx);
+  assert.deepEqual(ok.entries.map((e) => e.id), ["review-pr-2", "slack.post", "gh.merged"]);
+});

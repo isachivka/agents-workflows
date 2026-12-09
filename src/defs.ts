@@ -313,6 +313,12 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
     }
 
     const id = typeof r.id === "string" ? r.id : String(r.step ?? r.do ?? waitFor?.on ?? (r.wait !== undefined ? "wait" : r.sh !== undefined ? "sh" : r.inner !== undefined ? "inner" : `entry-${i + 1}`));
+    // an id the author writes goes into the agent's line and into commands typed by hand (--step), so it
+    // follows the name rule; one computed from do or wait_for keeps its dot (slack.post, gh.merged)
+    if (typeof r.id === "string" && !NAME_RE.test(r.id)) {
+      const fix = r.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "step-1";
+      err(`${at}: id ${JSON.stringify(r.id)} must be lowercase letters, digits and dashes (${NAME_RE.source}): write ${fix}`);
+    }
     entries.push({
       id, kind,
       step: typeof r.step === "string" ? r.step : undefined,
