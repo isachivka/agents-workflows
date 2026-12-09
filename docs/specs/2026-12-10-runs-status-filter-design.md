@@ -15,8 +15,11 @@ which breaks as soon as the columns change. An unknown query parameter is ignore
   finished ones.
 - A status that is not one of those is a 400 that names it and lists the valid ones, never an empty list
   that looks like "nothing matched".
-- (Open question) `flow ls --status <s>[,<s>…]` passing it through, keeping `flow ls`'s exit 1 when nothing
-  matches.
+- `flow ls --status <s>[,<s>…]` (agreed 2026-12-10): a thin pass-through. The CLI sends the value as it is
+  in `?status=` and prints what the server returns; it does not check statuses itself nor filter by status
+  on the client, so the statuses, the error and the limit are the server's. `--process` and `--where` stay
+  client-side, as today. A filtered `ls` (now also `--status`) exits 1 when nothing matches; a refused
+  request also exits 1, with the server's message on stderr — as `flow ls` already does when flowd is down.
 - The docs say what is returned for finished statuses, and where the list stops.
 
 ## Non-goals
@@ -46,10 +49,10 @@ which breaks as soon as the columns change. An unknown query parameter is ignore
 ## Docs to update
 
 - `docs/http-api.md` (the `GET /api/runs` row: `status`, the finished window, the 400).
-- `docs/cli.md` and the CLI help (`flow ls --status`).
+- `docs/cli.md` and the CLI help (`flow ls --status`); its "`--all` adds finished runs" gets the limit.
 - `docs/processes.md`: the review-queue recipe area gets a short example of a step that reads the queue.
 - `skills/flow-author/SKILL.md`: the "what you want → how" table gets "act on queued runs" with the HTTP
-  example below (and the `flow ls --status` line if agreed); `skills/flow/SKILL.md` where it mentions
+  example below and the `flow ls --status` line; `skills/flow/SKILL.md` where it mentions
   `flow ls`.
 - `docs/http-api.md` also gets the `?all=1` limit stated exactly (one limit of 200, open runs first).
 - `README.md` only if it lists the API or `flow ls` options (checked when implementing).
@@ -73,9 +76,9 @@ steps:
       flow set --run "$FLOW_RUN" queued="$(echo $ids)"
 ```
 
-If `flow ls --status` is agreed as well, the same check becomes
-`flow ls --process "$FLOW_PROCESS" --status queued` (exit 0: some, exit 1: none or an error, with the
-error on stderr); the HTTP example stays in the skill either way.
+The same question from the CLI: `flow ls --process "$FLOW_PROCESS" --status queued` (exit 0: some; exit 1:
+none, or a refused request with the message on stderr). A step that must tell those two apart uses the
+HTTP form.
 
 ## Testing
 
@@ -83,6 +86,6 @@ error on stderr); the HTTP example stays in the skill either way.
   `status=done` includes a finished run and no open one; no `status` is unchanged (open only; `?all=1`
   with finished); with more than 200 runs, `status=done` sees only those within the `?all=1` limit.
 - `status=bogus` is 400 with the message above; `status=` (empty) behaves as no filter.
-- If agreed: `flow ls --status queued` lists only queued runs and exits 1 when there are none; a bad
+- `flow ls --status queued` lists only queued runs and exits 1 when there are none; a bad
   status exits 1 with the server's message.
 - `test/docs.test.ts` still passes; the docs rows match what the tests assert.
