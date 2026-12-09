@@ -130,6 +130,23 @@ test("an agent waits on purpose: flow wait needs a note, and show and ls tell wh
   await s.close();
 });
 
+test("flow ls --status passes the status to flowd: its filter, its limit, its refusal", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  const env = { FLOWD_URL: s.base };
+  await flow(["start", "p"], env);
+  await flow(["start", "p"], env); // p#1 running, p#2 queued
+  await settle(s.f);
+  const queued = await flow(["ls", "--status", "queued"], env);
+  assert.equal(queued.code, 0);
+  assert.match(queued.stdout, /^p#2 {2}it\.1 {2}queued /m);
+  assert.doesNotMatch(queued.stdout, /p#1/);
+  assert.deepEqual(await flow(["ls", "--status", "done"], env).then((r) => [r.code, r.stdout]), [1, "no runs\n"]);
+  assert.equal((await flow(["ls", "--status", "queued", "--process", "other"], env)).code, 1);
+  const bad = await flow(["ls", "--status", "bogus"], env);
+  assert.deepEqual([bad.code, bad.stderr], [1, 'flow: unknown run status "bogus": use queued, running, paused, needs-human, done or stopped\n']);
+  await s.close();
+});
+
 test("flow ls --process and --where find runs by a variable; no match exits 1", async () => {
   const s = await serve({ ...STEP_FILES, ...TWO, ...proc("  - {id: w, wait_for: signal.go}\n", "", "q") });
   const env = { FLOWD_URL: s.base };

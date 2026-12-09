@@ -37,8 +37,9 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow skip [RUN] --note T               skip the current step of RUN, or of this session's run
   flow reopen RUN --at ENTRY [--note T]  put an ended run back to work at ENTRY; its agents resume their
                                          conversations when the run next needs them
-  flow ls [--all] [--process P] [--where k=v …]
-                                         open runs (--all: finished ones too); filtered, exit 1 when none match
+  flow ls [--all] [--status S[,S…]] [--process P] [--where k=v …]
+                                         open runs (--all: finished ones too, the newest 200 in all); --status:
+                                         only those statuses, as flowd filters them; filtered, exit 1 when none match
   flow check [name]                      validate FLOWS_HOME offline (all, or one process or step)
   flow done|failed --human --run ID --step ID
                                          close a step from your own terminal
@@ -60,6 +61,7 @@ interface Args {
   human: boolean;
   all: boolean;
   process?: string;
+  status?: string;
   where: string[];
   vars: string[];
   inner: string[];
@@ -91,6 +93,7 @@ export function parseArgs(argv: string[]): Args {
     else if (x === "--human") a.human = true;
     else if (x === "--all") a.all = true;
     else if (x === "--process") a.process = value();
+    else if (x === "--status") a.status = value();
     else if (x === "--where") a.where.push(value());
     else if (x.startsWith("--")) throw new CliError(`unknown option ${x}`);
     else a._.push(x);
@@ -270,7 +273,11 @@ export async function main(argv: string[]): Promise<number> {
       }
       case "ls": {
         const where = Object.entries(pairs(a.where));
-        const runs = (await call("GET", `/api/runs${a.all ? "?all=1" : ""}`)).filter((r: any) =>
+        // --status goes to flowd as typed: its statuses, its limit and its refusal are the server's
+        const q = new URLSearchParams();
+        if (a.all) q.set("all", "1");
+        if (a.status !== undefined) q.set("status", a.status);
+        const runs = (await call("GET", `/api/runs${q.size ? `?${q}` : ""}`)).filter((r: any) =>
           (!a.process || r.process === a.process) && where.every(([k, v]) => r.vars?.[k] === v));
         if (!runs.length) out("no runs");
         for (const r of runs) {
@@ -278,7 +285,7 @@ export async function main(argv: string[]): Promise<number> {
             r.waitingOn ? `waits ${r.waitingOn}` : "", r.heldBy ? `waits hold ${r.heldBy.hold}${r.heldBy.run ? ` (${r.heldBy.run})` : ""}` : "", r.reason ?? "", r.parent ? `↳ ${r.parent}` : ""].filter(Boolean).join("  "));
         }
         // a filtered ls is a question a script asks: exit 1 is "no such run"
-        return !runs.length && (a.process || where.length) ? 1 : 0;
+        return !runs.length && (a.process || where.length || a.status) ? 1 : 0;
       }
       case "check": {
         const { checkDefs } = await import("./check.ts");
