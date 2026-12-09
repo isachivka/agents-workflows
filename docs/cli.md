@@ -338,6 +338,13 @@ shell) and `src/cli.ts` in this checkout. A re-install replaces flows' own hook 
 and skill links, so run it again after moving the repo or upgrading node under nvm. Other hooks
 and settings are left alone.
 
+It reads and checks `~/.claude/settings.json` before it changes anything: a file that is not a JSON
+object (or whose `hooks` is not one) stops it with the file's name and the reason, and launchd,
+agterm and every file are left as they were. Each file it writes is replaced whole (a temp file
+renamed over it), keeping the old file's mode; a symlinked `settings.json` stays a link and the file
+it points to is replaced. The steps are not one transaction: if a later one fails (launchd refuses
+the agent, say), the earlier ones stay done, and running `flow install` again finishes the job.
+
 ### `flow daemon`
 
 ```

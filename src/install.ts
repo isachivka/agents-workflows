@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,50 @@ const LABEL = "local.flows";
 
 /** retryMs: the pause between bootstrap attempts (tests shorten it) */
 export interface InstallOpts { home?: string; repo?: string; node?: string; launchctl?: string; agtermctl?: string; uid?: number; log?: (s: string) => void; retryMs?: number }
+
+/** A file install cannot work with: thrown before install has changed anything. */
+export class InstallRefused extends Error {}
+
+/**
+ * Replaces a file whole: a temp file beside it, flushed, then renamed over it, so a crash leaves the
+ * old file or the new one, never half of one. Keeps the old file's mode; through a symlink, replaces
+ * the file it points to and leaves the link alone.
+ */
+export function writeAtomic(path: string, content: string): void {
+  const target = existsSync(path) ? realpathSync(path) : path;
+  mkdirSync(dirname(target), { recursive: true });
+  const mode = existsSync(target) ? statSync(target).mode & 0o7777 : 0o644;
+  const tmp = `${target}.tmp-flows-${process.pid}`;
+  try {
+    const fd = openSync(tmp, "w", mode);
+    try {
+      writeSync(fd, content);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, target);
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* not created */ }
+    throw e;
+  }
+}
+
+/** ~/.claude/settings.json as an object, or a refusal that says what to fix. */
+function readSettings(path: string): Record<string, unknown> {
+  if (!existsSync(path)) return {};
+  const fail = (why: string) => new InstallRefused(`${path}: ${why}. Fix it (or move it away) and run flow install again; nothing was changed.`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    throw fail(`not valid JSON (${e instanceof Error ? e.message : String(e)})`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw fail("not a JSON object");
+  const hooks = (parsed as { hooks?: unknown }).hooks;
+  if (hooks !== undefined && (!hooks || typeof hooks !== "object" || Array.isArray(hooks))) throw fail("its hooks is not an object");
+  return parsed as Record<string, unknown>;
+}
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -76,18 +120,59 @@ export async function install(o: InstallOpts = {}): Promise<void> {
   const cli = join(repo, "src", "cli.ts");
   const flowCmd = `${shq(node)} ${shq(cli)}`;
 
-  link(join(repo, "bin", "flow"), join(home, ".local", "bin", "flow"), say);
-
+  // Read and check everything first: a file install cannot use stops it before launchd, agterm or
+  // any file is touched. Each file is then replaced whole, but the steps are not one transaction: a
+  // failure after the first leaves the earlier ones done (re-running install finishes the job).
   const stateDir = join(home, ".local", "state", "flows");
-  mkdirSync(stateDir, { recursive: true });
   const plistPath = join(home, "Library", "LaunchAgents", `${LABEL}.plist`);
-  mkdirSync(dirname(plistPath), { recursive: true });
   const path = [join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].join(":");
   // FLOWD_HOST from the environment, else kept from the old plist: a re-install must not quietly take flowd off the LAN
   const oldPlist = existsSync(plistPath) ? readFileSync(plistPath, "utf8") : "";
   // whitespace between key and value: plutil -insert puts them on lines of their own
   const listen = process.env.FLOWD_HOST || /<key>FLOWD_HOST<\/key>\s*<string>([^<]*)<\/string>/.exec(oldPlist)?.[1] || "";
-  writeFileSync(plistPath, plist(node, cli, join(stateDir, "flowd.log"), path, listen));
+  const plistText = plist(node, cli, join(stateDir, "flowd.log"), path, listen);
+
+  const hooksPath = join(home, ".config", "agterm", "hooks.conf");
+  // flows' own lines from an earlier install (possibly another node or repo path) are replaced
+  const ours = (line: string) => /^on (status|session\.closed) .*cli\.ts' agterm-hook$/.test(line);
+  const kept = (existsSync(hooksPath) ? readFileSync(hooksPath, "utf8") : "").split("\n").filter((l) => !ours(l));
+  while (kept.length && kept[kept.length - 1] === "") kept.pop();
+  const hookLines = ["status", "session.closed"].map((kind) => `on ${kind} ${flowCmd} agterm-hook`);
+  const hooksText = `${[...kept, ...hookLines].join("\n")}\n`;
+
+  const settingsPath = join(home, ".claude", "settings.json");
+  const settings = readSettings(settingsPath) as { hooks?: Record<string, { matcher?: string; hooks?: { type?: string; command?: string }[] }[]> };
+  settings.hooks ??= {};
+  // Turn signals matter only inside a zmx session flowd spawned ($FLOW_SESSION set): elsewhere the
+  // shell skips node, so other Claude sessions pay nothing per tool call.
+  const turn = (event: string) => `[ -z "$FLOW_SESSION" ] || ${flowCmd} claude-hook ${event}`;
+  const wanted: [string, string, string?][] = [
+    ["PostCompact", `${flowCmd} claude-hook compacted`],
+    ["SessionStart", turn("start")],
+    ["UserPromptSubmit", turn("active")],
+    ["PostToolUse", turn("active")],
+    ["Stop", turn("completed")],
+    ["Notification", turn("blocked"), "permission_prompt"],
+    ["Notification", turn("idle"), "idle_prompt"],
+  ];
+  const before = JSON.stringify(settings.hooks);
+  const ourHook = (h: { command?: string }) => /cli\.ts' claude-hook \w+$/.test(h.command ?? "");
+  // drop flows' entries from an earlier install (possibly another node or repo path), keep everyone else's
+  for (const event of new Set(wanted.map(([e]) => e))) {
+    const groups = settings.hooks[event];
+    if (groups !== undefined && !Array.isArray(groups)) throw new InstallRefused(`${settingsPath}: hooks.${event} is not a list. Fix it and run flow install again; nothing was changed.`);
+    settings.hooks[event] = (groups ?? [])
+      .map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => !ourHook(h)) }))
+      .filter((g) => g.hooks.length > 0);
+  }
+  for (const [event, command, matcher] of wanted) {
+    settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command }] });
+  }
+  const settingsChanged = JSON.stringify(settings.hooks) !== before;
+
+  link(join(repo, "bin", "flow"), join(home, ".local", "bin", "flow"), say);
+  mkdirSync(stateDir, { recursive: true });
+  writeAtomic(plistPath, plistText);
   const uid = o.uid ?? process.getuid?.() ?? 501;
   const launchctl = o.launchctl ?? process.env.FLOWS_LAUNCHCTL ?? "launchctl";
   run(launchctl, ["bootout", `gui/${uid}/${LABEL}`], () => {}); // not loaded yet is fine
@@ -107,14 +192,7 @@ export async function install(o: InstallOpts = {}): Promise<void> {
   }
   say(`launchd: ${plistPath} (log ${join(stateDir, "flowd.log")})`);
 
-  const hooksPath = join(home, ".config", "agterm", "hooks.conf");
-  mkdirSync(dirname(hooksPath), { recursive: true });
-  // flows' own lines from an earlier install (possibly another node or repo path) are replaced
-  const ours = (line: string) => /^on (status|session\.closed) .*cli\.ts' agterm-hook$/.test(line);
-  const kept = (existsSync(hooksPath) ? readFileSync(hooksPath, "utf8") : "").split("\n").filter((l) => !ours(l));
-  while (kept.length && kept[kept.length - 1] === "") kept.pop();
-  const hookLines = ["status", "session.closed"].map((kind) => `on ${kind} ${flowCmd} agterm-hook`);
-  writeFileSync(hooksPath, `${[...kept, ...hookLines].join("\n")}\n`);
+  writeAtomic(hooksPath, hooksText);
   try {
     await realAgterm(o.agtermctl).reloadHooks();
   } catch (e) {
@@ -122,36 +200,9 @@ export async function install(o: InstallOpts = {}): Promise<void> {
   }
   say(`agterm hooks: ${hooksPath}`);
 
-  const settingsPath = join(home, ".claude", "settings.json");
-  const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) : {};
-  settings.hooks ??= {};
-  // Turn signals matter only inside a zmx session flowd spawned ($FLOW_SESSION set): elsewhere the
-  // shell skips node, so other Claude sessions pay nothing per tool call.
-  const turn = (event: string) => `[ -z "$FLOW_SESSION" ] || ${flowCmd} claude-hook ${event}`;
-  const wanted: [string, string, string?][] = [
-    ["PostCompact", `${flowCmd} claude-hook compacted`],
-    ["SessionStart", turn("start")],
-    ["UserPromptSubmit", turn("active")],
-    ["PostToolUse", turn("active")],
-    ["Stop", turn("completed")],
-    ["Notification", turn("blocked"), "permission_prompt"],
-    ["Notification", turn("idle"), "idle_prompt"],
-  ];
-  const before = JSON.stringify(settings.hooks);
-  const ourHook = (h: { command?: string }) => /cli\.ts' claude-hook \w+$/.test(h.command ?? "");
-  // drop flows' entries from an earlier install (possibly another node or repo path), keep everyone else's
-  for (const event of new Set(wanted.map(([e]) => e))) {
-    settings.hooks[event] = (settings.hooks[event] ?? [])
-      .map((g: { hooks?: { command?: string }[] }) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => !ourHook(h)) }))
-      .filter((g: { hooks: unknown[] }) => g.hooks.length > 0);
-  }
-  for (const [event, command, matcher] of wanted) {
-    settings.hooks[event].push({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command }] });
-  }
-  if (JSON.stringify(settings.hooks) !== before) {
+  if (settingsChanged) {
     if (existsSync(settingsPath)) copyFileSync(settingsPath, `${settingsPath}.bak-flows`);
-    mkdirSync(dirname(settingsPath), { recursive: true });
-    writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+    writeAtomic(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
     say(`Claude hooks (${wanted.map(([e]) => e).join(", ")}) written to ${settingsPath} (backup: settings.json.bak-flows)`);
   }
 

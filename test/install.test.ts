@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { install } from "../src/install.ts";
@@ -115,4 +115,72 @@ test("a bootstrap refused right after bootout is retried", async () => {
   const plistPath = join(home, "Library", "LaunchAgents", "local.flows.plist");
   assert.deepEqual(readFileSync(log, "utf8").split("\n").filter(Boolean), ["bootout gui/501/local.flows", `bootstrap gui/501 ${plistPath}`, `bootstrap gui/501 ${plistPath}`]);
   assert.ok(!said.some((s) => /Bootstrap failed/.test(s)), said.join("\n"));
+});
+
+const optsFor = (home: string) => {
+  const launchctl = fakeBin(home, "launchctl");
+  const agtermctl = fakeBin(home, "agtermctl");
+  return { launchctl, agtermctl, opts: { home, repo: "/repo", node: "/bin/node", launchctl: launchctl.path, agtermctl: agtermctl.path, uid: 501, log: () => {}, retryMs: 1 } };
+};
+
+for (const [what, text] of [["malformed JSON", "{ \"model\": \"x\", }"], ["not an object", "[]"]] as const) {
+  test(`a settings.json that is ${what} stops install before it changes anything`, async () => {
+    delete process.env.FLOWD_HOST;
+    const home = mkdtempSync(join(tmpdir(), "flows-install-"));
+    const plistPath = join(home, "Library", "LaunchAgents", "local.flows.plist");
+    const hooksPath = join(home, ".config", "agterm", "hooks.conf");
+    const settingsPath = join(home, ".claude", "settings.json");
+    for (const [p, t] of [[plistPath, "old plist\n"], [hooksPath, "# mine\n"], [settingsPath, text]]) {
+      mkdirSync(join(p, ".."), { recursive: true });
+      writeFileSync(p, t);
+    }
+    const { launchctl, agtermctl, opts } = optsFor(home);
+    await assert.rejects(install(opts), (e: Error) => {
+      assert.match(e.message, /settings\.json/);
+      assert.match(e.message, /nothing was changed/);
+      return true;
+    });
+    assert.equal(readFileSync(plistPath, "utf8"), "old plist\n");
+    assert.equal(readFileSync(hooksPath, "utf8"), "# mine\n");
+    assert.equal(readFileSync(settingsPath, "utf8"), text);
+    assert.equal(launchctl.calls(), "", "launchd was not touched");
+    assert.equal(agtermctl.calls(), "", "agterm was not touched");
+    assert.equal(existsSync(join(home, ".local", "bin", "flow")), false);
+    assert.equal(existsSync(join(home, ".claude", "skills")), false);
+    assert.equal(existsSync(`${settingsPath}.bak-flows`), false);
+  });
+}
+
+test("install replaces its files whole, keeps their modes, backs up settings.json and leaves no temp files", async () => {
+  const home = mkdtempSync(join(tmpdir(), "flows-install-"));
+  const hooksPath = join(home, ".config", "agterm", "hooks.conf");
+  const settingsPath = join(home, ".claude", "settings.json");
+  mkdirSync(join(home, ".config", "agterm"), { recursive: true });
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  writeFileSync(hooksPath, "# mine\n");
+  chmodSync(hooksPath, 0o640);
+  const original = JSON.stringify({ model: "x" });
+  writeFileSync(settingsPath, original);
+  chmodSync(settingsPath, 0o600);
+  await install(optsFor(home).opts);
+  assert.equal(statSync(settingsPath).mode & 0o777, 0o600);
+  assert.equal(statSync(hooksPath).mode & 0o777, 0o640);
+  assert.equal(readFileSync(`${settingsPath}.bak-flows`, "utf8"), original, "the backup is the file as it was");
+  assert.equal(JSON.parse(readFileSync(settingsPath, "utf8")).model, "x");
+  for (const dir of [join(home, ".claude"), join(home, ".config", "agterm"), join(home, "Library", "LaunchAgents")]) {
+    assert.deepEqual(readdirSync(dir).filter((n) => n.includes(".tmp")), [], dir);
+  }
+});
+
+test("a settings.json that is a symlink stays one: the file it points to is replaced", async () => {
+  const home = mkdtempSync(join(tmpdir(), "flows-install-"));
+  const real = join(home, "dotfiles", "claude-settings.json");
+  mkdirSync(join(home, "dotfiles"));
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(real, JSON.stringify({ model: "x" }));
+  symlinkSync(real, join(home, ".claude", "settings.json"));
+  await install(optsFor(home).opts);
+  assert.ok(lstatSync(join(home, ".claude", "settings.json")).isSymbolicLink());
+  assert.ok(JSON.parse(readFileSync(real, "utf8")).hooks.PostCompact);
+  assert.equal(JSON.parse(readFileSync(join(home, ".claude", "settings.json.bak-flows"), "utf8")).model, "x");
 });

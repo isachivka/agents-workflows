@@ -288,8 +288,13 @@ export async function main(argv: string[]): Promise<number> {
         return r.ok ? 0 : 1;
       }
       case "install": {
-        const { install } = await import("./install.ts");
-        await install();
+        const { install, InstallRefused } = await import("./install.ts");
+        try {
+          await install();
+        } catch (e) {
+          if (e instanceof InstallRefused) throw new CliError(e.message);
+          throw e;
+        }
         return 0;
       }
       case "daemon": {
