@@ -67,6 +67,8 @@ test("from a plain terminal: start, ls, signal, human done", async () => {
   const noSession = await flow(["done"], env);
   assert.equal(noSession.code, 1);
   assert.match(noSession.stderr, /no session/);
+  const unnamed = await flow(["done", "--human"], env);
+  assert.deepEqual([unnamed.code, unnamed.stderr], [1, "flow: flow done --human closes a step as the person: name it with --run and --step (flow ls shows them); to report your own step, leave out --human\n"]);
   assert.equal((await flow(["done", "--human", "--run", "q#1", "--step", "c"], env)).code, 0);
   assert.equal(s.f.store.getRun("q#1")!.status, "done");
   await s.close();

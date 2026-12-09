@@ -78,7 +78,7 @@ on an `inner` entry with nothing nested and nothing chosen by `--inner`.
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/api/show` | `?session=` or `?run=&entry=` | `{text}` |
-| POST | `/api/report` | `{session?, run?, entry?, outcome: "done"\|"failed", note?, evidence?, human?}` | `{run}`. Without `run` and `entry` the step is found from `session`. `human: true` reports as the human. |
+| POST | `/api/report` | `{session?, run?, entry?, outcome: "done"\|"failed", note?, evidence?, human?}` | `{run}`. Without `run` and `entry` the step is found from `session`. `human: true` reports as the human and then needs `run` and `entry`: it is refused without them. |
 | POST | `/api/vars` | `{session? \| run?, vars}` | `{run}` |
 | POST | `/api/wait` | `{session? \| run+entry, note, human?}` | `{run}`. The agent ends its turn on purpose (`flow wait`); refused like `/api/report` for anything but the caller's active, delivered agent step, or without a `note`. |
 | POST | `/api/publish` | `{file}` | `{url}`. A copy of the file under an unguessable link on the reports listener (`flow publish`). 400 without `file`; 409 when reports are not served, the file is missing, not a file, or too big. |

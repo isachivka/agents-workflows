@@ -714,11 +714,16 @@ export class Flowd {
         return {};
       }
       case "entry.report": {
-        const t = this.resolveTarget(d);
-        if ("error" in t) return t;
         const outcome = d.outcome === "done" || d.outcome === "failed" ? (d.outcome as "done" | "failed") : null;
         if (!outcome) return { error: "outcome must be done or failed" };
         const by = (d.by === "human" || d.by === "system" ? d.by : "agent") as "agent" | "human" | "system";
+        // the person's report skips the agent's guards (the step reached it, it is its own): it must say
+        // which step it closes, or from an agent's session it would close a step the agent never saw
+        if (by === "human" && !(str(d.run) && str(d.entry))) {
+          return { error: `flow ${outcome} --human closes a step as the person: name it with --run and --step (flow ls shows them); to report your own step, leave out --human` };
+        }
+        const t = this.resolveTarget(d);
+        if ("error" in t) return t;
         if (by === "agent") {
           const foreign = this.foreignAgent(d, t);
           if (foreign) return { error: foreign };

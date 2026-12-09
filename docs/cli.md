@@ -190,7 +190,10 @@ flow failed --human --run ID --step ENTRY --note TEXT
 ```
 
 Closes any current step, including a human step, from your own terminal. Quote run ids in the
-shell: `--run 'pr-loop#3'`.
+shell: `--run 'pr-loop#3'`. `--run` and `--step` are required: a report as the person skips the
+checks an agent's report gets (the step reached the agent, it is the agent's own), so it never picks
+its step from the session it is typed in. (`flow wait --human` is different and still takes its step
+from the session.)
 
 
 ### `flow start`

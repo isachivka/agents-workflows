@@ -46,6 +46,7 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow daemon                            run flowd in the foreground
 
 Inside a flow session the step is found from FLOW_SESSION (zmx) or AGTERM_SESSION_ID; elsewhere pass --run and --step.
+--human on done/failed always needs --run and --step.
 FLOWD_URL overrides the daemon address (default http://127.0.0.1:7420).`;
 
 interface Args {

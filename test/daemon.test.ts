@@ -1881,3 +1881,23 @@ test("a retry before the step's line went out types only the new line", async ()
   assert.deepEqual(f.store.pendingOutbox(), []);
   await f.close();
 });
+
+
+test("a human report must name its run and step: from an agent's session without them it is refused", async () => {
+  const { f } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+  await f.submit(start("p", { pm: "S1" }));
+  await settle(f);
+  await f.submit(status("S1", "active"));
+  await f.submit(report({ session: "S1", outcome: "done", note: "b ok" }));
+  await settle(f); // c is current, its line not typed yet: the agent has not seen it
+  for (const outcome of ["done", "failed"]) {
+    const r = await f.submit(report({ session: "S1", outcome, note: "x", by: "human" }));
+    assert.equal(r.error, `flow ${outcome} --human closes a step as the person: name it with --run and --step (flow ls shows them); to report your own step, leave out --human`);
+  }
+  assert.equal(f.store.getRun("p#1")!.entries.c.status, "active");
+  // the named form, and a wait for the person from the session, work as before
+  assert.deepEqual(await f.submit({ type: "entry.wait", data: { session: "S1", note: "ask", human: true }, source: "cli" }), { error: "step c has not reached the agent yet", run: "p#1" });
+  assert.deepEqual(await f.submit(report({ session: "S1", run: "p#1", entry: "c", outcome: "done", by: "human" })), { run: "p#1" });
+  assert.equal(f.store.getRun("p#1")!.status, "done");
+  await f.close();
+});
