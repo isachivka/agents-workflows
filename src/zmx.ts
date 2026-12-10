@@ -1,21 +1,29 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { EMPTY_INPUT_COLUMN, boxOfRows, holdsLine, run, shq, type SessionInfo, type Terminal } from "./agterm.ts";
-import { readInput, sameLine, type Input } from "./input.ts";
+import { readDraftBox, readInput, sameLine, type DraftBox, type Input } from "./input.ts";
 
 /**
  * An input box read through a zmx daemon: `screen` for the caret (header: <revision> <cols> <rows>
  * <caret column> <caret row> <caret visible>) and `history --vt --screen` for the same rows with their
  * attributes. null when the two do not line up or the header is not that.
  */
-async function inputVia(bin: string, dir: string, name: string): Promise<Input | null> {
+async function screenVia(bin: string, dir: string, name: string): Promise<{ vt: string[]; col: number; row: number; visible: boolean } | null> {
   const env = { ...process.env, ZMX_DIR: dir };
   const screen = (await run(bin, ["screen", name], undefined, { env })).split("\n");
   const vt = (await run(bin, ["history", name, "--vt", "--screen"], undefined, { env })).split("\n");
   const h = screen[0].trim().split(/\s+/);
   const [rows, col, row] = [Number(h[2]), Number(h[3]), Number(h[4])];
   if (h.length < 6 || ![rows, col, row].every(Number.isInteger) || vt.length < rows) return null;
-  return readInput(vt.slice(0, rows), col, row, h[5] === "1");
+  return { vt: vt.slice(0, rows), col, row, visible: h[5] === "1" };
+}
+async function inputVia(bin: string, dir: string, name: string): Promise<Input | null> {
+  const s = await screenVia(bin, dir, name);
+  return s && readInput(s.vt, s.col, s.row, s.visible);
+}
+async function draftBoxVia(bin: string, dir: string, name: string): Promise<DraftBox | null> {
+  const s = await screenVia(bin, dir, name);
+  return s && readDraftBox(s.vt, s.col, s.row, s.visible);
 }
 
 /**
@@ -23,11 +31,22 @@ async function inputVia(bin: string, dir: string, name: string): Promise<Input |
  * one of its `agterm-zmx-*` socket directories). null when there is none to read.
  */
 export async function agtermPaneInput(paneID: string): Promise<Input | null> {
+  const p = paneSocket(paneID);
+  return p ? inputVia(p.bin, p.dir, p.name) : null;
+}
+
+/** The same pane's input box as a stale draft's clearing reads it (src/input.ts readDraftBox). */
+export async function agtermPaneDraft(paneID: string): Promise<DraftBox | null> {
+  const p = paneSocket(paneID);
+  return p ? draftBoxVia(p.bin, p.dir, p.name) : null;
+}
+
+function paneSocket(paneID: string): { bin: string; dir: string; name: string } | null {
   const bin = process.env.FLOWS_AGTERM_ZMX || "/Applications/agterm.app/Contents/MacOS/zmx";
   const root = process.env.FLOWS_AGTERM_ZMX_ROOT || "/tmp";
   const name = `agterm-${paneID.replace(/-/g, "").toLowerCase()}`;
   const dir = readdirSync(root).filter((d) => d.startsWith("agterm-zmx-")).map((d) => join(root, d)).find((d) => existsSync(join(d, name)));
-  return dir && existsSync(bin) ? inputVia(bin, dir, name) : null;
+  return dir && existsSync(bin) ? { bin, dir, name } : null;
 }
 
 /** zmx takes only these characters in session names and label values. */
@@ -124,6 +143,13 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
         return vt ? false : boxOfRows(s.text);
       } catch {
         return false; // cannot tell: deliver as before
+      }
+    },
+    async inputBox(session) {
+      try {
+        return await draftBoxVia(o.bin, o.dir, nameOf(session));
+      } catch {
+        return null;
       }
     },
     async tree() {

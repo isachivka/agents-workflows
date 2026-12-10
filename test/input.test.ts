@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cells, readInput, sameLine } from "../src/input.ts";
+import { cells, readDraftBox, readInput, sameLine, shrankFromEnd } from "../src/input.ts";
 
 // rows as `zmx history --vt --screen` gives them (seen on a live Claude Code pane, 2026-12-10)
 const RULE = "\x1b[0m\x1b[38;2;136;136;136m" + "─".repeat(60);
@@ -47,4 +47,27 @@ test("sameLine: spaces count; only a wrap's join is forgiven", () => {
   assert.equal(sameLine(["▶ flow: step b · p#", "1 it.1"], "▶ flow: step b · p#1 it.1"), true);
   assert.equal(sameLine(["▶ flow: step b", "· p#1"], "▶ flow: step b  · p#1"), false);
   assert.equal(sameLine([], "x"), false);
+});
+
+
+test("readDraftBox: the caret right after the draft's last character, on its last row; anywhere else is not the end", () => {
+  const two = [GREY + "❯ " + OFF + "please also check the", "  retry loop"];
+  const end = readDraftBox(screen(...two), 2 + "retry loop".length, 5, true);
+  assert.deepEqual([end.state, end.atEnd, end.caret], ["draft", true, [12, 5]]);
+  assert.equal(readDraftBox(screen(...two), 8, 5, true).atEnd, false); // inside the last row
+  assert.equal(readDraftBox(screen(...two), 2 + "please also check the".length, 4, true).atEnd, false); // end of an earlier row
+  assert.equal(readDraftBox(screen(GREY + "❯ " + OFF + "one", "  "), 2, 5, true).atEnd, true); // an empty last line
+  assert.equal(readDraftBox(screen(GREY + "❯ " + OFF + "one"), 5, 4, true).atEnd, true);
+  assert.equal(readDraftBox(screen(GREY + "❯ " + OFF + "one "), 6, 4, true).atEnd, true); // past the space a wrap broke at
+  assert.equal(readDraftBox(screen(GREY + "❯ " + OFF + "one  "), 7, 4, true).atEnd, false); // two blank columns: not sure, not the end
+  assert.equal(readDraftBox(screen(GREY + "❯ " + OFF + DIM + "Try" + OFF), 2, 4, true).atEnd, false); // a suggestion
+});
+
+test("shrankFromEnd: a tail cut (a row, part of one, a line break) and nothing else", () => {
+  assert.equal(shrankFromEnd(["a b", "c d"], ["a b"]), true);
+  assert.equal(shrankFromEnd(["line one", "line two"], ["line one", ""]), true);
+  assert.equal(shrankFromEnd(["line one", ""], ["line one"]), true);
+  assert.equal(shrankFromEnd(["a b", "c d"], ["a b", "c d"]), false); // nothing taken
+  assert.equal(shrankFromEnd(["a b", "c d"], ["a b", "x"]), false); // something typed
+  assert.equal(shrankFromEnd(["a b", "c d"], ["b", "c d"]), false); // taken from the head
 });

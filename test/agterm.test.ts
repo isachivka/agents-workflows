@@ -349,3 +349,15 @@ test("with the pane's attributes: Enter again only for a draft that is exactly f
   assert.equal(await enters(box(G + DIMT(LINE)), 2), 1); // the same words, dim: a suggestion
   assert.equal(await enters(box(G), 2), 1);
 });
+
+
+test("inputBox through the pane's zmx daemon: the draft, its caret, whether the caret is at its end; an overlay reads nothing", async () => {
+  const read = (rows: string[], col: number, row: number, overlay = false) => withDaemon(async (d, f) => {
+    d.set(rows, col, row);
+    if (overlay) f.set("tree", TREEZ.replace('"cwd":"/w"', '"cwd":"/w","overlay":true'));
+    return realAgterm(f.bin, 0).inputBox!("S4");
+  });
+  assert.deepEqual(await read(box(G + "a note", "  more"), 6, 3), { state: "draft", rows: ["a note", "more"], caret: [6, 3], atEnd: true });
+  assert.equal((await read(box(G + "a note", "  more"), 2, 2))!.atEnd, false);
+  assert.equal(await read(box(G + "a note"), 8, 2, true), null);
+});

@@ -83,6 +83,43 @@ export function readInput(vtRows: string[], col: number, row: number, visible: b
   return { state: "unknown", rows: lines, reason: "dim and plain text together" };
 }
 
+/** A reading for clearing a stale draft: the box, the caret (column, row) and whether it sits right after the last character. */
+export interface DraftBox extends Input { caret: [number, number]; atEnd: boolean }
+
+/**
+ * The caret right after the draft's last character: on the box's last row, past that row's text. Ctrl+U
+ * deletes from the caret back to its row's start (seen live on Claude Code, 2026-12-10), so only from
+ * there does a series of them take the draft away whole; with the caret anywhere else they would cut its
+ * head off and leave the tail. One blank column past the text still is the end: after Ctrl+U takes a wrapped
+ * row, the caret stays past the space the wrap broke at (seen live). A wide character (two columns, one cell)
+ * reads as not at the end: no clearing.
+ */
+function caretAtEnd(rows: Cell[][], col: number, row: number): boolean {
+  let g = row;
+  while (g >= 0 && !text(rows[g]).trimStart().startsWith(GLYPH)) g--;
+  let end = row + 1;
+  while (end < rows.length && !isRule(text(rows[end]))) end++;
+  if (g < 0 || end >= rows.length || row !== end - 1) return false;
+  const start = row === g ? text(rows[g]).indexOf(GLYPH) + 2 : 2;
+  const len = text(rows[row].slice(start)).replace(/\u00a0/g, " ").trimEnd().length;
+  return col === start + len || (len > 0 && col === start + len + 1);
+}
+
+export function readDraftBox(vtRows: string[], col: number, row: number, visible: boolean): DraftBox {
+  const input = readInput(vtRows, col, row, visible);
+  return { ...input, caret: [col, row], atEnd: input.state === "draft" && caretAtEnd(vtRows.map(cells), col, row) };
+}
+
+/**
+ * One Ctrl+U took something off the end of the draft and nothing else changed: the rows after are the rows
+ * before with a tail cut (a row, part of one, or a line break). Anything else (new text, a change in the
+ * middle) is not what the key does and stops the clearing.
+ */
+export function shrankFromEnd(before: string[], after: string[]): boolean {
+  const a = before.join("\n"), b = after.join("\n");
+  return b.length < a.length && a.startsWith(b);
+}
+
 /**
  * These rows (an input box's, wrap rows already without their indent) are exactly this line: rows are
  * joined as the terminal wrapped them, at most one space a wrap may have eaten between two rows. Spaces

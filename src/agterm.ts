@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { sameLine, type Input } from "./input.ts";
+import { sameLine, type DraftBox, type Input } from "./input.ts";
 
 export interface SessionInfo {
   id: string; name: string; cwd: string; workspace: string; status?: string; title?: string; overlay?: boolean; surface?: string;
@@ -43,6 +43,11 @@ export interface Terminal {
    * typing now would land on top. Cannot tell → false.
    */
   userInput(session: string): Promise<boolean>;
+  /**
+   * The input box read with attributes, the caret and whether it is at the draft's end, for clearing a stale
+   * draft; null when it cannot be read that way (no attributes, an overlay, a turn under way).
+   */
+  inputBox?(session: string): Promise<DraftBox | null>;
   /** starts the agent in the split pane of `beside` (a session id) and returns `<beside>:right`; agterm only */
   spawnBeside?(o: SpawnOpts, beside: string): Promise<string>;
   /** closes the session and what runs in it (hibernate; zmx: `zmx kill`) */
@@ -298,6 +303,15 @@ export function realAgterm(
       const { id, pane } = paneOf(session);
       // without --pane agterm reads the focused pane, which in a split may be the other agent's
       return run(bin, ["session", "text", "--target", id, ...(pane.length ? pane : ["--pane", "left"])]);
+    },
+    async inputBox(session) {
+      try {
+        const info = (await a.tree()).find((s) => s.id === session);
+        if (!info?.paneID || info.overlay || info.status === "active") return null;
+        return await (await import("./zmx.ts")).agtermPaneDraft(info.paneID);
+      } catch {
+        return null;
+      }
     },
     async press(session, keys) {
       const { id, pane } = paneOf(session);

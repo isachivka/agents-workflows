@@ -181,3 +181,19 @@ test("with attributes (history --vt): a one-row draft at its start holds; a dim 
   await zmxTerminal({ bin: w.bin, dir: w.sockets, submitDelayMs: 0 }).type("zmx:flows-a", LINE);
   assert.equal(w.calls().split("[type][flows-a]<\r>").length - 1, 1);
 });
+
+
+test("inputBox: the box with the caret and whether it is at the draft's end, from the same reading as userInput", async () => {
+  const VR = "\x1b[0m" + "─".repeat(40);
+  const G = "\x1b[38;2;153;153;153m❯ \x1b[0m";
+  const rows = ["history", VR, G + "a note", "  and more", VR, "  footer"];
+  const z = fakeZmx();
+  z.set("vt", rows.join("\n") + "\n");
+  z.set("screen", `1 80 ${rows.length} 10 3 1\n` + rows.map(() => "").join("\n") + "\n");
+  const t = zmxTerminal({ bin: z.bin, dir: z.sockets, submitDelayMs: 0 });
+  assert.deepEqual(await t.inputBox!("zmx:flows-a"), { state: "draft", rows: ["a note", "and more"], caret: [10, 3], atEnd: true });
+  z.set("screen", `1 80 ${rows.length} 4 3 1\n` + rows.map(() => "").join("\n") + "\n");
+  assert.equal((await t.inputBox!("zmx:flows-a"))!.atEnd, false);
+  z.set("screen", "garbage\n");
+  assert.equal(await t.inputBox!("zmx:flows-a"), null);
+});
