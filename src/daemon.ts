@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -8,6 +8,7 @@ import { linkedDirs, linkedState, loadDefs, type DefCtx } from "./defs.ts";
 import { formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
 import { expandHome, shq, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
+import { shrankFromEnd, type DraftBox } from "./input.ts";
 import { findClaudeSession, findCodexSession } from "./transcripts.ts";
 import { agentOf, agentSpawn, lineSkills, resumeSpawn } from "./skills.ts";
 import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, type ChatMessage, type PageAnswer, type Watch } from "./plugins.ts";
@@ -54,6 +55,13 @@ export interface FlowdOptions {
   pauseKeyDelayMs?: number;
   /** a done run's zmx agent: how long after its last turn is confirmed over flowd closes it (default 60 s) */
   zmxQuietMs?: number;
+  /**
+   * A line held back by a person's draft that nobody has touched for this long clears it with Ctrl+U and
+   * goes out (default 10 minutes; 0: never, drafts are left alone).
+   */
+  draftClearMs?: number;
+  /** between one Ctrl+U of that clearing and reading the box again (default 400 ms) */
+  draftKeyMs?: number;
   /** how often every open run's title is re-read from its PR (0: never on a timer) */
   titleMs?: number;
   /** agents' reports: where the copies live and the public base of their links (FLOWS_REPORTS_URL); none: not served */
@@ -159,6 +167,12 @@ export class Flowd {
   private processingEvent: number | undefined;
   /** the zmx closing pass in flight: one at a time, and close() waits for it */
   private zmxClosingPass: Promise<void> | undefined;
+  /**
+   * Drafts holding a line back, per session: a hash of what the box showed (text and caret) and since when it
+   * has not changed. In memory only (a restart starts the clock over), never the draft's text. `given`: a
+   * clearing stopped on this very box, or the caret is not at its end; nothing more until the box changes.
+   */
+  private drafts = new Map<string, { hash: string; since: number; given: boolean }>();
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   private warming = false;
   private warmAgain = false;
@@ -1631,6 +1645,68 @@ export class Flowd {
   }
 
   private async doFlush(): Promise<void> {
+    const held = new Set<string>();
+    try {
+      await this.flushRows(held);
+    } finally {
+      // a draft's clock runs only while a line waits behind it
+      for (const s of [...this.drafts.keys()]) if (!held.has(s)) this.drafts.delete(s);
+    }
+  }
+
+  /**
+   * A line is held back by input in `session`. True once a person's draft that stayed the same for draftClearMs
+   * was cleared and the box read back empty or showing its suggestion: the line goes out now. Anything less sure
+   * (no attributed reading, a suggestion or an unknown box, the caret not at the draft's end, a box that changed
+   * under the keys) leaves the input alone and the line waiting. A sequence of plain Ctrl+U, each followed by a
+   * fresh reading, not one atomic step: a key a person types in between is seen at the next reading at best.
+   */
+  private async handOver(run: RunState, row: OutboxRow, session: string): Promise<boolean> {
+    const ms = this.o.draftClearMs ?? 600_000;
+    const term = this.termOf(session);
+    if (!ms || !term.inputBox) return false;
+    const box = await term.inputBox(session).catch(() => null);
+    if (!box || box.state !== "draft") { this.drafts.delete(session); return false; }
+    const hash = draftHash(box);
+    const now = this.now();
+    const seen = this.drafts.get(session);
+    if (!seen || seen.hash !== hash) {
+      this.drafts.set(session, { hash, since: now, given: false }); // new, or touched: the clock starts again
+      return false;
+    }
+    if (seen.given || now - seen.since < ms) return false;
+    const waited = Math.round((now - seen.since) / 60_000);
+    if (!box.atEnd) {
+      seen.given = true;
+      this.log(`${run.id} ${row.role}: a draft untouched for ${waited} min in ${session} has the caret before its end; left alone, the line waits`);
+      return false;
+    }
+    let cur: DraftBox = box;
+    const most = Math.min(2 * box.rows.length + 2, 40);
+    for (let i = 0; i < most; i++) {
+      await term.press(session, "\x15"); // Ctrl+U: from the caret back to its row's start
+      await new Promise((r) => setTimeout(r, this.o.draftKeyMs ?? 400));
+      const next = await term.inputBox(session).catch(() => null);
+      if (next && (next.state === "empty" || next.state === "placeholder")) {
+        this.drafts.delete(session);
+        this.log(`${run.id} ${row.role}: cleared a draft of ${box.rows.length} row(s) in ${session}, untouched for ${waited} min, with ${i + 1} Ctrl+U, for the waiting line`);
+        return true;
+      }
+      if (!next || next.state !== "draft" || !next.atEnd || !shrankFromEnd(cur.rows, next.rows)) {
+        // the person typed, or the box is not what the key leaves: stop; whatever is left stays theirs
+        if (next?.state === "draft") this.drafts.set(session, { hash: draftHash(next), since: this.now(), given: true });
+        else this.drafts.delete(session);
+        this.log(`${run.id} ${row.role}: stopped clearing a draft in ${session} after ${i + 1} Ctrl+U (${next ? next.state === "draft" ? "it changed otherwise" : next.state : "unreadable"}); the line waits`);
+        return false;
+      }
+      cur = next;
+    }
+    this.drafts.set(session, { hash: draftHash(cur), since: this.now(), given: true });
+    this.log(`${run.id} ${row.role}: a draft in ${session} was not empty after ${most} Ctrl+U; the line waits`);
+    return false;
+  }
+
+  private async flushRows(held: Set<string>): Promise<void> {
     for (const row of this.store.pendingOutbox()) {
       const run = this.store.getRun(row.run_id);
       // a done run still types its last session action (a final type or clear) into a live session
@@ -1653,7 +1729,11 @@ export class Flowd {
       if (busy === "active" || busy === "blocked") continue; // mid-turn, or at a permission prompt
       if (this.now() - (this.lastTyped.get(session) ?? -Infinity) < (this.o.gapMs ?? 2_000)) continue;
       try {
-        if (await this.termOf(session).userInput(session)) continue; // the line stays queued; retried on the next flush
+        if (await this.termOf(session).userInput(session)) {
+          held.add(session);
+          // the line stays queued, retried on the next flush; a draft nobody touched for draftClearMs is cleared first
+          if (!(await this.handOver(run, row, session))) continue;
+        }
         // set before the line goes out, not when it is marked sent: a turn quick enough to end before the
         // mark still comes after this (closing a done run's zmx agent needs that turn)
         this.store.setOutboxFrom(row.id, this.store.lastEventId());
@@ -2308,4 +2388,9 @@ export class Flowd {
     for (const s of Object.values(run.roles)) if (s) sessions[s] = this.store.sessionStatus(s);
     return { ...this.runSummary(run), entries: run.entries, events: this.store.runEvents(id), sessions };
   }
+}
+
+/** What a draft's clock compares: the box's text and caret, hashed so the text itself is kept nowhere. */
+function draftHash(box: DraftBox): string {
+  return createHash("sha256").update(JSON.stringify([box.rows, box.caret])).digest("hex");
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeAgterm, STEP_FILES, makeHome, proc, settle, startFlowd, watches, resetWatches, previouses, subs, pluginCtx, ctxOf, resetSubs } from "./daemon-helpers.ts";
+import { FakeAgterm, draftBox, STEP_FILES, makeHome, proc, settle, startFlowd, watches, resetWatches, previouses, subs, pluginCtx, ctxOf, resetSubs } from "./daemon-helpers.ts";
 
 const TWO = proc("  - {step: b, role: pm}\n  - {step: c, role: pm}\n");
 const start = (process: string, bind?: Record<string, string>) => ({ type: "run.start", data: { process, bind }, source: "test" });
@@ -2187,4 +2187,88 @@ test("a refused bind of the session leaves its closing in place", async () => {
   await f.tickNow();
   assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
   await f.close();
+});
+
+
+// a stale draft: rows are the person's text; the fake does Ctrl+U as Claude Code does with the caret at the end
+const presses = (a: FakeAgterm) => a.calls.filter((c) => c === 'press S1 "\\u0015"').length;
+
+test("a draft untouched for draftClearMs is cleared with Ctrl+U, read after each, then the line goes out; its text is kept nowhere", async () => {
+  const logs: string[] = [];
+  const home = makeHome({ ...STEP_FILES, ...TWO });
+  const { f, agterm, clock } = await startFlowd(home, { agterm: new FakeAgterm().addSession("S1"), log: (m: string) => logs.push(m) });
+  agterm.boxes.set("S1", draftBox(["secret note one", "secret note two"]));
+  await f.submit(start("p", { pm: "S1" }));
+  await settle(f);
+  clock.t += 9 * 60_000;
+  await settle(f);
+  assert.deepEqual([agterm.typed(), presses(agterm)], [[], 0]); // nine minutes: still the person's
+  clock.t += 60_000;
+  await settle(f);
+  assert.equal(presses(agterm), 3); // the second row, the line break, the first row
+  assert.equal(agterm.typed().length, 1);
+  assert.equal(agterm.boxes.get("S1")!.state, "placeholder");
+  assert.ok(logs.some((l) => /cleared a draft of 2 row\(s\) in S1, untouched for 10 min, with 3 Ctrl\+U/.test(l)), logs.join("\n"));
+  assert.ok(!logs.join("\n").includes("secret"));
+  await f.close();
+  for (const db of ["state.db", "state.db-wal"]) if (existsSync(join(home, db))) assert.ok(!readFileSync(join(home, db), "latin1").includes("secret note"), db);
+});
+
+test("a draft that changes starts the clock again; draftClearMs 0 never clears", async () => {
+  const { f, agterm, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+  agterm.boxes.set("S1", draftBox(["one"]));
+  await f.submit(start("p", { pm: "S1" }));
+  await settle(f);
+  clock.t += 8 * 60_000;
+  agterm.boxes.set("S1", draftBox(["one more"])); // the person typed
+  await settle(f);
+  clock.t += 8 * 60_000;
+  await settle(f);
+  assert.equal(presses(agterm), 0); // sixteen minutes in all, but only eight since the change
+  agterm.boxes.set("S1", { ...draftBox(["one more"]), caret: [3, 0], atEnd: false }); // the caret moved: a change too
+  clock.t += 10 * 60_000;
+  await settle(f);
+  clock.t += 10 * 60_000;
+  await settle(f);
+  assert.equal(presses(agterm), 0); // ten minutes untouched, but the caret is not at the end: left alone
+  assert.equal(agterm.typed().length, 0);
+  await f.close();
+  const off = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1"), draftClearMs: 0 });
+  off.agterm.boxes.set("S1", draftBox(["x"]));
+  await off.f.submit(start("p", { pm: "S1" }));
+  for (let i = 0; i < 3; i++) { off.clock.t += 60 * 60_000; await settle(off.f); }
+  assert.deepEqual([presses(off.agterm), off.agterm.typed()], [0, []]);
+  await off.f.close();
+});
+
+test("clearing stops when the box changes under the keys, or is a suggestion or unknown: the line waits", async () => {
+  const { f, agterm, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+  agterm.boxes.set("S1", draftBox(["first", "second"]));
+  // the person types right after the first Ctrl+U
+  let typedBack = false;
+  agterm.onPress = (s) => { if (!typedBack) { typedBack = true; agterm.boxes.set(s, draftBox(["first", "x"])); } };
+  await f.submit(start("p", { pm: "S1" }));
+  await settle(f);
+  clock.t += 10 * 60_000;
+  await settle(f);
+  assert.equal(presses(agterm), 1);
+  clock.t += 30 * 60_000;
+  await settle(f);
+  assert.deepEqual([presses(agterm), agterm.typed()], [1, []]); // no second series into a box that surprised it
+  agterm.boxes.set("S1", draftBox(["first", "xy"])); // touched again: a new clock
+  agterm.onPress = undefined;
+  await settle(f);
+  clock.t += 10 * 60_000;
+  await settle(f);
+  assert.equal(agterm.typed().length, 1);
+  await f.close();
+  for (const box of [{ state: "unknown", rows: ["?"], caret: [2, 0], atEnd: false }, { state: "placeholder", rows: ["Try"], caret: [2, 0], atEnd: false }] as const) {
+    const o = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+    o.agterm.boxes.set("S1", { ...box, rows: [...box.rows], caret: [...box.caret] });
+    o.agterm.sessions[0].overlay = box.state === "placeholder"; // something else holds the line; the suggestion is never cleared
+    await o.f.submit(start("p", { pm: "S1" }));
+    for (let i = 0; i < 3; i++) { o.clock.t += 20 * 60_000; await settle(o.f); }
+    assert.deepEqual([presses(o.agterm), o.agterm.typed()], [0, []], box.state);
+    await o.f.close();
+  }
 });

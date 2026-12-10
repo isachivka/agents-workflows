@@ -23,6 +23,8 @@ export async function startDaemon(): Promise<void> {
   const zmx = zmxTerminal({ bin: zmxBin(), dir: process.env.FLOWS_ZMX_DIR || join(dirname(statePath()), "zmx") });
   const f = new Flowd({ home, statePath: statePath(), agterm: realAgterm(), zmx, pluginDirs: [join(REPO, "plugins"), join(home, "plugins")],
     // step prompts are translated ahead of time into these (comma-separated; empty turns it off)
+    // a line held by a person's draft untouched this long clears it (default 10 minutes; 0: never)
+    ...(process.env.FLOWS_DRAFT_CLEAR_MS ? { draftClearMs: Number(process.env.FLOWS_DRAFT_CLEAR_MS) } : {}),
     pretranslate: (process.env.FLOWS_PRETRANSLATE ?? "ru").split(",").map((l) => l.trim()).filter(Boolean),
     // agents' reports, served on their own port for the router's reverse proxy; off without a public base
     ...(process.env.FLOWS_REPORTS_URL ? { reports: { dir: join(dirname(statePath()), "reports"), url: process.env.FLOWS_REPORTS_URL } } : {}) });

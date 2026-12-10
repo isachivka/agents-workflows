@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Flowd, type FlowdOptions } from "../src/daemon.ts";
 import { EMPTY_INPUT_COLUMN, agentLine, type SessionInfo, type SpawnOpts, type Terminal } from "../src/agterm.ts";
+import type { DraftBox } from "../src/input.ts";
+
+/** A Claude Code draft as the attributed reading gives it, the caret at its end unless said otherwise. */
+export const draftBox = (rows: string[], atEnd = true): DraftBox =>
+  ({ state: "draft", rows, caret: [2 + rows[rows.length - 1].length, rows.length - 1], atEnd });
 
 export class FakeAgterm implements Terminal {
   calls: string[] = [];
@@ -45,9 +50,25 @@ export class FakeAgterm implements Terminal {
     if (c === -1) throw new Error("hidden surface");
     return c ?? 2;
   }
+  /** a session's input box as the attributed reading gives it; absent: it cannot be read that way */
+  boxes = new Map<string, DraftBox>();
+  async inputBox(session: string): Promise<DraftBox | null> {
+    const b = this.boxes.get(session);
+    return b ? { ...b, rows: [...b.rows], caret: [...b.caret] } : null;
+  }
+  /** Ctrl+U as Claude Code does it with the caret at the end: the last row's text, then the line break */
+  private ctrlU(session: string): void {
+    const b = this.boxes.get(session);
+    if (!b || b.state !== "draft" || !b.atEnd) return;
+    const rows = b.rows[b.rows.length - 1] !== "" ? [...b.rows.slice(0, -1), ""] : b.rows.slice(0, -1);
+    if (rows.length === 0 || (rows.length === 1 && rows[0] === "")) this.boxes.set(session, { state: "placeholder", rows: ["Try something"], caret: [2, 0], atEnd: false });
+    else this.boxes.set(session, draftBox(rows));
+  }
   async userInput(session: string): Promise<boolean> {
     const info = this.sessions.find((s) => s.id === session);
     if (info?.overlay) return true;
+    const box = this.boxes.get(session);
+    if (box) return box.state === "draft" || box.state === "unknown";
     if (!info?.surface) return false;
     try {
       return (await this.cursorColumn(info.surface)) > EMPTY_INPUT_COLUMN;
@@ -66,6 +87,7 @@ export class FakeAgterm implements Terminal {
   }
   async press(session: string, keys: string): Promise<void> {
     this.calls.push(`press ${session} ${JSON.stringify(keys)}`);
+    if (keys === "\x15") this.ctrlU(session);
     this.onPress?.(session, keys);
   }
   typed(): string[] { return this.calls.filter((c) => c.startsWith("type ")); }
@@ -162,6 +184,7 @@ export async function startFlowd(home: string, opts: Partial<FlowdOptions> = {})
     // the folder-trust screen is polled in real time, 30 times: a second apart, a test spawning into an
     // untrusted folder would wait 30 s for it at close
     trustPollMs: 1,
+    draftKeyMs: 1, // between a stale draft's Ctrl+U and the next reading
     claudeConfig: join(home, "no-claude.json"), // never the real ~/.claude.json
     claudeDir: join(home, "claude"), // nor ~/.claude
     codexDir: join(home, "codex"), // nor ~/.codex
