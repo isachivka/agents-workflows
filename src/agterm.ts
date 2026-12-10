@@ -1,11 +1,14 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { sameLine, type Input } from "./input.ts";
 
 export interface SessionInfo {
   id: string; name: string; cwd: string; workspace: string; status?: string; title?: string; overlay?: boolean; surface?: string;
   /** a split pane whose shell is at its prompt: a command typed now runs */
   atShell?: boolean;
+  /** the pane's token when a zmx daemon backs it: its screen can be read with attributes (src/zmx.ts) */
+  paneID?: string;
 }
 
 export interface SpawnOpts {
@@ -55,6 +58,52 @@ export const EMPTY_INPUT_COLUMN = 2;
 /** `<session>:right` is that agterm session's split pane; a bare id is its main pane. */
 export const paneOf = (session: string): { id: string; pane: string[] } =>
   session.endsWith(":right") ? { id: session.slice(0, -":right".length), pane: ["--pane", "right"] } : { id: session, pane: [] };
+
+/**
+ * Claude Code's composer as a screen shows it: a prompt line (`❯` or `>`, box sides dropped) with a rule
+ * of box-drawing characters right above it, the lines an entry wraps or breaks onto (empty ones too),
+ * and a rule closing it.
+ * The last such block on the screen; history above it does not count. null for anything else: a shell
+ * prompt, another agent's input, a block the screen cuts off. Read as text it cannot be told from a
+ * greyed suggestion, which is why a match also needs the caret past the prompt.
+ */
+export function composerText(screen: string): string | null {
+  const lines = screen.replace(/\s+$/, "").split("\n").map((l) => l.replace(/[│┃]/g, "").trimEnd());
+  const rule = (l: string | undefined) => l !== undefined && l.trim() !== "" && /^[\s\u2500-\u257f]+$/.test(l);
+  for (let at = lines.length - 1; at > 0; at--) {
+    if (!/^\s*[❯>](\s|$)/.test(lines[at]) || !rule(lines[at - 1])) continue;
+    const out = [lines[at].replace(/^\s*[❯>]\s?/, "")];
+    for (let i = at + 1; i < lines.length; i++) {
+      if (rule(lines[i])) return out.join("\n");
+      out.push(lines[i]); // an empty line of a draft (Shift+Enter) is part of it
+    }
+    return null;
+  }
+  return null;
+}
+
+/**
+ * The composer holds exactly this line, wrapping aside: flowd's own line that did not go out. A person's
+ * draft or a greyed suggestion is other text; an empty composer, or a footer the format runs into, is no match.
+ */
+/**
+ * From plain text alone: an input box of more than one row. A long draft and a suggestion wrapped in a
+ * narrow pane both look like that, and without the screen's attributes they cannot be told apart, so the
+ * caller takes it as maybe a draft: no line typed into it, no Enter pressed again.
+ */
+export const boxOfRows = (screen: string): boolean => {
+  const c = composerText(screen);
+  return c !== null && c.includes("\n");
+};
+
+/**
+ * From plain text alone: the input box is one row and holds exactly this line (spaces count). A wrapped
+ * box is never taken for it: see boxOfRows. Only a caret past the prompt tells it from a suggestion.
+ */
+export const holdsLine = (screen: string, line: string): boolean => {
+  const c = composerText(screen);
+  return c !== null && !c.includes("\n") && sameLine([c], line);
+};
 
 export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -127,6 +176,35 @@ export function realAgterm(
     }
     return [];
   };
+  /**
+   * The input box of a pane its zmx daemon backs, read with attributes and the caret's row (src/zmx.ts);
+   * null when it cannot be read that way. Loaded when needed: zmx.ts itself builds on this file.
+   */
+  const paneInput = async (info: SessionInfo): Promise<Input | null> => {
+    if (!info.paneID) return null;
+    try {
+      return await (await import("./zmx.ts")).agtermPaneInput(info.paneID);
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * Its own line still unsent in the session's input box. With the pane's attributes: a draft (no dim
+   * text) that is exactly this line. From plain text only: the caret past the prompt and a one-row box
+   * holding exactly the line; a box of several rows is ambiguous. Any doubt is false.
+   */
+  const ownLineWaits = async (session: string, line: string): Promise<boolean> => {
+    try {
+      const info = (await a.tree()).find((s) => s.id === session);
+      if (!info || info.overlay || info.status === "active" || !info.surface) return false;
+      const vt = await paneInput(info);
+      if (vt) return vt.state === "draft" && sameLine(vt.rows, line);
+      if ((await a.cursorColumn(info.surface)) <= EMPTY_INPUT_COLUMN) return false;
+      return holdsLine(await a.text(session), line);
+    } catch {
+      return false;
+    }
+  };
   const a: Agterm = {
     async spawn(o) {
       const win = o.window ? ["--window", await windowFor(o.window)] : await windowWithWorkspace(o.workspace);
@@ -170,16 +248,25 @@ export function realAgterm(
     async type(session, text) {
       // Claude's composer takes a newline typed with the text, or passed as an argument, as text, not Enter.
       // So: the text, a pause, then Enter alone on stdin.
-      // ponytail: fixed pause, no read-back; read the screen back with `session text` and retry if it still misses.
       const { id, pane } = paneOf(session);
       const typeArgs = ["session", "type", "--stdin", "--target", id, ...pane];
       const body = text.replace(/\n$/, "");
       await run(bin, typeArgs, body);
       await new Promise((r) => setTimeout(r, submitDelayMs));
       await run(bin, typeArgs, "\n");
+      // one line: an Enter a busy terminal dropped leaves it sitting there, and the start watch stops the
+      // run 2 minutes later. Enter again (never the text) only while what the composer holds is seen to be
+      // this very line; a turn under way, a person's draft, anything that cannot be read: no key
+      if (!body.includes("\n")) {
+        for (let i = 0; i < 2; i++) {
+          await new Promise((r) => setTimeout(r, submitDelayMs));
+          if (!(await ownLineWaits(session, body))) return;
+          await run(bin, typeArgs, "\n");
+        }
+        return;
+      }
       // several lines arrive as a paste, and Claude swallows the first Enter after a paste: while the
       // composer still holds the text, Enter again (an empty composer, a turn under way, takes none)
-      if (!body.includes("\n")) return;
       for (let i = 0; i < 3; i++) {
         await new Promise((r) => setTimeout(r, submitDelayMs));
         if (!(await a.userInput(session))) return;
@@ -232,13 +319,17 @@ export function realAgterm(
       for (const ws of outs.flatMap((out) => out?.result?.tree?.workspaces ?? [])) {
         for (const s of ws.sessions ?? []) {
           const surface = (kind: string) => (s.surfaces ?? []).find((x: { kind?: string }) => x.kind === kind)?.id;
+          const pane = (kind: string) => {
+            const x = (s.surfaces ?? []).find((y: { kind?: string; backedByZmx?: boolean; paneID?: string }) => y.kind === kind && y.backedByZmx && y.paneID);
+            return x ? { paneID: String(x.paneID) } : {};
+          };
           // the status belongs to the pane that set it (agterm's statusPane)
           const right = s.statusPane === "right";
           sessions.push({ id: s.id, name: s.name ?? "", cwd: s.cwd ?? "", workspace: ws.name ?? "", status: right ? undefined : s.status, title: s.title, overlay: s.overlay === true,
-            surface: surface("left") });
+            surface: surface("left"), ...pane("left") });
           if (s.hasSplit) {
             sessions.push({ id: `${s.id}:right`, name: `${s.name ?? ""} (right)`, cwd: s.splitCwd ?? s.cwd ?? "", workspace: ws.name ?? "", status: right ? s.status : undefined,
-              title: undefined, overlay: s.overlay === true || (s.paneOverlays ?? []).includes("right"), surface: surface("right"), atShell: Boolean(s.splitForegroundShell) });
+              title: undefined, overlay: s.overlay === true || (s.paneOverlays ?? []).includes("right"), surface: surface("right"), atShell: Boolean(s.splitForegroundShell), ...pane("right") });
           }
         }
       }
@@ -251,7 +342,14 @@ export function realAgterm(
         const info = (await a.tree()).find((s) => s.id === session);
         if (info?.overlay) return true;
         if (!info?.surface) return false;
-        return (await a.cursorColumn(info.surface)) > EMPTY_INPUT_COLUMN;
+        // with the pane's attributes: a draft, or anything not surely empty or a suggestion, holds the line
+        const vt = await paneInput(info);
+        if (vt && vt.state !== "none") return vt.state === "draft" || vt.state === "unknown";
+        if ((await a.cursorColumn(info.surface)) > EMPTY_INPUT_COLUMN) return true;
+        if (vt) return false; // not a Claude input box (Codex, a shell): the caret was the rule
+        // plain text only: the caret at a wrapped row's start says nothing, and a box of several rows
+        // may be a long draft as well as a wrapped suggestion: held, as maybe a draft
+        return boxOfRows(await a.text(session));
       } catch {
         return false; // cannot tell: deliver as before
       }

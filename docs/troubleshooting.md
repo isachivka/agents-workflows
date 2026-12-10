@@ -30,18 +30,24 @@ Symptom, what to check, what to do. flowd's log is `~/.local/state/flows/flowd.l
 ## A line was typed but not submitted
 
 The line sits in the agent's input box and nothing happens. flowd sends the text and the Enter
-separately with a 500 ms pause (and, for a line of several lines, again while the composer still holds
-it); a slow terminal can still miss the Enter. Two minutes later the
-start watchdog stops the run with "the agent has not started" (next section).
+separately with a 500 ms pause; for a line of several lines it presses Enter again while the composer
+still holds text, and for one line while Claude Code's input box is seen to hold exactly that line as
+typed text (at most twice). It cannot confirm that in an input it does not recognise (Codex, a shell),
+from plain text in a box of several rows, or when the caret or the screen cannot be read: there it
+presses nothing more, and a slow terminal can still miss
+the Enter. Two minutes later the start watchdog stops the run with "the agent has not started" (next
+section).
 
 - Fix: press Enter in that session, or `printf '\n' | agtermctl session type --stdin --target <session>`.
   The agent then runs `flow show` and carries on, and the run resumes by itself.
 
 ## A line is queued but never typed while you work in the session
 
-flowd does not type into a session while you are typing in it (its caret is past the prompt) or
-while it has an overlay open (a review viewer, for example), so a reminder cannot get glued to
-your half-written message. A greyed suggestion in an empty input box does not count. The line
+flowd does not type into a session while you are typing in it (the input box holds typed, not dim,
+text wherever the caret is; read through the zmx daemon behind the pane, else by the caret and, for
+a box of several rows, as maybe a draft) or while it has an overlay
+open (a review viewer, for example), so a reminder cannot get glued to your half-written message.
+A greyed suggestion in an empty input box does not count. The line
 goes out within a second after you send or clear the draft, or close the overlay.
 
 - Check: `agtermctl surface cursor --target surface:<session id>:left` prints 2 for an empty

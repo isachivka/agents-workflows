@@ -1,5 +1,34 @@
-import { mkdirSync } from "node:fs";
-import { EMPTY_INPUT_COLUMN, run, shq, type SessionInfo, type Terminal } from "./agterm.ts";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { EMPTY_INPUT_COLUMN, boxOfRows, holdsLine, run, shq, type SessionInfo, type Terminal } from "./agterm.ts";
+import { readInput, sameLine, type Input } from "./input.ts";
+
+/**
+ * An input box read through a zmx daemon: `screen` for the caret (header: <revision> <cols> <rows>
+ * <caret column> <caret row> <caret visible>) and `history --vt --screen` for the same rows with their
+ * attributes. null when the two do not line up or the header is not that.
+ */
+async function inputVia(bin: string, dir: string, name: string): Promise<Input | null> {
+  const env = { ...process.env, ZMX_DIR: dir };
+  const screen = (await run(bin, ["screen", name], undefined, { env })).split("\n");
+  const vt = (await run(bin, ["history", name, "--vt", "--screen"], undefined, { env })).split("\n");
+  const h = screen[0].trim().split(/\s+/);
+  const [rows, col, row] = [Number(h[2]), Number(h[3]), Number(h[4])];
+  if (h.length < 6 || ![rows, col, row].every(Number.isInteger) || vt.length < rows) return null;
+  return readInput(vt.slice(0, rows), col, row, h[5] === "1");
+}
+
+/**
+ * The input box of an agterm pane, read through the zmx daemon agterm runs it in (`agterm-<paneID>`, in
+ * one of its `agterm-zmx-*` socket directories). null when there is none to read.
+ */
+export async function agtermPaneInput(paneID: string): Promise<Input | null> {
+  const bin = process.env.FLOWS_AGTERM_ZMX || "/Applications/agterm.app/Contents/MacOS/zmx";
+  const root = process.env.FLOWS_AGTERM_ZMX_ROOT || "/tmp";
+  const name = `agterm-${paneID.replace(/-/g, "").toLowerCase()}`;
+  const dir = readdirSync(root).filter((d) => d.startsWith("agterm-zmx-")).map((d) => join(root, d)).find((d) => existsSync(join(d, name)));
+  return dir && existsSync(bin) ? inputVia(bin, dir, name) : null;
+}
 
 /** zmx takes only these characters in session names and label values. */
 export const zmxName = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, "-");
@@ -16,6 +45,28 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
     const out = await zmx(["screen", nameOf(session)]);
     const nl = out.indexOf("\n");
     return { header: (nl < 0 ? out : out.slice(0, nl)).trim().split(/\s+/), text: nl < 0 ? "" : out.slice(nl + 1) };
+  };
+  const input = async (session: string): Promise<Input | null> => {
+    try {
+      return await inputVia(o.bin, o.dir, nameOf(session));
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * Its own line still unsent: with attributes, a draft that is exactly this line; from plain text only,
+   * the caret past the prompt and a one-row box holding exactly it. Any doubt is false.
+   */
+  const ownLineWaits = async (session: string, line: string): Promise<boolean> => {
+    try {
+      const vt = await input(session);
+      if (vt) return vt.state === "draft" && sameLine(vt.rows, line);
+      const s = await screen(session);
+      const column = Number(s.header[3]);
+      return Number.isInteger(column) && column > EMPTY_INPUT_COLUMN && holdsLine(s.text, line);
+    } catch {
+      return false;
+    }
   };
   const t: Terminal = {
     async spawn(s) {
@@ -38,8 +89,17 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
       await zmx(["type", nameOf(session)], body);
       await new Promise((r) => setTimeout(r, o.submitDelayMs ?? 500));
       await zmx(["type", nameOf(session)], "\r");
+      // one line: Return again (never the text) only while the composer is seen to hold this very line,
+      // as with agterm. zmx's screen gives the caret's column with the text in one read; any doubt: no key
+      if (!body.includes("\n")) {
+        for (let i = 0; i < 2; i++) {
+          await new Promise((r) => setTimeout(r, o.submitDelayMs ?? 500));
+          if (!(await ownLineWaits(session, body))) return;
+          await zmx(["type", nameOf(session)], "\r");
+        }
+        return;
+      }
       // several lines arrive as a paste, whose first Return Claude swallows: Return again while it is still there
-      if (!body.includes("\n")) return;
       for (let i = 0; i < 3; i++) {
         await new Promise((r) => setTimeout(r, o.submitDelayMs ?? 500));
         if (!(await t.userInput(session))) return;
@@ -54,8 +114,14 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
     },
     async userInput(session) {
       try {
-        // header: <revision> <cols> <rows> <cursorCol> <cursorRow> <n>
-        return Number((await screen(session)).header[3]) > EMPTY_INPUT_COLUMN;
+        // with attributes: a draft, or anything not surely empty or a suggestion, holds the line
+        const vt = await input(session);
+        if (vt && vt.state !== "none") return vt.state === "draft" || vt.state === "unknown";
+        // header: <revision> <cols> <rows> <cursorCol> <cursorRow> <cursorVisible>
+        const s = await screen(session);
+        if (Number(s.header[3]) > EMPTY_INPUT_COLUMN) return true;
+        // not a Claude input box: the caret was the rule; plain text only: a box of several rows is held
+        return vt ? false : boxOfRows(s.text);
       } catch {
         return false; // cannot tell: deliver as before
       }

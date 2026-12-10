@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,8 @@ function fakeAgtermctl() {
   const log = join(dir, "calls.log");
   const bin = join(dir, "agtermctl");
   writeFileSync(bin, `#!/bin/sh
+# the n-th read of a file answers <file>.<n> when there is one, else <file>, else the default
+pick() { n=$(cat '${dir}/'$1'.n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${dir}/'$1'.n'; if [ -f '${dir}/'$1'.'$n ]; then cat '${dir}/'$1'.'$n; elif [ -f '${dir}/'$1 ]; then cat '${dir}/'$1; else printf '%s\\n' "$2"; fi; }
 for a in "$@"; do printf '[%s]' "$a" >> '${log}'; done
 case " $* " in *" --stdin "*) printf '<' >> '${log}'; cat >> '${log}'; printf '>' >> '${log}' ;; esac
 echo >> '${log}'
@@ -21,14 +23,14 @@ shell='"splitForegroundShell":"zsh",'; [ -f '${dir}/started' ] && shell=''
 case "$1 $2" in
   "window list") printf '%s' "$FAKE_WINDOWS" ;;
   "window new") echo '{"ok":true,"result":{"id":"W-NEW"}}' ;;
-  "session text") echo '➜ ~' ;;
+  "session text") pick screen '➜ ~' ;;
   "session new") echo '{"ok":true,"result":{"id":"S-NEW"}}' ;;
-  "surface cursor") echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":7}}}' ;;
-  "tree --json") echo '{"ok":true,"result":{"tree":{"workspaces":[{"name":"W","sessions":[{"id":"S1","name":"one","cwd":"/x","status":"active","title":"t","surfaces":[{"id":"surface:S1:right","kind":"right"},{"id":"surface:S1:left","kind":"left"}]},{"id":"S2","name":"two","cwd":"/y"},{"id":"S3","name":"three","cwd":"/z","status":"active","statusPane":"right","hasSplit":true,'"$shell"'"surfaces":[{"id":"surface:S3:left","kind":"left"},{"id":"surface:S3:right","kind":"right"}]}]}]}}}' ;;
+  "surface cursor") [ -f '${dir}/nocursor' ] && exit 4; echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":'$(pick col 7)'}}}' ;;
+  "tree --json") [ -f '${dir}/tree' ] && { cat '${dir}/tree'; exit 0; }; echo '{"ok":true,"result":{"tree":{"workspaces":[{"name":"W","sessions":[{"id":"S1","name":"one","cwd":"/x","status":"active","title":"t","surfaces":[{"id":"surface:S1:right","kind":"right"},{"id":"surface:S1:left","kind":"left"}]},{"id":"S2","name":"two","cwd":"/y"},{"id":"S3","name":"three","cwd":"/z","status":"active","statusPane":"right","hasSplit":true,'"$shell"'"surfaces":[{"id":"surface:S3:left","kind":"left"},{"id":"surface:S3:right","kind":"right"}]}]}]}}}' ;;
 esac
 `);
   chmodSync(bin, 0o755);
-  return { bin, calls: () => readFileSync(log, "utf8") };
+  return { bin, dir, calls: () => readFileSync(log, "utf8"), set: (name: string, text: string) => writeFileSync(join(dir, name), text) };
 }
 
 test("spawn passes every flag, runs the command in a login zsh and returns the new session id", async () => {
@@ -48,7 +50,9 @@ test("type sends the text, then Enter on its own, both on stdin; focus selects a
   await a.type("S1", "/clear\n");
   await a.focus("S1");
   const T = "[session][type][--stdin][--target][S1]";
-  assert.equal(f.calls(), `${T}<it's \`x\` $HOME>\n${T}<\n>\n${T}</clear>\n${T}<\n>\n[session][select][--target][S1]\n[-a][agterm]\n`);
+  // each line is read back after its Enter (S1 is mid-turn here, so no second Enter): keystrokes and focus only
+  const acts = f.calls().replace(/^\[(window|tree|surface)\][^\n]*\n/gm, "").replace(/^\[session\]\[text\][^\n]*\n/gm, "");
+  assert.equal(acts, `${T}<it's \`x\` $HOME>\n${T}<\n>\n${T}</clear>\n${T}<\n>\n[session][select][--target][S1]\n[-a][agterm]\n`);
 });
 
 // Live on 2026-10-29: a line of several lines (an answer, a person's message) sat in Claude's composer:
@@ -61,9 +65,9 @@ test("type presses Enter again while a line of several lines is still in the com
   assert.equal(f.calls().split(`${T}<\n>`).length - 1, 4, f.calls());
   assert.ok(f.calls().startsWith(`${T}<one\ntwo>\n${T}<\n>\n`), f.calls());
   assert.equal(f.calls().match(/\[surface\]\[cursor\]/g)?.length, 3);
-  const g = fakeAgtermctl();
+  const g = fakeAgtermctl(); // one line on a screen with no composer: read back, never Enter again
   await realAgterm(g.bin, 0).type("S1", "one line");
-  assert.equal(g.calls(), `${T}<one line>\n${T}<\n>\n`);
+  assert.equal(g.calls().replace(/^\[(window|tree|surface)\][^\n]*\n/gm, "").replace(/^\[session\]\[text\][^\n]*\n/gm, ""), `${T}<one line>\n${T}<\n>\n`);
 });
 
 test("a spawn with a window goes into the open window of that name, else a new minimized one (a closed one is deleted)", async () => {
@@ -186,7 +190,8 @@ test("a split pane is addressed as <session>:right: typing, reading, keys and fo
   await a.text("S3:right");
   await a.focus("S3:right");
   const T = "[session][type][--stdin][--target][S3][--pane][right]";
-  assert.equal(f.calls(), `${T}<hi>\n${T}<\n>\n${T}<\r>\n[session][text][--target][S3][--pane][right]\n[session][select][--target][S3]\n[session][focus][split][--target][S3]\n[-a][agterm]\n`);
+  // after "hi" the pane's state is read back (mid-turn here, so no second Enter); the rest is as before
+  assert.equal(f.calls().replace(/^\[(window|tree|surface)\][^\n]*\n/gm, ""), `${T}<hi>\n${T}<\n>\n${T}<\r>\n[session][text][--target][S3][--pane][right]\n[session][select][--target][S3]\n[session][focus][split][--target][S3]\n[-a][agterm]\n`);
 });
 
 test("spawnBeside opens the split, waits for its settled prompt, types the agent's command, sees it start", async () => {
@@ -220,4 +225,127 @@ test("text of a main pane names the pane: agterm would read whichever pane has f
   const f = fakeAgtermctl();
   await realAgterm(f.bin).text("S1");
   assert.equal(f.calls(), "[session][text][--target][S1][--pane][left]\n");
+});
+
+
+const LINE = "▶ flow: step b · p#1 it.1 — run `flow show` for the instructions";
+const RULE = "─".repeat(40);
+const claude = (input: string) => `some history\n${RULE}\n❯ ${input}\n${RULE}\n  ? for shortcuts\n`;
+const TREE4 = JSON.stringify({ ok: true, result: { tree: { workspaces: [{ name: "W", sessions: [{ id: "S4", name: "four", cwd: "/w", surfaces: [{ id: "surface:S4:left", kind: "left" }] }] }] } } });
+const enters = (calls: string) => calls.split("\n").filter((l) => l === "[session][type][--stdin][--target][S4]<").length;
+async function typeOne(setup: (f: ReturnType<typeof fakeAgtermctl>) => void) {
+  const f = fakeAgtermctl();
+  f.set("tree", TREE4);
+  setup(f);
+  await realAgterm(f.bin, 0).type("S4", LINE);
+  return f.calls().split("[session][type][--stdin][--target][S4]<\n>").length - 1;
+}
+
+// One line typed into an open session (the step lines, reminders): its Enter can be dropped by a busy
+// terminal, and nothing but the start watch noticed. Enter again only on seeing flowd's own line there.
+test("one line: a dropped first Enter is pressed again once the composer is seen to hold that very line", async () => {
+  assert.equal(await typeOne((f) => { f.set("screen.1", claude(LINE)); f.set("col.1", "40"); f.set("screen.2", claude("")); f.set("col.2", "2"); }), 2);
+  // never more than two more, however long it stays
+  assert.equal(await typeOne((f) => { f.set("screen", claude(LINE)); f.set("col", "40"); }), 3);
+});
+
+test("one line: no second Enter when the first was taken, a person's text is there, or the state cannot be told", async () => {
+  // taken: the composer is empty, the caret at the prompt (a greyed suggestion may show)
+  assert.equal(await typeOne((f) => { f.set("screen", claude("")); f.set("col", "2"); }), 1);
+  assert.equal(await typeOne((f) => { f.set("screen", claude("Try \"fix lint errors\"")); f.set("col", "2"); }), 1);
+  // a person typed after the Enter landed: their draft, not flowd's line
+  assert.equal(await typeOne((f) => { f.set("screen", claude("my own note")); f.set("col", "13"); }), 1);
+  // the line is in the history above an empty composer, the caret past the prompt by a stray key
+  assert.equal(await typeOne((f) => { f.set("screen", `> ${LINE}\n${claude("x")}`); f.set("col", "3"); }), 1);
+  // the caret cannot be read, the screen is no composer, the turn has started, the session is gone
+  assert.equal(await typeOne((f) => { f.set("screen", claude(LINE)); f.set("nocursor", ""); }), 1);
+  assert.equal(await typeOne((f) => { f.set("screen", `~/w\n❯ ${LINE}\n`); f.set("col", "40"); }), 1);
+  assert.equal(await typeOne((f) => { f.set("screen", claude(LINE)); f.set("col", "40"); f.set("tree", TREE4.replace('"cwd":"/w"', '"cwd":"/w","status":"active"')); }), 1);
+  assert.equal(await typeOne((f) => { f.set("screen", claude(LINE)); f.set("col", "40"); f.set("tree", TREE4.replace('"S4"', '"S9"')); }), 1);
+});
+
+
+// Seen live: a long draft already in the composer, the caret at the start of one of its wrapped lines
+// (column 2, as an empty input's): the column alone let flowd type its line into the draft.
+test("userInput: a draft that wraps holds the line even with the caret at a line's start; a greyed suggestion does not", async () => {
+  const input = async (screen: string, col: string) => {
+    const f = fakeAgtermctl();
+    f.set("tree", TREE4);
+    f.set("screen", screen);
+    f.set("col", col);
+    return realAgterm(f.bin, 0).userInput("S4");
+  };
+  const long = "please also check the reviewer's last comment about the retry loop, and keep the old flag";
+  assert.equal(await input(`${RULE}\n❯ ${long.slice(0, 40)}\n  ${long.slice(40)}\n${RULE}\n`, "2"), true);
+  assert.equal(await input(`${RULE}\n❯ first line of a note\n  \n${RULE}\n`, "2"), true);
+  assert.equal(await input(claude('Try "fix lint errors"'), "2"), false);
+  assert.equal(await input(claude(""), "2"), false);
+  assert.equal(await input(claude("short"), "7"), true);
+});
+
+
+// The pane's own zmx daemon gives the input box with its attributes and the caret's row: a suggestion is
+// dim, typed text is not. A fake daemon here: `screen` and `history --vt --screen` answer from files.
+const VRULE = "\x1b[0m\x1b[38;2;136;136;136m" + "─".repeat(60);
+const G = "\x1b[38;2;153;153;153m❯ \x1b[0m";
+const DIMT = (s: string) => `\x1b[2m${s}\x1b[0m`;
+function fakePaneDaemon(paneID: string) {
+  const root = mkdtempSync(join(tmpdir(), "flows-azmx-"));
+  const dir = join(root, "agterm-zmx-test");
+  mkdirSync(dir);
+  writeFileSync(join(dir, `agterm-${paneID.replace(/-/g, "").toLowerCase()}`), "");
+  const bin = join(root, "zmx");
+  writeFileSync(bin, `#!/bin/sh
+case "$1" in
+  screen) cat '${root}/screen' ;;
+  history) cat '${root}/vt' ;;
+esac
+`);
+  chmodSync(bin, 0o755);
+  return { root, bin, set: (rows: string[], col: number, row: number, visible = 1) => {
+    writeFileSync(join(root, "vt"), rows.join("\n") + "\n");
+    writeFileSync(join(root, "screen"), `1 80 ${rows.length} ${col} ${row} ${visible}\n` + rows.map(() => "").join("\n") + "\n");
+  } };
+}
+const TREEZ = JSON.stringify({ ok: true, result: { tree: { workspaces: [{ name: "W", sessions: [{ id: "S4", name: "four", cwd: "/w",
+  surfaces: [{ id: "surface:S4:left", kind: "left", backedByZmx: true, paneID: "AB-CD" }] }] }] } } });
+async function withDaemon<T>(fn: (d: ReturnType<typeof fakePaneDaemon>, f: ReturnType<typeof fakeAgtermctl>) => Promise<T>): Promise<T> {
+  const d = fakePaneDaemon("AB-CD");
+  const f = fakeAgtermctl();
+  f.set("tree", TREEZ);
+  const saved = [process.env.FLOWS_AGTERM_ZMX, process.env.FLOWS_AGTERM_ZMX_ROOT];
+  process.env.FLOWS_AGTERM_ZMX = d.bin;
+  process.env.FLOWS_AGTERM_ZMX_ROOT = d.root;
+  try {
+    return await fn(d, f);
+  } finally {
+    [process.env.FLOWS_AGTERM_ZMX, process.env.FLOWS_AGTERM_ZMX_ROOT] = saved;
+    if (saved[0] === undefined) delete process.env.FLOWS_AGTERM_ZMX;
+    if (saved[1] === undefined) delete process.env.FLOWS_AGTERM_ZMX_ROOT;
+  }
+}
+const box = (...rows: string[]) => ["history", VRULE, ...rows, VRULE, "  footer"]; // the box's first row is 2
+
+test("with the pane's attributes: a one-row draft with the caret at its start holds the line; a wrapped suggestion does not", async () => {
+  const input = (rows: string[], col: number, row: number, visible = 1) => withDaemon(async (d, f) => {
+    d.set(rows, col, row, visible);
+    return realAgterm(f.bin, 0).userInput("S4");
+  });
+  assert.equal(await input(box(G + "fix the flag too"), 2, 2), true); // Ctrl-A: the column alone read it empty
+  assert.equal(await input(box(G + "a long draft that", "  wraps on"), 2, 3), true);
+  assert.equal(await input(box(G + DIMT("Try running the tests and"), "  " + DIMT("fix what fails")), 2, 2), false);
+  assert.equal(await input(box(G), 2, 2), false);
+  assert.equal(await input(box(G + DIMT("Try this")), 2, 2, 0), true); // the caret hidden: unknown, held
+});
+
+test("with the pane's attributes: Enter again only for a draft that is exactly flowd's line", async () => {
+  const enters = (rows: string[], col: number) => withDaemon(async (d, f) => {
+    d.set(rows, col, 2);
+    await realAgterm(f.bin, 0).type("S4", LINE);
+    return f.calls().split("[session][type][--stdin][--target][S4]<\n>").length - 1;
+  });
+  assert.equal(await enters(box(G + LINE), 2 + LINE.length), 3); // stays there: two more, no more
+  assert.equal(await enters(box(G + LINE.replace("step b", "step  b")), 2 + LINE.length), 1); // spaces count
+  assert.equal(await enters(box(G + DIMT(LINE)), 2), 1); // the same words, dim: a suggestion
+  assert.equal(await enters(box(G), 2), 1);
 });

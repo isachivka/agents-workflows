@@ -68,14 +68,26 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   between them. Claude's composer treats a newline typed together with the text as text. A line of
   several lines (an answer, the person's message) arrives as a paste, and Claude swallows the first
   Enter after a paste: while the composer still holds text, flowd presses Enter again, up to three times.
+  A one-line line (a step's line, a reminder) is read back after its Enter, and Enter (never the
+  text) is pressed again, at most twice, only while the input box is seen to hold exactly that line
+  as typed text (spaces count; only the terminal's wrap is forgiven). A person's draft, a suggestion,
+  a turn under way, another agent's input or anything it cannot read gets no key. A line flowd starts
+  an agent with goes on its command line and needs no Enter.
 - Lines to one session are at least 2 s apart. Nothing is typed into a freshly spawned session
   for 15 s.
 - flowd never types over the user. A line waits while the session has an overlay open (agterm's
   `overlay`), or while the user is typing in it: the caret of the session's main surface
   (`agtermctl surface cursor`) is past column 2, right after the prompt mark `❯ ` / `› `. The
-  caret, not the screen text: after a turn Claude Code draws a greyed suggestion in the empty
-  input box, which the screen text cannot tell from typed text. Send or clear the draft and the
-  line goes out within a second. When the caret cannot be read, the line goes out as before.
+  caret alone is not enough: Claude Code indents a wrapped or second row of its input by two, so a long
+  draft with the caret at such a row's start, or any draft with the caret moved back to its start,
+  reads as empty. So flowd reads the input box the way it is drawn: through the zmx daemon that backs an
+  agterm pane (or the zmx session itself) it gets the rows with their attributes and the caret's row.
+  Claude Code draws a suggestion dim and typed text plain: dim text with the caret at its start is a
+  suggestion (the line goes out), plain text anywhere is a draft (the line waits), and anything it
+  cannot tell for sure (the caret hidden, dim and plain mixed) waits too. Where only plain text can be
+  read, a box of several rows is ambiguous (a long draft, or a suggestion a narrow pane wraps) and the
+  line waits as well. An input that is not Claude Code's (Codex, a shell) is judged by the caret as
+  before. Send or clear the draft and the line goes out within a second.
 - A line whose step moved on before it went out is dropped, and so is one written for an earlier round or
   attempt of the same step (a retry before the first line went out): only the newest line is typed.
 - Besides step lines a session can get notices that ask nothing of the step: its place in a

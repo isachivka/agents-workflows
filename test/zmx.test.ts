@@ -22,13 +22,14 @@ if [ -n "$FAKE_FAIL" ]; then echo boom >&2; exit 3; fi
 case "$1" in
   list) cat '${join(dir, "list")}' ;;
   screen) cat '${join(dir, "screen")}' ;;
+  history) [ -f '${join(dir, "vt")}' ] && cat '${join(dir, "vt")}' ;;
 esac
 `);
   chmodSync(bin, 0o755);
   return {
     bin, dir, sockets: join(dir, "sock"),
     calls: () => readFileSync(log, "utf8"),
-    set: (file: "list" | "screen", text: string) => writeFileSync(join(dir, file), text),
+    set: (file: "list" | "screen" | "vt", text: string) => writeFileSync(join(dir, file), text),
   };
 }
 
@@ -54,7 +55,8 @@ test("type sends the text, then a CR alone, through zmx type; press goes through
   await t.type("zmx:flows-a", "/clear\n");
   await t.press("zmx:flows-a", "\x1b[B");
   const p = `${z.sockets}|${process.cwd()}|`;
-  assert.equal(z.calls(), `${p}[type][flows-a]</clear>\n${p}[type][flows-a]<\r>\n${p}[send][flows-a][\x1b[B]\n`);
+  // after the CR the input is read back (screen and its attributes, then the plain screen; no box here, no second CR)
+  assert.equal(z.calls(), `${p}[type][flows-a]</clear>\n${p}[type][flows-a]<\r>\n${p}[screen][flows-a]\n${p}[history][flows-a][--vt][--screen]\n${p}[screen][flows-a]\n${p}[send][flows-a][\x1b[B]\n`);
 });
 
 test("type sends a CR again while a line of several lines is still in the composer; it stops once the composer is empty", async () => {
@@ -113,4 +115,62 @@ test("focus opens a zmx attach in agterm and raises it; without agterm it says w
   } finally {
     delete process.env.FAKE_FAIL;
   }
+});
+
+
+const LINE = "▶ flow: step b · p#1 it.1 — run `flow show` for the instructions";
+const RULE = "─".repeat(40);
+const claude = (input: string) => `history\n${RULE}\n❯ ${input}\n${RULE}\n  ? for shortcuts\n`;
+async function crs(screen: string): Promise<number> {
+  const z = fakeZmx();
+  z.set("screen", screen);
+  await zmxTerminal({ bin: z.bin, dir: z.sockets, submitDelayMs: 0 }).type("zmx:flows-a", LINE);
+  return z.calls().split("[type][flows-a]<\r>").length - 1;
+}
+
+test("one line: a CR again only while the screen shows flowd's own line in the composer, at most twice", async () => {
+  // header: <revision> <cols> <rows> <cursorCol> <cursorRow> <n>; the caret past the prompt
+  assert.equal(await crs(`44 120 24 40 10 0\n${claude(LINE)}`), 3);
+  // the CR was taken: an empty composer, the caret at the prompt
+  assert.equal(await crs(`44 120 24 2 10 0\n${claude("")}`), 1);
+  // a person's draft, a header that cannot be read, a screen with no composer: no CR again
+  assert.equal(await crs(`44 120 24 13 10 0\n${claude("my own note")}`), 1);
+  assert.equal(await crs(`garbled\n${claude(LINE)}`), 1);
+  assert.equal(await crs(`44 120 24 40 10 0\n❯ ${LINE}\n`), 1);
+});
+
+
+test("userInput: a wrapped draft holds the line with the caret at a line's start; a greyed suggestion does not", async () => {
+  const z = fakeZmx();
+  const t = zmxTerminal({ bin: z.bin, dir: z.sockets, submitDelayMs: 0 });
+  const long = "please also check the reviewer's last comment about the retry loop, and keep the old flag";
+  z.set("screen", `44 120 24 2 10 0\n${RULE}\n❯ ${long.slice(0, 40)}\n  ${long.slice(40)}\n${RULE}\n`);
+  assert.equal(await t.userInput("zmx:flows-a"), true);
+  z.set("screen", `44 120 24 2 10 0\n${claude('Try "fix lint errors"')}`);
+  assert.equal(await t.userInput("zmx:flows-a"), false);
+});
+
+
+test("with attributes (history --vt): a one-row draft at its start holds; a dim suggestion does not; CR again only for flowd's own line", async () => {
+  const VR = "\x1b[0m" + "─".repeat(40);
+  const G = "\x1b[38;2;153;153;153m❯ \x1b[0m";
+  const box = (row: string) => ["history", VR, row, VR, "  footer"];
+  const at = (z: ReturnType<typeof fakeZmx>, rows: string[], col: number, visible = 1) => {
+    z.set("vt", rows.join("\n") + "\n");
+    z.set("screen", `1 80 ${rows.length} ${col} 2 ${visible}\n` + rows.map(() => "").join("\n") + "\n");
+  };
+  const z = fakeZmx();
+  const t = zmxTerminal({ bin: z.bin, dir: z.sockets, submitDelayMs: 0 });
+  at(z, box(G + "my own note"), 2);
+  assert.equal(await t.userInput("zmx:flows-a"), true);
+  at(z, box(G + "\x1b[2mTry this\x1b[0m"), 2);
+  assert.equal(await t.userInput("zmx:flows-a"), false);
+  const y = fakeZmx();
+  at(y, box(G + LINE), 2 + LINE.length);
+  await zmxTerminal({ bin: y.bin, dir: y.sockets, submitDelayMs: 0 }).type("zmx:flows-a", LINE);
+  assert.equal(y.calls().split("[type][flows-a]<\r>").length - 1, 3);
+  const w = fakeZmx();
+  at(w, box(G + "\x1b[2m" + LINE + "\x1b[0m"), 2);
+  await zmxTerminal({ bin: w.bin, dir: w.sockets, submitDelayMs: 0 }).type("zmx:flows-a", LINE);
+  assert.equal(w.calls().split("[type][flows-a]<\r>").length - 1, 1);
 });
