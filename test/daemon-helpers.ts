@@ -21,7 +21,7 @@ export class FakeAgterm implements Terminal {
     const id = `${this.prefix}${++this.n}`;
     const labels = o.labels ? ` | ${Object.entries(o.labels).map(([k, v]) => `${k}=${v}`).join(" ")}` : "";
     this.calls.push(`spawn ${id} ${o.workspace} | ${o.name} | ${o.cwd} | ${agentLine(o.spawn, o.prompt)}${labels}`);
-    this.sessions.push({ id, name: o.name, cwd: o.cwd, workspace: o.workspace });
+    this.sessions.push({ id, name: o.name, cwd: o.cwd, workspace: o.workspace, ...(o.labels ? { labels: { ...o.labels } } : {}) });
     if (this.lostSpawn > 0) { this.lostSpawn--; throw new Error("lost the answer"); }
     return id;
   }

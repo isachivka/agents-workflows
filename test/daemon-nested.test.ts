@@ -244,3 +244,27 @@ test("one session for two roles of the run being started is refused before anyth
   assert.deepEqual(await t.f.submit(start("pair", { pm: "S1" })), { run: "outer#1", nests: { process: "pair", in: "outer#1" } });
   await t.f.close();
 });
+
+test("a zmx session lent to a nested run is not the nested run's to close when it ends done", async () => {
+  const zmx = Object.assign(new (await import("./daemon-helpers.ts")).FakeAgterm(), { prefix: "zmx:Z" });
+  const home = makeHome({ ...HOME, ...proc("  - {step: b, role: pm}\n  - {inner: true, role: pm}\n  - {step: c, role: pm}\n", "terminal: zmx\n", "zouter") });
+  const t = await startFlowd(home, { zmx, zmxQuietMs: 0 });
+  await t.f.submit(start("zouter", {}, { inner: ["leaf"] }));
+  await settle(t.f);
+  const cs = (event: string) => ({ type: "claude.status", data: { session: "zmx:Z1", event, claude: "c1" }, source: "claude" });
+  await t.f.submit(cs("active"));
+  await t.f.submit(done("zmx:Z1")); // zouter's b: leaf starts on the same agent
+  await t.f.submit(cs("completed"));
+  t.clock.t += 17_000;
+  await settle(t.f);
+  assert.equal(t.f.store.getRun("leaf#1")!.roles.pm, "zmx:Z1");
+  await t.f.submit(cs("active"));
+  await t.f.submit(done("zmx:Z1")); // leaf's b: leaf is done, zouter goes on to c
+  await t.f.submit(cs("completed"));
+  await settle(t.f);
+  assert.equal(t.f.store.getRun("leaf#1")!.status, "done");
+  assert.equal(t.f.store.zmxClose("zmx:Z1"), null);
+  await t.f.tickNow();
+  assert.deepEqual(zmx.calls.filter((c) => c.startsWith("close ")), []);
+  await t.f.close();
+});

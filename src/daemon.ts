@@ -52,6 +52,8 @@ export interface FlowdOptions {
   trustPollMs?: number;
   /** pause_on: between Esc to an agent and the line telling it to stop */
   pauseKeyDelayMs?: number;
+  /** a done run's zmx agent: how long after its last turn is confirmed over flowd closes it (default 60 s) */
+  zmxQuietMs?: number;
   /** how often every open run's title is re-read from its PR (0: never on a timer) */
   titleMs?: number;
   /** agents' reports: where the copies live and the public base of their links (FLOWS_REPORTS_URL); none: not served */
@@ -153,6 +155,8 @@ export class Flowd {
   /** running shell entries, killed on close */
   private children = new Set<ChildProcess>();
   private closing = false;
+  /** the event being processed: a run that ends while it is is ended by it (zmx closing measures from it) */
+  private processingEvent: number | undefined;
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   private warming = false;
   private warmAgain = false;
@@ -441,9 +445,9 @@ export class Flowd {
     return new Set(this.store.openRuns().flatMap((r) => Object.values(r.roles)).filter((s): s is string => Boolean(s)));
   }
 
-  /** Every session the terminals know of; zmx only asked while a run holds one of its sessions. */
+  /** Every session the terminals know of; flows' zmx sessions too after their run ended (kept for a look). */
   async sessions(): Promise<SessionInfo[]> {
-    const zmx = this.zmx && [...this.heldSessions()].some((s) => s.startsWith("zmx:")) ? await this.zmx.tree().catch(() => []) : [];
+    const zmx = this.zmx ? await this.zmx.tree().catch(() => []) : [];
     return [...await this.agterm.tree(), ...zmx];
   }
 
@@ -563,11 +567,14 @@ export class Flowd {
     // kept as it is, unprocessed, and acted on when flows is on again
     if (this.off !== null && this.keptWhileOff(e)) return {};
     let result: Result;
+    this.processingEvent = id;
     try {
       result = await this.handle(e);
     } catch (err) {
       this.log(`event ${id} ${e.type}: ${msg(err)}`);
       result = { error: msg(err) };
+    } finally {
+      this.processingEvent = undefined;
     }
     this.store.markProcessed(id);
     this.changed("runs");
@@ -694,7 +701,8 @@ export class Flowd {
       case "claude.status": {
         // Claude Code's own hooks: the turn signal for zmx sessions, which have no agterm to report it
         const session = String(d.session ?? "");
-        if (!session.startsWith("zmx:") || !this.store.runBySession(session)) return {};
+        // a done run's agent waiting to be closed is followed too: its final line goes out on its turn's end
+        if (!session.startsWith("zmx:") || !(this.store.runBySession(session) || this.store.zmxClose(session)?.state === "pending")) return {};
         // Only the agent's own Claude moves the turn, not a `claude -p` it runs: the id it reported
         // first is kept (in the store, so a restart keeps it too). A compaction gives the agent a
         // new id mid-turn; /clear and a resume do at its prompt — mid-turn they are a nested claude.
@@ -784,6 +792,7 @@ export class Flowd {
         return this.apply(run, { kind: "ping" });
       case "role.bind": {
         const session = str(d.session) ?? null;
+        if (session) this.store.dropZmxClose(session); // bound again: not the ended run's to close
         const by = d.by === "spawn" ? "spawn" : "human";
         if (session && by === "human") {
           const role = String(d.role ?? "");
@@ -1375,6 +1384,7 @@ export class Flowd {
         && (p.hibernateMs !== undefined || p.entries.some((e) => e.hibernateMs !== undefined))) {
         for (const s of Object.values(res.run.roles)) if (s && !s.includes(":")) this.endedSessions.set(s, runId);
       }
+      if (before && !TERMINAL.includes(before.status) && res.run.status === "done") this.recordZmxCloses(res.run);
       if (res.run.parent) void this.submit({ type: "run.nested-end", run: runId, data: {}, source: "flowd" });
       for (const c of this.store.childrenOf(runId)) void this.submit({ type: "run.stop", run: c.id, data: {}, source: "flowd" });
     }
@@ -1498,7 +1508,87 @@ export class Flowd {
     await this.submit({ type: "entry.report", data: { run, entry, outcome, note, by: "system" }, source: "flowd" });
   }
 
+  /**
+   * A run ended done: the zmx sessions flowd made for it (the newest bind of each is this run's spawn, with
+   * its token) are to be closed once their last turn is confirmed over (closeDoneZmx). Sessions bound by
+   * hand, lent by a parent, or of runs that ended otherwise are never recorded.
+   */
+  private recordZmxCloses(run: RunState): void {
+    const end = this.processingEvent ?? this.store.lastEventId();
+    for (const session of Object.values(run.roles)) {
+      if (!session?.startsWith("zmx:")) continue;
+      const bind = this.store.lastBindOf(session);
+      if (!bind || bind.run !== run.id || bind.by !== "spawn" || !bind.token) continue;
+      this.store.addZmxClose(session, run.id, bind.token, end, this.now());
+    }
+  }
+
+  /**
+   * Closes the done runs' zmx agents whose last turn is over: Claude reported a turn starting after the
+   * line last sent to the role began to go out, and that turn ending after the run ended. Anything that
+   * cannot be confirmed stays open (and listed) for a look. Before a kill the session's token must match
+   * the spawn's; a kill whose outcome was not recorded (closing) is looked at again, never assumed.
+   */
+  private async closeDoneZmx(): Promise<void> {
+    if (!this.zmx || this.off !== null) return;
+    const rows = this.store.openZmxCloses();
+    if (!rows.length) return;
+    let live: Map<string, SessionInfo>;
+    try {
+      live = new Map((await this.zmx.tree()).map((s) => [s.id, s]));
+    } catch (e) {
+      this.log(`zmx list: ${msg(e)}`);
+      return;
+    }
+    for (const c of rows) {
+      const info = live.get(c.session);
+      if (!info) { this.store.markZmxClose(c.session, "closed", undefined, this.now()); continue; } // gone already
+      if (info.labels?.flows_spawn !== c.token) {
+        // another session under that name, or one flowd cannot tell is its own: never touched
+        this.store.markZmxClose(c.session, "skipped", undefined, this.now());
+        this.log(`${c.run}: ${c.session} is not the session flowd made (its token differs): left open`);
+        continue;
+      }
+      if (c.state === "pending" && !this.zmxTurnOver(c)) continue;
+      this.store.markZmxClose(c.session, "closing", undefined, this.now());
+      try {
+        await this.zmx.close!(c.session);
+        this.store.markZmxClose(c.session, "closed", undefined, this.now());
+        this.log(`${c.run}: done; closed its agent in ${c.session}`);
+      } catch (e) {
+        const attempts = c.attempts + 1;
+        this.store.markZmxClose(c.session, attempts >= 3 ? "failed" : "pending", attempts, this.now());
+        this.log(`${c.run}: closing ${c.session} failed${attempts >= 3 ? ", left open" : ""}: ${msg(e)}`);
+      }
+    }
+  }
+
+  /** The done run's last turn in a zmx session is confirmed over (see closeDoneZmx), and quiet since. */
+  private zmxTurnOver(c: { session: string; run: string; endEvent: number }): boolean {
+    const run = this.store.getRun(c.run);
+    if (!run || run.status !== "done") return false; // reopened: its own end decides again
+    if (this.store.runBySession(c.session)) return false; // an open run holds it now
+    const role = Object.keys(run.roles).find((r) => run.roles[r] === c.session);
+    if (!role) return false;
+    const bind = this.store.lastBindOf(c.session);
+    if (!bind || bind.run !== c.run || bind.by !== "spawn") return false; // bound elsewhere since
+    if (this.store.unsentLines(c.run, role) > 0) return false;
+    const line = this.store.lastSentLine(c.run, role);
+    if (!line || line.fromEvent === null) return false; // sent before boundaries were kept: cannot confirm
+    // the agent's own Claude, not a claude -p it runs (as the claude.status handler counts)
+    const claude = this.store.sessionClaude(c.session);
+    const signals = this.store.claudeStatuses(c.session, line.fromEvent).filter((s) => !claude || !s.claude || s.claude === claude);
+    const started = signals.find((s) => s.event === "active");
+    if (!started) return false;
+    const ended = signals.find((s) => s.id > started.id && s.id > c.endEvent && (s.event === "completed" || s.event === "idle"));
+    if (!ended) return false;
+    const last = signals[signals.length - 1];
+    if (last.event === "active" || last.event === "blocked") return false; // a turn after it runs now
+    return this.now() - ended.ts >= (this.o.zmxQuietMs ?? 60_000);
+  }
+
   async tickNow(): Promise<void> {
+    await this.closeDoneZmx();
     this.checkLinked();
     await this.checkUnannounced();
     await this.closeQuestions();
@@ -1545,6 +1635,9 @@ export class Flowd {
       if (this.now() - (this.lastTyped.get(session) ?? -Infinity) < (this.o.gapMs ?? 2_000)) continue;
       try {
         if (await this.termOf(session).userInput(session)) continue; // the line stays queued; retried on the next flush
+        // set before the line goes out, not when it is marked sent: a turn quick enough to end before the
+        // mark still comes after this (closing a done run's zmx agent needs that turn)
+        this.store.setOutboxFrom(row.id, this.store.lastEventId());
         await this.termOf(session).type(session, this.lineFor(run, row));
         this.store.markSent(row.id, this.now());
         this.lastTyped.set(session, this.now());
@@ -1590,11 +1683,16 @@ export class Flowd {
       const name = zmx ? zmxName(`flows-${run.id}-${row.role}-${row.id}`) : renderTemplate(role.name ?? "{{run.id}} {{role}}", { ...renderData(run), role: row.role });
       const workspace = zmx ? "zmx" : p.workspace ?? run.process;
       const window = zmx ? undefined : p.window;
-      const labels = zmx ? { run: run.id.replace("#", "."), role: row.role } : undefined;
+      // who made a zmx session: a token in its labels and in the bind, checked before flowd ever closes it;
+      // kept on the row, so a retry that takes over the same session knows it
+      const token = zmx ? row.spawnToken ?? randomBytes(12).toString("hex") : undefined;
+      if (zmx && !row.spawnToken) this.store.setSpawnToken(row.id, token!);
+      const labels = zmx ? { run: run.id.replace("#", "."), role: row.role, flows_spawn: token! } : undefined;
       // an earlier attempt may have opened the session and lost the answer (flowd died, the socket
       // broke): take that session rather than start the agent twice
       const opened = row.attempts > 0 && !role.beside ? await this.unboundSession(terminal, workspace, name) : undefined;
       attempts = this.store.bumpOutbox(row.id); // counted before spawning, so a crash right after is known
+      this.store.setOutboxFrom(row.id, this.store.lastEventId()); // the prompt goes out with the spawn
       // a sleeping role (hibernate) wakes into its own conversation, where it left off
       const asleep = run.asleep?.[row.role];
       const spawn = asleep ? resumeSpawn(role.spawn, asleep.agent, asleep.conversation) : agentSpawn(role.spawn);
@@ -1604,7 +1702,7 @@ export class Flowd {
       if (asleep) this.log(`${run.id} ${row.role}: woke ${asleep.agent} conversation ${asleep.conversation} in ${session}`);
       this.store.markSent(row.id, this.now());
       this.lastTyped.set(session, this.now() + (this.o.spawnGraceMs ?? 15_000));
-      await this.submit({ type: "role.bind", run: run.id, data: { role: row.role, session, by: "spawn" }, source: "flowd" });
+      await this.submit({ type: "role.bind", run: run.id, data: { role: row.role, session, by: "spawn", ...(token ? { token } : {}) }, source: "flowd" });
       if (row.entry_id) await this.submit({ type: "entry.delivered", run: run.id, entry: row.entry_id, data: {}, source: "flowd" });
       // an agent that starts on its prompt can report active before the session is the role's: that
       // status went to no run, and stays active for the whole turn — hand it on, or the start watch fires

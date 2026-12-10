@@ -1290,7 +1290,7 @@ test("a terminal: zmx process spawns through zmx, named flows-<run>-<role>-<spaw
   await f.submit(start("z"));
   await settle(f);
   assert.ok(zmx.calls[0]?.startsWith("spawn zmx:Z1 zmx | flows-z-1-pm-1 | /tmp | claude '▶ flow: step b · z#1 it.1"), zmx.calls[0]);
-  assert.ok(zmx.calls[0].endsWith(" | run=z.1 role=pm"), zmx.calls[0]);
+  assert.match(zmx.calls[0], / \| run=z\.1 role=pm flows_spawn=[0-9a-f]{24}$/);
   assert.equal(f.store.getRun("z#1")!.roles.pm, "zmx:Z1");
   await f.submit(start("p"));
   await settle(f);
@@ -1951,4 +1951,187 @@ test("a run whose steps loop at once is saved as needing a person, with its step
   assert.match(run.reason!, /go round without waiting for anything/);
   assert.deepEqual(agterm.calls.filter((c) => c.startsWith("type")), []);
   await f.close();
+});
+
+// --- a done run's zmx agents are closed once their last turn is confirmed over ---
+
+const cs = (session: string, event: string, claude = "c1") => ({ type: "claude.status", data: { session, event, claude }, source: "claude" });
+const ZMX_TYPE = proc("  - {step: b, role: pm}\n  - {do: type, role: pm, text: bye}\n", "terminal: zmx\n", "zt");
+
+/** z#1 (b then c, terminal: zmx) driven to done through Claude's hooks; `after` runs once the run is done */
+async function zmxRunDone(opts: Record<string, unknown> = {}) {
+  const zmx = zmxFake();
+  const home = makeHome({ ...STEP_FILES, ...ZMX });
+  const t = await startFlowd(home, { zmx, zmxQuietMs: 0, ...opts });
+  await t.f.submit(start("z"));
+  await settle(t.f);
+  await t.f.submit(cs("zmx:Z1", "start"));
+  await t.f.submit(cs("zmx:Z1", "active"));
+  await t.f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  await t.f.submit(cs("zmx:Z1", "completed"));
+  t.clock.t += 17_000;
+  await settle(t.f); // c is typed
+  return { ...t, zmx, home };
+}
+const closes = (zmx: FakeAgterm) => zmx.calls.filter((c) => c.startsWith("close "));
+
+test("a done run's zmx agent is closed once, after a turn that began after its last line and ended after the run", async () => {
+  const { f, zmx } = await zmxRunDone();
+  assert.match(zmx.calls[0], / \| run=z\.1 role=pm flows_spawn=[0-9a-f]{24}$/);
+  await f.submit(cs("zmx:Z1", "active"));
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  assert.equal(f.store.getRun("z#1")!.status, "done");
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), [], "the turn that reported done has not ended yet");
+  await f.submit(cs("zmx:Z1", "completed"));
+  await f.tickNow();
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
+  assert.equal(f.store.zmxClose("zmx:Z1")!.state, "closed");
+  await f.close();
+});
+
+test("no close without a confirmed turn: an old idle and hooks that never came, or an end older than the line", async () => {
+  const { f, zmx, clock } = await zmxRunDone();
+  // the run ends from the UI while the agent's hooks are silent: its status is the completed of long ago
+  assert.equal((await f.submit({ type: "entry.report", data: { run: "z#1", entry: "c", outcome: "done", by: "human" }, source: "ui" })).error, undefined);
+  assert.equal(f.store.getRun("z#1")!.status, "done");
+  for (let i = 0; i < 3; i++) { clock.t += 3_600_000; await f.tickNow(); }
+  assert.deepEqual(closes(zmx), []);
+  assert.equal(f.store.zmxClose("zmx:Z1")!.state, "pending");
+  // a lone completed, with no turn started after the line: still no
+  await f.submit(cs("zmx:Z1", "completed"));
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), []);
+  assert.equal(f.store.sessionStatus("zmx:Z1"), "completed");
+  await f.close();
+});
+
+test("a turn quick enough to end before the send is marked still counts: a final line, hooks arriving while it is typed", async () => {
+  const zmx = zmxFake();
+  const { f, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...ZMX_TYPE }), { zmx, zmxQuietMs: 0 });
+  await f.submit(start("zt"));
+  await settle(f);
+  await f.submit(cs("zmx:Z1", "start"));
+  await f.submit(cs("zmx:Z1", "active"));
+  const type = zmx.type.bind(zmx);
+  zmx.type = async (session, text) => {
+    await type(session, text);
+    // the agent's hooks reach flowd before type returns (and so before the line is marked sent)
+    void f.submit(cs(session, "active"));
+    void f.submit(cs(session, "completed"));
+  };
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" })); // b done; the run is done, "bye" still to type
+  await f.submit(cs("zmx:Z1", "completed"));
+  assert.equal(f.store.getRun("zt#1")!.status, "done");
+  clock.t += 17_000;
+  await settle(f);
+  assert.deepEqual(zmx.typed(), ["type zmx:Z1 bye"]);
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
+  await f.close();
+});
+
+test("the extra quiet: a confirmed end closes only after zmxQuietMs, and a new turn in between holds it", async () => {
+  const { f, zmx, clock } = await zmxRunDone({ zmxQuietMs: 60_000 });
+  await f.submit(cs("zmx:Z1", "active"));
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  await f.submit(cs("zmx:Z1", "completed"));
+  clock.t += 30_000;
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), []);
+  await f.submit(cs("zmx:Z1", "active")); // the agent goes on (a person typed to it)
+  clock.t += 60_000;
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), []);
+  await f.submit(cs("zmx:Z1", "completed"));
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
+  await f.close();
+});
+
+test("stopped and needs-human runs keep their zmx agents, and /api/sessions still lists them", async () => {
+  const { f, zmx } = await zmxRunDone();
+  await f.submit({ type: "run.stop", run: "z#1", data: {}, source: "ui" });
+  await f.submit(cs("zmx:Z1", "completed"));
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), []);
+  assert.equal(f.store.zmxClose("zmx:Z1"), null);
+  assert.ok((await f.sessions()).some((s) => s.id === "zmx:Z1"), "a kept session stays visible");
+  await f.close();
+});
+
+test("closing again after a restart: closed stays closed; a kill not recorded is redone only on the same token", async () => {
+  const { f, zmx, home } = await zmxRunDone();
+  await f.submit(cs("zmx:Z1", "active"));
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  await f.submit(cs("zmx:Z1", "completed"));
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
+  await f.close();
+  const B = await startFlowd(home, { zmx, zmxQuietMs: 0 });
+  await B.f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"], "not again after a restart");
+  // as after a crash between the kill and its mark
+  const token = B.f.store.zmxClose("zmx:Z1")!.token;
+  B.f.store.markZmxClose("zmx:Z1", "closing");
+  zmx.sessions.push({ id: "zmx:Z1", name: "flows-z-1-pm-1", cwd: "/tmp", workspace: "zmx", labels: { flows_spawn: token } });
+  await B.f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1", "close zmx:Z1"], "the same session (same token): killed again");
+  B.f.store.markZmxClose("zmx:Z1", "closing");
+  zmx.sessions.push({ id: "zmx:Z1", name: "flows-z-1-pm-1", cwd: "/tmp", workspace: "zmx", labels: { flows_spawn: "someone-else" } });
+  await B.f.tickNow();
+  assert.equal(closes(zmx).length, 2, "a new session under the old name is never touched");
+  assert.equal(B.f.store.zmxClose("zmx:Z1")!.state, "skipped");
+  B.f.store.markZmxClose("zmx:Z1", "closing");
+  zmx.sessions = zmx.sessions.filter((s) => s.id !== "zmx:Z1");
+  await B.f.tickNow();
+  assert.equal(B.f.store.zmxClose("zmx:Z1")!.state, "closed", "gone meanwhile: closed without a kill");
+  assert.equal(closes(zmx).length, 2);
+  await B.f.close();
+});
+
+test("a failing kill is tried three times, then left open and logged", async () => {
+  const logs: string[] = [];
+  const { f, zmx } = await zmxRunDone({ log: (m: string) => logs.push(m) });
+  zmx.close = async () => { throw new Error("zmx broke"); };
+  await f.submit(cs("zmx:Z1", "active"));
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  await f.submit(cs("zmx:Z1", "completed"));
+  for (let i = 0; i < 5; i++) await f.tickNow();
+  assert.deepEqual([f.store.zmxClose("zmx:Z1")!.state, f.store.zmxClose("zmx:Z1")!.attempts], ["failed", 3]);
+  assert.ok(logs.some((l) => /closing zmx:Z1 failed, left open: zmx broke/.test(l)), logs.join("\n"));
+  await f.close();
+});
+
+test("sessions flowd did not make for the run are never closed: bound by hand, or bound elsewhere after the end", async () => {
+  const zmx = zmxFake();
+  zmx.sessions.push({ id: "zmx:mine", name: "mine", cwd: "/tmp", workspace: "zmx" });
+  const { f, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...ZMX }), { zmx, zmxQuietMs: 0 });
+  await f.submit(start("z", { pm: "zmx:mine" }));
+  await settle(f);
+  await f.submit(cs("zmx:mine", "active"));
+  await f.submit(report({ session: "zmx:mine", outcome: "done" }));
+  await f.submit(cs("zmx:mine", "completed"));
+  clock.t += 17_000;
+  await settle(f);
+  await f.submit(cs("zmx:mine", "active"));
+  await f.submit(report({ session: "zmx:mine", outcome: "done" }));
+  await f.submit(cs("zmx:mine", "completed"));
+  assert.equal(f.store.getRun("z#1")!.status, "done");
+  assert.equal(f.store.zmxClose("zmx:mine"), null, "bound by hand: not recorded");
+  await f.close();
+
+  const t = await zmxRunDone();
+  await t.f.submit(cs("zmx:Z1", "active"));
+  await t.f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  assert.equal(t.f.store.zmxClose("zmx:Z1")!.state, "pending");
+  await t.f.submit(start("z")); // z#2, its own agent
+  await settle(t.f);
+  await t.f.submit({ type: "role.bind", run: "z#2", data: { role: "pm", session: "zmx:Z1", by: "human" }, source: "ui" });
+  await t.f.submit(cs("zmx:Z1", "completed"));
+  await t.f.tickNow();
+  assert.deepEqual(closes(t.zmx), [], "handed to another run");
+  assert.equal(t.f.store.zmxClose("zmx:Z1"), null);
+  await t.f.close();
 });
