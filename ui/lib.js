@@ -1,4 +1,5 @@
 import { html, useState, useEffect, useCallback } from "./vendor/preact-htm.js";
+import { coalesce } from "./coalesce.js";
 
 export const enc = encodeURIComponent;
 
@@ -20,13 +21,16 @@ export async function api(method, path, body) {
   return data;
 }
 
-// One SSE connection; live components re-fetch whenever flowd says something changed.
+// One SSE connection; live components re-fetch whenever flowd says something changed. A busy run sends
+// many messages a second and each would re-fetch every live list (the Now page's is the whole runs list):
+// at most one re-fetch a second, the first at once. A page's first load and an action's reload do not wait.
 const listeners = new Set();
 let version = 0;
-new EventSource("/api/stream").onmessage = () => {
+export const LIVE_MS = 1_000;
+new EventSource("/api/stream").onmessage = coalesce(() => {
   version++;
   for (const fn of listeners) fn(version);
-};
+}, LIVE_MS);
 
 export function useData(path, live = true) {
   const [state, setState] = useState({ data: null, error: null });
