@@ -240,12 +240,18 @@ export class Store {
     return Number((this.db.prepare("SELECT count(*) AS n FROM outbox WHERE run_id = ? AND role = ? AND sent IS NULL").get(runId, role) as Row).n);
   }
 
-  /** The newest role.bind of a session in any run: who holds it by the last word. */
-  lastBindOf(session: string): { id: number; run: string; by: string; token: string | null } | null {
-    const r = this.db.prepare("SELECT id, run_id, data FROM events WHERE type = 'role.bind' AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(session) as Row | undefined;
+  /** A run's newest role.bind of a session (a refused bind in another run does not count: it is that run's). */
+  lastBindIn(runId: string, session: string): { id: number; by: string; token: string | null } | null {
+    const r = this.db.prepare("SELECT id, data FROM events WHERE type = 'role.bind' AND run_id = ? AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(runId, session) as Row | undefined;
     if (!r) return null;
     const d = JSON.parse(r.data);
-    return { id: Number(r.id), run: r.run_id ?? "", by: String(d.by ?? "human"), token: typeof d.token === "string" ? d.token : null };
+    return { id: Number(r.id), by: String(d.by ?? "human"), token: typeof d.token === "string" ? d.token : null };
+  }
+
+  /** Every run, open or ended, whose roles hold a session now. */
+  runsHolding(session: string): string[] {
+    return (this.db.prepare("SELECT state FROM runs WHERE state LIKE ?").all(`%${JSON.stringify(session).slice(1, -1)}%`) as Row[])
+      .map((r) => JSON.parse(r.state) as RunState).filter((r) => Object.values(r.roles).includes(session)).map((r) => r.id);
   }
 
   /** Claude's turn signals for a session after an event id, oldest first. */

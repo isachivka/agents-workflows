@@ -340,7 +340,9 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       if (typeof b.type !== "string" || !b.type) throw new HttpError(400, { error: "type is required" });
       return submit({ type: b.type, run: b.run || undefined, entry: b.entry || undefined, outcome: b.outcome || undefined, data: b.data ?? {}, source: b.source ?? "cli" });
     }],
-    ["GET", /^\/api\/sessions$/, () => f.sessions()],
+    ["GET", /^\/api\/sessions$/, async () => (await f.sessions()).map(({ id, name, cwd, workspace, status, title, attach }) =>
+      // what the UI shows; a zmx session's labels (the spawn token among them) stay inside flowd
+      ({ id, name, cwd, workspace, ...(status ? { status } : {}), ...(title ? { title } : {}), ...(attach ? { attach } : {}) }))],
     ["POST", /^\/api\/sessions\/([^/]+)\/focus$/, async ([id]) => {
       await f.termOf(id).focus(id);
       return {};

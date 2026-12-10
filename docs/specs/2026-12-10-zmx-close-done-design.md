@@ -19,10 +19,11 @@ run that ends any other way leaves it behind.
     is AUTOINCREMENT and never reused in one database), but the token is what is checked: before any kill
     `zmx get <name>` must return that token. A missing or different token (another flowd, a person, a
     session from before this change) → skip, never kill;
-  - **nobody bound it since:** the session's last `role.bind` event in any run is that spawn (a later bind
-    by hand, here or in another run, hands it over), it is still in the run's roles when the run ends, and
-    no open run holds it when it is closed. A session lent to a nested run has no spawn event in the
-    nested run, so the nested run never closes it;
+  - **nobody bound it since:** the run's own newest `role.bind` of the session is that spawn (a later bind
+    by hand in the same run is not), no other run, open or ended, has the session in its roles (a hand-over
+    that took leaves it there; a refused bind is stored as an event but changes no run, so it does not
+    count), and no open run holds it. A session lent to a nested run has no spawn event in the nested
+    run, so the nested run never closes it;
   - the run ended **`done`** (an `on_fail: end` counts: it is done);
   - **its last turn is over** (below).
 - **When the last turn is over: a confirmed turn, not the age of a status.** A zmx session's turns come
@@ -48,8 +49,13 @@ run that ends any other way leaves it behind.
 - **Closing is not exactly once (it is an outside operation), but never hits another session.** Each
   record goes `pending` → `closing` (written, with the token, before the kill) → `closed`. A crash between
   the kill and the mark leaves `closing`: on the next tick, after a restart too, flowd looks again: the
-  name gone → `closed`; the name present with the same token → the same session, killed again (killing
-  it twice is harmless); the name present without the token → `skipped`, never killed. A failed kill is
+  name gone → `closed`; the name present without the token → `skipped`, never killed; the same token →
+  every check above is made again (owner, holders, the confirmed turn) and only then is it killed again,
+  otherwise it goes back to `pending`. Closing passes run one at a time (ticks can overlap), none starts
+  while flowd stops, and stopping waits for the one in flight so its result is recorded.
+- A pending close is dropped only by a bind that took; a refused bind leaves it.
+- `/api/sessions` gives the UI's fields only (`id, name, cwd, workspace, status, title, attach`); a zmx
+  session's labels, the spawn token among them, stay inside flowd. A failed kill is
   retried on the next ticks, at most three times, then `failed` and logged.
 - **Kept for a look:** sessions of runs that ended `stopped`, or that are `needs-human` or failing, are
   never closed by flowd. `/api/sessions` lists flows' zmx sessions whenever zmx is in use (not only

@@ -157,6 +157,8 @@ export class Flowd {
   private closing = false;
   /** the event being processed: a run that ends while it is is ended by it (zmx closing measures from it) */
   private processingEvent: number | undefined;
+  /** the zmx closing pass in flight: one at a time, and close() waits for it */
+  private zmxClosingPass: Promise<void> | undefined;
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   private warming = false;
   private warmAgain = false;
@@ -295,6 +297,7 @@ export class Flowd {
 
   async close(): Promise<void> {
     this.closing = true;
+    await this.zmxClosingPass; // a kill in flight is recorded before the store closes
     clearTimeout(this.warmTimer);
     this.translator.close();
     for (const c of this.children) killGroup(c); // a restart fails what was cut off: see init
@@ -792,7 +795,6 @@ export class Flowd {
         return this.apply(run, { kind: "ping" });
       case "role.bind": {
         const session = str(d.session) ?? null;
-        if (session) this.store.dropZmxClose(session); // bound again: not the ended run's to close
         const by = d.by === "spawn" ? "spawn" : "human";
         if (session && by === "human") {
           const role = String(d.role ?? "");
@@ -802,7 +804,9 @@ export class Flowd {
           const taken = this.store.runBySession(session);
           if (taken && taken.run.id !== run) return { error: `session ${session} is already bound to ${taken.run.id}` };
         }
-        return this.apply(run, { kind: "bind", role: String(d.role ?? ""), session, by });
+        const bound = await this.apply(run, { kind: "bind", role: String(d.role ?? ""), session, by });
+        if (session && !bound.error) this.store.dropZmxClose(session); // bound again: not the ended run's to close
+        return bound;
       }
       case "role.respawn": {
         // the agent being replaced goes: left open, it works on beside the new one and cannot report
@@ -1517,8 +1521,10 @@ export class Flowd {
     const end = this.processingEvent ?? this.store.lastEventId();
     for (const session of Object.values(run.roles)) {
       if (!session?.startsWith("zmx:")) continue;
-      const bind = this.store.lastBindOf(session);
-      if (!bind || bind.run !== run.id || bind.by !== "spawn" || !bind.token) continue;
+      // flowd's spawn is this run's last word on the session, and no other run has it (a hand-over that took)
+      const bind = this.store.lastBindIn(run.id, session);
+      if (!bind || bind.by !== "spawn" || !bind.token) continue;
+      if (this.store.runsHolding(session).some((id) => id !== run.id)) continue;
       this.store.addZmxClose(session, run.id, bind.token, end, this.now());
     }
   }
@@ -1529,8 +1535,14 @@ export class Flowd {
    * cannot be confirmed stays open (and listed) for a look. Before a kill the session's token must match
    * the spawn's; a kill whose outcome was not recorded (closing) is looked at again, never assumed.
    */
+  /** Ticks overlap (a slow zmx); closing must not: a second pass waits for the one running. */
+  private closeDoneZmxOnce(): Promise<void> {
+    if (!this.zmxClosingPass) this.zmxClosingPass = this.closeDoneZmx().finally(() => { this.zmxClosingPass = undefined; });
+    return this.zmxClosingPass;
+  }
+
   private async closeDoneZmx(): Promise<void> {
-    if (!this.zmx || this.off !== null) return;
+    if (!this.zmx || this.off !== null || this.closing) return;
     const rows = this.store.openZmxCloses();
     if (!rows.length) return;
     let live: Map<string, SessionInfo>;
@@ -1541,6 +1553,7 @@ export class Flowd {
       return;
     }
     for (const c of rows) {
+      if (this.closing) return; // flowd is stopping: what is left is looked at on the next start
       const info = live.get(c.session);
       if (!info) { this.store.markZmxClose(c.session, "closed", undefined, this.now()); continue; } // gone already
       if (info.labels?.flows_spawn !== c.token) {
@@ -1549,7 +1562,12 @@ export class Flowd {
         this.log(`${c.run}: ${c.session} is not the session flowd made (its token differs): left open`);
         continue;
       }
-      if (c.state === "pending" && !this.zmxTurnOver(c)) continue;
+      // closing too: a kill whose outcome was not recorded is redone only if the session is still the run's
+      // and its turn still over; otherwise it goes back to waiting
+      if (!this.zmxTurnOver(c)) {
+        if (c.state === "closing") this.store.markZmxClose(c.session, "pending", undefined, this.now());
+        continue;
+      }
       this.store.markZmxClose(c.session, "closing", undefined, this.now());
       try {
         await this.zmx.close!(c.session);
@@ -1570,8 +1588,9 @@ export class Flowd {
     if (this.store.runBySession(c.session)) return false; // an open run holds it now
     const role = Object.keys(run.roles).find((r) => run.roles[r] === c.session);
     if (!role) return false;
-    const bind = this.store.lastBindOf(c.session);
-    if (!bind || bind.run !== c.run || bind.by !== "spawn") return false; // bound elsewhere since
+    const bind = this.store.lastBindIn(c.run, c.session);
+    if (!bind || bind.by !== "spawn") return false; // bound again in this run by hand
+    if (this.store.runsHolding(c.session).some((id) => id !== c.run)) return false; // another run has it now
     if (this.store.unsentLines(c.run, role) > 0) return false;
     const line = this.store.lastSentLine(c.run, role);
     if (!line || line.fromEvent === null) return false; // sent before boundaries were kept: cannot confirm
@@ -1588,7 +1607,7 @@ export class Flowd {
   }
 
   async tickNow(): Promise<void> {
-    await this.closeDoneZmx();
+    await this.closeDoneZmxOnce();
     this.checkLinked();
     await this.checkUnannounced();
     await this.closeQuestions();

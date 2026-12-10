@@ -2062,7 +2062,7 @@ test("stopped and needs-human runs keep their zmx agents, and /api/sessions stil
 });
 
 test("closing again after a restart: closed stays closed; a kill not recorded is redone only on the same token", async () => {
-  const { f, zmx, home } = await zmxRunDone();
+  const { f, zmx, home, clock } = await zmxRunDone();
   await f.submit(cs("zmx:Z1", "active"));
   await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
   await f.submit(cs("zmx:Z1", "completed"));
@@ -2070,6 +2070,7 @@ test("closing again after a restart: closed stays closed; a kill not recorded is
   assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
   await f.close();
   const B = await startFlowd(home, { zmx, zmxQuietMs: 0 });
+  B.clock.t = clock.t + 60_000; // the fake clock of a new flowd starts over: time goes on, not back
   await B.f.tickNow();
   assert.deepEqual(closes(zmx), ["close zmx:Z1"], "not again after a restart");
   // as after a crash between the kill and its mark
@@ -2134,4 +2135,56 @@ test("sessions flowd did not make for the run are never closed: bound by hand, o
   assert.deepEqual(closes(t.zmx), [], "handed to another run");
   assert.equal(t.f.store.zmxClose("zmx:Z1"), null);
   await t.f.close();
+});
+
+test("a closing left by a crash is redone only after the session's turn is still confirmed over; a new turn sends it back to waiting", async () => {
+  const { f, zmx } = await zmxRunDone();
+  await f.submit(cs("zmx:Z1", "active"));
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  await f.submit(cs("zmx:Z1", "completed"));
+  f.store.markZmxClose("zmx:Z1", "closing"); // as after a crash right before the kill
+  await f.submit(cs("zmx:Z1", "active")); // and the agent is working again (a person typed to it)
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), []);
+  assert.equal(f.store.zmxClose("zmx:Z1")!.state, "pending");
+  await f.submit(cs("zmx:Z1", "completed"));
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
+  await f.close();
+});
+
+test("closing passes do not overlap, and stopping flowd waits for the one in flight", async () => {
+  const { f, zmx } = await zmxRunDone();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const close = zmx.close.bind(zmx);
+  zmx.close = async (s: string) => { await gate; await close(s); };
+  await f.submit(cs("zmx:Z1", "active"));
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  await f.submit(cs("zmx:Z1", "completed"));
+  let entered = false;
+  const close2 = zmx.close;
+  zmx.close = async (s: string) => { entered = true; await close2(s); };
+  const ticks = [f.tickNow(), f.tickNow(), f.tickNow()];
+  while (!entered) await new Promise((r) => setTimeout(r, 1)); // the kill is under way
+  const stopping = f.close();
+  release();
+  await Promise.all([...ticks, stopping]);
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"], "one kill");
+  const { Store } = await import("../src/store.ts");
+  const s = new Store((f as any).o.statePath);
+  assert.equal(s.zmxClose("zmx:Z1")!.state, "closed", "recorded before the store closed");
+  s.close();
+});
+
+test("a refused bind of the session leaves its closing in place", async () => {
+  const { f, zmx } = await zmxRunDone();
+  await f.submit(cs("zmx:Z1", "active"));
+  await f.submit(report({ session: "zmx:Z1", outcome: "done" }));
+  assert.ok((await f.submit({ type: "role.bind", run: "z#9", data: { role: "pm", session: "zmx:Z1", by: "human" }, source: "ui" })).error);
+  assert.equal(f.store.zmxClose("zmx:Z1")!.state, "pending");
+  await f.submit(cs("zmx:Z1", "completed"));
+  await f.tickNow();
+  assert.deepEqual(closes(zmx), ["close zmx:Z1"]);
+  await f.close();
 });

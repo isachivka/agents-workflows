@@ -414,7 +414,11 @@ test("sessions: flows' zmx sessions are listed (whoever holds them), and focus g
   assert.deepEqual((await s.call("GET", "/api/sessions")).body.map((x: any) => x.id), ["S5"]);
   await s.call("POST", "/api/runs", { process: "z" });
   await settle(s.f);
-  assert.deepEqual((await s.call("GET", "/api/sessions")).body.map((x: any) => x.id), ["S5", "zmx:Z1"]);
+  const listed = (await s.call("GET", "/api/sessions")).body;
+  assert.deepEqual(listed.map((x: any) => x.id), ["S5", "zmx:Z1"]);
+  // the UI's fields only: the spawn token and other zmx labels stay inside flowd
+  assert.ok(zmx.sessions[0].labels?.flows_spawn, "the session does carry a token");
+  for (const x of listed) assert.deepEqual(Object.keys(x).filter((k) => !["id", "name", "cwd", "workspace", "status", "title", "attach"].includes(k)), [], JSON.stringify(x));
   assert.equal((await s.call("POST", `/api/sessions/${encodeURIComponent("zmx:Z1")}/focus`)).status, 200);
   assert.ok(zmx.calls.includes("focus zmx:Z1"));
   assert.ok(!s.agterm.calls.includes("focus zmx:Z1"));
