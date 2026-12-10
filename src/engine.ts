@@ -197,25 +197,47 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
     actions.push(entry ? { kind: "deliver", role, text, entry, pass: passOf(run, entry) } : { kind: "deliver", role, text });
   };
   let iterationsEnded = 0;
-  // Steps that finish at once (type, clear, a skipped inner) enter the next one in this same call. A goto
-  // loop made only of them never returns: past this many entries in one input it is that loop, and the
-  // run stops for the person instead of overflowing the stack. A finite chain, even through a goto and
-  // two iterations, stays well under it.
-  const enterLimit = 4 * p.entries.length + 8;
-  const entered: string[] = [];
-  let chainStart = -1;
+  // Steps that finish at once (type, clear, a skipped inner) lead straight into the next one. Entering is a
+  // loop here, not recursion, so the stack stays flat however long such a chain is. Nothing in one chain
+  // waited, and those steps change nothing that decides where they go, so a step entered twice in it is a
+  // goto loop that would never end: the run stops for the person instead. A new iteration starts a fresh
+  // chain (the iteration guard in endIteration covers those).
+  let chain: string[] | null = null;
+  let next: string | null = null;
+  let chainStart = 0;
 
   function enter(id: string): void {
-    if (!entered.length) chainStart = actions.length;
-    entered.push(id);
-    if (entered.length > enterLimit) {
-      // what the loop would have typed or announced is dropped; what came before it (the report that led here) stays
-      actions.length = chainStart;
-      const ids = p!.entries.map((x) => x.id);
-      const loop = [...new Set(entered.slice(-2 * ids.length))].sort((x, y) => ids.indexOf(x) - ids.indexOf(y));
-      run.current = id;
-      return halt(`${loop.join(", ")} go round without waiting for anything (a goto among steps that finish at once): put a step that waits in that loop`);
+    if (chain) {
+      next = id; // the loop below enters it once the step that led here has returned
+      return;
     }
+    chain = [];
+    chainStart = actions.length;
+    next = id;
+    try {
+      while (next !== null) {
+        const at: string = next;
+        next = null;
+        const again = chain.indexOf(at);
+        if (again >= 0) {
+          // what the loop typed or announced is dropped; what came before the chain (the report that led here) stays
+          actions.length = chainStart;
+          const ids = p!.entries.map((x) => x.id);
+          const loop = [...new Set(chain.slice(again))].sort((x, y) => ids.indexOf(x) - ids.indexOf(y));
+          run.current = at;
+          halt(`${loop.join(", ")} go round without waiting for anything (a goto among steps that finish at once): put a step that waits in that loop`);
+          break;
+        }
+        chain.push(at);
+        enterNow(at);
+      }
+    } finally {
+      chain = null;
+      next = null;
+    }
+  }
+
+  function enterNow(id: string): void {
     const e = byId(id)!;
     const s = st(id);
     run.current = id;
@@ -370,6 +392,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
     run.iteration++;
     run.vars = {};
     for (const e of p!.entries) run.entries[e.id] = blankEntry();
+    if (chain) chain.length = 0; // a new iteration may enter the same steps again
     enter(p!.entries.find((x) => !x.detour)!.id);
   }
 

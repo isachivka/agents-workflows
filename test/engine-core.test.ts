@@ -299,3 +299,22 @@ test("a goto back onto steps that finish at once is fine when the way round wait
   assert.equal(s.status("b"), "active");
   assert.deepEqual(s.delivered().slice(0, 1), ["pm: hi"]);
 });
+
+test("a long chain of steps that finish at once runs to its end, and a loop in a large definition still stops", () => {
+  const n = 3000;
+  const types = Array.from({ length: n }, (_, i) => `  - {id: t${i}, do: type, role: pm, text: "line ${i}"}\n`).join("");
+  const done = new Sim(ONE_ROLE(types), STEPS, { pm: "S1" }).send({ kind: "start" });
+  assert.equal(done.run.status, "done");
+  assert.equal(done.delivered().length, n);
+  assert.equal(done.delivered().at(-1), `pm: line ${n - 1}`);
+  const loop = new Sim(ONE_ROLE(types + "  - {id: back, do: clear, role: pm, after: {goto: t0}}\n"), STEPS, { pm: "S1" }).send({ kind: "start" });
+  assert.equal(loop.run.status, "needs-human");
+  assert.match(loop.run.reason!, /^t0, t1, .* back go round without waiting for anything/);
+  assert.deepEqual(loop.delivered(), []);
+});
+
+test("a repeating process of steps that finish at once still ends on the iteration guard, not as a loop", () => {
+  const s = new Sim(ONE_ROLE("  - {id: a, do: type, role: pm, text: hi}\n  - {id: b, do: type, role: pm, text: again}\n", "repeat: true\n"), STEPS, { pm: "S1" }).send({ kind: "start" });
+  assert.equal(s.run.status, "needs-human");
+  assert.match(s.run.reason!, /did no work/);
+});
