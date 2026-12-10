@@ -48,7 +48,11 @@ text wherever the caret is; read through the zmx daemon behind the pane, else by
 a box of several rows, as maybe a draft) or while it has an overlay
 open (a review viewer, for example), so a reminder cannot get glued to your half-written message.
 A greyed suggestion in an empty input box does not count. The line
-goes out within a second after you send or clear the draft, or close the overlay.
+goes out within a second after you send or clear the draft, or close the overlay. A Claude Code
+draft nobody has touched for 10 minutes, with the caret at its end, is cleared with Ctrl+U and the
+line goes out (see [concepts](concepts.md); `FLOWS_DRAFT_CLEAR_MS=0` turns it off). flowd's log says
+`cleared a draft of N row(s)`, or why it stopped and left the line waiting (`stopped clearing`, `the
+caret before its end`).
 
 - Check: `agtermctl surface cursor --target surface:<session id>:left` prints 2 for an empty
   input box; `agtermctl tree --json` shows the session's `overlay`.

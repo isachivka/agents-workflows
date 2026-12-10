@@ -88,6 +88,19 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   read, a box of several rows is ambiguous (a long draft, or a suggestion a narrow pane wraps) and the
   line waits as well. An input that is not Claude Code's (Codex, a shell) is judged by the caret as
   before. Send or clear the draft and the line goes out within a second.
+- A draft left for long does not hold a line forever. When a line has waited behind the same Claude Code
+  draft (read with attributes: plain text, same rows, same caret) for 10 minutes (`FLOWS_DRAFT_CLEAR_MS`;
+  `0` turns it off), and the caret is right after the draft's last character, flowd reads the box once
+  more and presses Ctrl+U, reading the box after each press. Each Ctrl+U must only take a tail off the
+  draft (a row, part of one, or a line break); a 4-row draft takes about four. Once the box reads empty
+  or shows its grey suggestion, the line is typed. Any change in the draft restarts the 10 minutes. flowd
+  stops and leaves the line queued when the box cannot be read with attributes, is a suggestion or
+  unknown, the caret is anywhere but at the end (Ctrl+U would cut the head and leave the tail), or a
+  press leaves anything but a shorter draft. After such a stop it does not try again until the box
+  changes. This is a sequence of ordinary keystrokes, not one atomic step: a key typed between two
+  presses is seen at the next reading at best. flowd never presses Ctrl+C, Escape or Backspace for this.
+  The draft's text is never logged or stored; the clock keeps only a hash of it, in memory, and a
+  restart starts it over.
 - A line whose step moved on before it went out is dropped, and so is one written for an earlier round or
   attempt of the same step (a retry before the first line went out): only the newest line is typed.
 - Besides step lines a session can get notices that ask nothing of the step: its place in a
