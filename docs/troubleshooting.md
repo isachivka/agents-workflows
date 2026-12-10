@@ -97,6 +97,9 @@ The entry stays active and fails after 10 minutes.
 
 - List them: `ZMX_DIR=~/.local/state/flows/zmx zmx list` (agterm's zmx is
   `/Applications/agterm.app/Contents/MacOS/zmx`). Each is labelled with its run and role.
+- Lines to zmx agents fail (`type into zmx:…`) and their sessions read as closed: see which zmx flowd took
+  in the `[flowd] zmx:` line at its start. A build without `type` and `screen` (upstream zmx, e.g. from
+  Homebrew) is skipped when agterm's is there; set `FLOWS_ZMX` to pick one yourself.
 - Watch or take over one: the run's terminal button, or
   `env -u ZMX_SESSION ZMX_DIR=~/.local/state/flows/zmx zmx attach flows-<process>-<n>-<role>-<k>`
   (inside an agterm pane `ZMX_SESSION` names agterm's own session, and attach would follow it); detach with zmx's

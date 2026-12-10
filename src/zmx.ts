@@ -1,7 +1,57 @@
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { EMPTY_INPUT_COLUMN, boxOfRows, holdsLine, run, shq, type SessionInfo, type Terminal } from "./agterm.ts";
 import { readDraftBox, readInput, sameLine, type DraftBox, type Input } from "./input.ts";
+
+
+/** agterm's build of zmx: patched with the `type`, `screen` and label commands flowd uses. */
+export const AGTERM_ZMX = "/Applications/agterm.app/Contents/MacOS/zmx";
+
+/** What flowd runs that upstream zmx lacks, as `zmx help` lists it. */
+const NEEDS: [string, RegExp][] = [
+  ["type", /^\s*type <name>/m],
+  ["screen", /^\s*screen <name>/m],
+  ["history --vt --screen", /story <name>.*--vt.*--screen/m], // listed as "[hi]story"
+  ["set", /^\s*set <name>/m],
+];
+
+/** The commands a zmx lacks by its `help`, or why it could not be asked (no answer in time, no start). */
+function lacks(bin: string, timeoutMs: number): Promise<string[] | string> {
+  return new Promise((resolve) => {
+    execFile(bin, ["help"], { timeout: timeoutMs, killSignal: "SIGKILL" }, (err, stdout, stderr) => {
+      const text = `${stdout}\n${stderr}`;
+      if (err && (err.killed || err.signal)) return resolve(`no answer to help in ${timeoutMs} ms`);
+      if (!/Commands:|Usage:/.test(text)) return resolve(err ? `help failed: ${String(stderr).trim() || err.message}` : "help printed no commands");
+      resolve(NEEDS.filter(([, re]) => !re.test(text)).map(([name]) => name));
+    }).stdin?.end();
+  });
+}
+
+/**
+ * The zmx flowd uses: FLOWS_ZMX as given; else the first zmx on PATH, then agterm's build, whose `help`
+ * lists every command flowd needs — a build without them (upstream zmx) would fail every line typed into
+ * an agent, so it must not hide agterm's. Asked once at start, each for at most `timeoutMs`, all at once.
+ * `note` says what was chosen and why, for the log.
+ */
+export async function chooseZmx(o: { explicit?: string; path?: string; bundle?: string; timeoutMs?: number }): Promise<{ bin: string; note: string }> {
+  const timeoutMs = o.timeoutMs ?? 3000;
+  const why = (r: string[] | string) => (typeof r === "string" ? r : `lacks ${r.join(", ")}`);
+  if (o.explicit) {
+    const r = await lacks(o.explicit, timeoutMs);
+    return { bin: o.explicit, note: `FLOWS_ZMX ${o.explicit}${Array.isArray(r) && r.length === 0 ? "" : ` (${why(r)}: lines to zmx agents may fail)`}` };
+  }
+  const bundle = o.bundle ?? AGTERM_ZMX;
+  const found = [...new Set([...(o.path ?? "").split(":").filter(Boolean).map((d) => join(d, "zmx")), bundle])].filter(existsSync);
+  if (found.length === 0) return { bin: "zmx", note: "no zmx found on PATH or in agterm.app: zmx agents will not start" };
+  const asked = await Promise.all(found.map((bin) => lacks(bin, timeoutMs)));
+  const skipped = found.map((bin, i) => ({ bin, r: asked[i] })).filter(({ r }) => typeof r === "string" || r.length > 0);
+  const said = skipped.map(({ bin, r }) => `${bin} ${why(r)}`).join("; ");
+  const ok = found.find((_, i) => Array.isArray(asked[i]) && (asked[i] as string[]).length === 0);
+  if (ok) return { bin: ok, note: `${ok}${said ? ` (skipped: ${said})` : ""}` };
+  const bin = found.includes(bundle) ? bundle : found[0];
+  return { bin, note: `${bin}, but no zmx has the commands flowd needs (${said}): lines to zmx agents may fail` };
+}
 
 /**
  * An input box read through a zmx daemon: `screen` for the caret (header: <revision> <cols> <rows>
@@ -42,7 +92,7 @@ export async function agtermPaneDraft(paneID: string): Promise<DraftBox | null> 
 }
 
 function paneSocket(paneID: string): { bin: string; dir: string; name: string } | null {
-  const bin = process.env.FLOWS_AGTERM_ZMX || "/Applications/agterm.app/Contents/MacOS/zmx";
+  const bin = process.env.FLOWS_AGTERM_ZMX || AGTERM_ZMX;
   const root = process.env.FLOWS_AGTERM_ZMX_ROOT || "/tmp";
   const name = `agterm-${paneID.replace(/-/g, "").toLowerCase()}`;
   const dir = readdirSync(root).filter((d) => d.startsWith("agterm-zmx-")).map((d) => join(root, d)).find((d) => existsSync(join(d, name)));
