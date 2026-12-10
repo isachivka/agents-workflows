@@ -5,25 +5,32 @@ import assert from "node:assert/strict";
 const P: any = await import(new URL("../ui/panel.js", import.meta.url).href);
 
 const BASE = "http://127.0.0.1:7420/";
-/** A window with a hash history: push, replace, back, forward, each firing hashchange like a browser. */
+/**
+ * A window with a hash history: push, replace, back, forward, each firing hashchange like a browser, and
+ * a state per entry that replaceState sets and a new or replaced entry starts without. reload() is a new
+ * page on the same history: listeners and memory gone, entries and their states kept.
+ */
 function fakeWindow(start: string) {
-  const entries = [start];
+  const entries: { href: string; state: unknown }[] = [{ href: start, state: null }];
   let at = 0;
-  const listeners: ((ev: any) => void)[] = [];
-  const fire = (from: string) => { if (from !== entries[at]) for (const l of listeners) l({ oldURL: BASE + from, newURL: BASE + entries[at] }); };
+  let listeners: ((ev: any) => void)[] = [];
+  const fire = (from: string) => { if (from !== entries[at].href) for (const l of listeners) l({ oldURL: BASE + from, newURL: BASE + entries[at].href }); };
   const win: any = {
     addEventListener: (type: string, l: any) => { if (type === "hashchange") listeners.push(l); },
     location: {
-      get hash() { return entries[at]; },
-      replace: (href: string) => { const from = entries[at]; entries[at] = href; fire(from); },
+      get hash() { return entries[at].href; },
+      replace: (href: string) => { const from = entries[at].href; entries[at] = { href, state: null }; fire(from); },
     },
     history: {
-      back: () => { if (at > 0) { const from = entries[at]; at--; fire(from); } },
-      forward: () => { if (at < entries.length - 1) { const from = entries[at]; at++; fire(from); } },
+      get state() { return entries[at].state; },
+      replaceState: (state: unknown) => { entries[at].state = state; },
+      back: () => { if (at > 0) { const from = entries[at].href; at--; fire(from); } },
+      forward: () => { if (at < entries.length - 1) { const from = entries[at].href; at++; fire(from); } },
     },
   };
-  const push = (href: string) => { const from = entries[at]; entries.splice(at + 1, entries.length, href); at++; fire(from); };
-  return { win, push, entries: () => entries.slice(0, at + 1), here: () => entries[at] };
+  const push = (href: string) => { const from = entries[at].href; entries.splice(at + 1, entries.length, { href, state: null }); at++; fire(from); };
+  const reload = () => { listeners = []; };
+  return { win, push, reload, entries: () => entries.slice(0, at + 1).map((e) => e.href), here: () => entries[at].href };
 }
 
 const PROC = "#/process/demo", STEP = (s: string) => `#/process/demo/step/${s}`;
@@ -46,6 +53,30 @@ test("moving between steps inside the panel stays one entry, so closing still go
   nav.replace(STEP("wake"));
   nav.replace(STEP("approve"));
   nav.close(PROC);
+  assert.deepEqual(w.entries(), ["#/runs", PROC]);
+});
+
+test("after a reload of the open panel, closing still goes back: the entry remembers its process page", () => {
+  const w = fakeWindow("#/runs");
+  P.panelHistory(w.win);
+  w.push(PROC);
+  w.push(STEP("hello"));
+  w.reload();
+  const nav = P.panelHistory(w.win);
+  nav.close(PROC);
+  assert.deepEqual(w.entries(), ["#/runs", PROC], "one Back leaves the process page");
+});
+
+test("after a reload, the arrows keep the entry's memory of its process page", () => {
+  const w = fakeWindow("#/runs");
+  P.panelHistory(w.win);
+  w.push(PROC);
+  w.push(STEP("hello"));
+  w.reload();
+  const nav = P.panelHistory(w.win);
+  nav.replace(STEP("wake"));
+  w.reload();
+  P.panelHistory(w.win).close(PROC);
   assert.deepEqual(w.entries(), ["#/runs", PROC]);
 });
 
