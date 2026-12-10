@@ -251,7 +251,11 @@ From `src/engine.ts`:
   `repeat: true` it emits `flow.iteration.done`, bumps the iteration, resets every entry and
   clears the vars. What a process must remember between iterations belongs in its project's
   files. A repeating iteration that finishes without waiting for anything (for example only a
-  `clear` on a role with no session) stops the run instead of looping.
+  `clear` on a role with no session) stops the run instead of looping. So does a `goto` loop of
+  entries that finish at once (`type`, `clear`, a skipped `inner`): the run needs a person, with
+  `<entries> go round without waiting for anything …` as its reason, and nothing the loop would have
+  typed goes out. A loop that passes through an entry that waits (an agent step, `wait_for`, `sh`,
+  a delay) is fine.
 - **Human overrides**: mark the current entry done or failed (UI, or `flow done|failed --human`),
   skip it (a skip needs a reason), retry it, or go to any entry (UI or HTTP API). An ended run
   comes back with `flow reopen RUN --at ENTRY`: vars kept, that entry on starts over, its agents

@@ -276,3 +276,26 @@ test("a step's line carries the round and attempt it was written for", () => {
   s.send({ kind: "retry", entry: "b" });
   assert.deepEqual(s.actions.filter((a) => a.kind === "deliver").map((a) => a.kind === "deliver" && a.pass), ["1.2"]);
 });
+
+test("a goto loop of steps that finish at once stops the run with a reason, before it runs away, and sends nothing", () => {
+  for (const [what, steps, bind] of [
+    ["type", "  - {id: a, do: type, role: pm, text: hi}\n  - {id: b, do: type, role: pm, text: again, after: {goto: a}}\n", { pm: "S1" }],
+    ["clear without a session", "  - {id: a, do: clear, role: pm}\n  - {id: b, do: clear, role: pm, after: {goto: a}}\n", {}],
+  ] as const) {
+    const s = new Sim(ONE_ROLE(steps), STEPS, bind).send({ kind: "start" });
+    assert.equal(s.run.status, "needs-human", what);
+    assert.match(s.run.reason!, /a, b go round without waiting for anything/, what);
+    assert.ok(s.run.current, `${what}: the run keeps a current step`);
+    assert.deepEqual(s.delivered(), [], `${what}: nothing typed from the loop`);
+    assert.deepEqual(s.emitted(), ["flow.run.needs-human"], what);
+  }
+});
+
+test("a goto back onto steps that finish at once is fine when the way round waits", () => {
+  const s = new Sim(ONE_ROLE("  - {id: a, do: type, role: pm, text: hi}\n  - {step: b, role: pm, on_fail: {goto: a}}\n"), STEPS, { pm: "S1" }).send({ kind: "start" });
+  assert.equal(s.status("b"), "active");
+  s.send(rep("b", "failed", "agent", "try again"));
+  assert.equal(s.run.status, "running");
+  assert.equal(s.status("b"), "active");
+  assert.deepEqual(s.delivered().slice(0, 1), ["pm: hi"]);
+});

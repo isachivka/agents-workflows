@@ -197,8 +197,25 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
     actions.push(entry ? { kind: "deliver", role, text, entry, pass: passOf(run, entry) } : { kind: "deliver", role, text });
   };
   let iterationsEnded = 0;
+  // Steps that finish at once (type, clear, a skipped inner) enter the next one in this same call. A goto
+  // loop made only of them never returns: past this many entries in one input it is that loop, and the
+  // run stops for the person instead of overflowing the stack. A finite chain, even through a goto and
+  // two iterations, stays well under it.
+  const enterLimit = 4 * p.entries.length + 8;
+  const entered: string[] = [];
+  let chainStart = -1;
 
   function enter(id: string): void {
+    if (!entered.length) chainStart = actions.length;
+    entered.push(id);
+    if (entered.length > enterLimit) {
+      // what the loop would have typed or announced is dropped; what came before it (the report that led here) stays
+      actions.length = chainStart;
+      const ids = p!.entries.map((x) => x.id);
+      const loop = [...new Set(entered.slice(-2 * ids.length))].sort((x, y) => ids.indexOf(x) - ids.indexOf(y));
+      run.current = id;
+      return halt(`${loop.join(", ")} go round without waiting for anything (a goto among steps that finish at once): put a step that waits in that loop`);
+    }
     const e = byId(id)!;
     const s = st(id);
     run.current = id;

@@ -1939,3 +1939,16 @@ test("at start a report stored before a crash is processed before the session ch
   assert.deepEqual(B.f.store.unprocessed(), []);
   await B.f.close();
 });
+
+test("a run whose steps loop at once is saved as needing a person, with its step, and nothing is typed", async () => {
+  const { f, agterm } = await startFlowd(makeHome({ ...STEP_FILES, ...proc("  - {id: a, do: type, role: pm, text: hi}\n  - {id: b, do: type, role: pm, text: again, after: {goto: a}}\n") }), { agterm: new FakeAgterm().addSession("S1") });
+  const r = await f.submit({ type: "run.start", data: { process: "p", bind: { pm: "S1" } }, source: "test" });
+  assert.equal(r.error, undefined);
+  await settle(f);
+  const run = f.store.getRun("p#1")!;
+  assert.equal(run.status, "needs-human");
+  assert.ok(run.current);
+  assert.match(run.reason!, /go round without waiting for anything/);
+  assert.deepEqual(agterm.calls.filter((c) => c.startsWith("type")), []);
+  await f.close();
+});
