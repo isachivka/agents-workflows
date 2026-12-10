@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { realAgterm } from "./agterm.ts";
@@ -6,16 +7,20 @@ import { flowsHome } from "./defs.ts";
 import { makeServer } from "./http.ts";
 import { createServer } from "node:http";
 import { statePath } from "./store.ts";
-import { chooseZmx, zmxTerminal } from "./zmx.ts";
+import { zmxTerminal } from "./zmx.ts";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+/** FLOWS_ZMX, else zmx on PATH, else the one agterm ships (it has the `type` and `screen` flows uses). */
+function zmxBin(): string {
+  if (process.env.FLOWS_ZMX) return process.env.FLOWS_ZMX;
+  const found = [...(process.env.PATH ?? "").split(":").filter(Boolean).map((d) => join(d, "zmx")), "/Applications/agterm.app/Contents/MacOS/zmx"].find(existsSync);
+  return found ?? "zmx";
+}
+
 export async function startDaemon(): Promise<void> {
   const home = flowsHome();
-  // FLOWS_ZMX, else the first zmx on PATH or agterm's build that has the commands flowd needs
-  const chosen = await chooseZmx({ explicit: process.env.FLOWS_ZMX || undefined, path: process.env.PATH });
-  console.error(`[flowd] zmx: ${chosen.note}`);
-  const zmx = zmxTerminal({ bin: chosen.bin, dir: process.env.FLOWS_ZMX_DIR || join(dirname(statePath()), "zmx") });
+  const zmx = zmxTerminal({ bin: zmxBin(), dir: process.env.FLOWS_ZMX_DIR || join(dirname(statePath()), "zmx") });
   const f = new Flowd({ home, statePath: statePath(), agterm: realAgterm(), zmx, pluginDirs: [join(REPO, "plugins"), join(home, "plugins")],
     // step prompts are translated ahead of time into these (comma-separated; empty turns it off)
     // a line held by a person's draft untouched this long clears it (default 10 minutes; 0: never)
