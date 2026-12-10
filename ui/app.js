@@ -5,6 +5,11 @@ import { t, tn, setLang, getLang, defaultLang, LANGS, describeRun, situation, cu
   eventSentence, entryBranch, progress, waitingSince, processFacts, roundsEnded, runTitle, duration, ago, clock, moment, runLabel, holdPhrase,
   stacks, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho, pileShown, processOf } from "./text.js";
 import { ProcessEditor, Steps, StepEditor } from "./editors.js";
+import { panelHistory, plainClick } from "./panel.js";
+
+const panelNav = panelHistory(window);
+/** A link inside the open step panel: a plain click replaces the panel's entry instead of adding one. */
+const inPanel = (href) => (ev) => { if (plainClick(ev)) { ev.preventDefault(); panelNav.replace(href); } };
 
 const LANG_KEY = "flows.lang";
 const HIDDEN_KEY = "flows.hiddenProcesses";
@@ -620,7 +625,7 @@ function ProcessView({ arg: name, sub, rest }) {
           ${human && html`<div class="person"><span class="dot hu"><${Icon} name="you" /></span><span><b>${t("You")}</b><small>${t("proc.youDo")}</small></span></div>`}
         </div></section>`}
         ${p.entries.length > 0 && html`<section><h2>${t("proc.how")} <span class="muted small hint">— ${t("read.hint")}</span></h2>
-          <ol class="steps">${p.entries.map((e, i) => html`<${ProcessEntry} e=${e} i=${i} p=${p} on=${i === at} key=${e.id} />`)}</ol>
+          <ol class="steps">${p.entries.map((e, i) => html`<${ProcessEntry} e=${e} i=${i} p=${p} on=${i === at} panel=${at >= 0} key=${e.id} />`)}</ol>
           ${p.repeat && html`<p class="loop"><${Icon} name="again" />${t("proc.again")}</p>`}
         </section>`}
       </div>
@@ -628,11 +633,11 @@ function ProcessView({ arg: name, sub, rest }) {
     </div>`;
 }
 
-function ProcessEntry({ e, i, p, on }) {
+function ProcessEntry({ e, i, p, on, panel }) {
   const { icon, dot } = look(e);
   const badges = entryBadges(e);
   return html`<li><a class=${`pstep${e.kind === "action" ? " sys" : ""}${e.detour ? " det" : ""}${on ? " on" : ""}`}
-      href=${stepHref(p.name, e.id)} aria-current=${on ? "step" : undefined}>
+      href=${stepHref(p.name, e.id)} onClick=${panel ? inPanel(stepHref(p.name, e.id)) : undefined} aria-current=${on ? "step" : undefined}>
     <span class="num">${i + 1}</span>
     <span class=${`dot ${dot}`}><${Icon} name=${icon} /></span>
     <span class="stp">
@@ -650,7 +655,7 @@ function StepPanel({ p, i, steps }) {
   // below the breakpoint the panel is a sheet over the list: focus moves into it, off the hidden card
   useEffect(() => { if (matchMedia("(max-width: 960px)").matches && close.current) close.current.focus(); }, []);
   useEffect(() => {
-    const on = (ev) => { if (ev.key === "Escape") go("process", p.name); };
+    const on = (ev) => { if (ev.key === "Escape") panelNav.close(`#/process/${enc(p.name)}`); };
     addEventListener("keydown", on);
     return () => removeEventListener("keydown", on);
   }, [p.name]);
@@ -661,7 +666,8 @@ function StepPanel({ p, i, steps }) {
   return html`<aside class="panel" aria-label=${t("read.panel")}>
     <div class="phead">
       <div class="prow"><span class="small muted grow">${t("read.of", { n: i + 1, total: p.entries.length })}${e.step ? html` · <span class="mono">${e.step}</span>` : ""}</span>
-        <a class="x" ref=${close} href=${`#/process/${enc(p.name)}`} aria-label=${t("act.close")}><${Icon} name="close" /></a></div>
+        <a class="x" ref=${close} href=${`#/process/${enc(p.name)}`} aria-label=${t("act.close")}
+          onClick=${(ev) => { if (plainClick(ev)) { ev.preventDefault(); panelNav.close(`#/process/${enc(p.name)}`); } }}><${Icon} name="close" /></a></div>
       <div class="ptitle"><span class=${`dot ${dot}`}><${Icon} name=${icon} /></span>
         <div><span class="small muted">${entryWho(e, p.roleDefs)}</span><h2>${entryPhrase(e)}</h2></div></div>
     </div>
@@ -681,8 +687,8 @@ function StepPanel({ p, i, steps }) {
       </section>
     </div>
     <div class="pfoot">
-      ${prev ? html`<a class="btn quiet sm" href=${stepHref(p.name, prev.id)}>‹ ${i} · ${short(prev)}</a>` : html`<span></span>`}
-      ${next && html`<a class="btn quiet sm" href=${stepHref(p.name, next.id)}>${i + 2} · ${short(next)} ›</a>`}
+      ${prev ? html`<a class="btn quiet sm" href=${stepHref(p.name, prev.id)} onClick=${inPanel(stepHref(p.name, prev.id))}>‹ ${i} · ${short(prev)}</a>` : html`<span></span>`}
+      ${next && html`<a class="btn quiet sm" href=${stepHref(p.name, next.id)} onClick=${inPanel(stepHref(p.name, next.id))}>${i + 2} · ${short(next)} ›</a>`}
     </div>
   </aside>`;
 }
