@@ -167,6 +167,11 @@ export class Flowd {
   private processingEvent: number | undefined;
   /** the zmx closing pass in flight: one at a time, and close() waits for it */
   private zmxClosingPass: Promise<void> | undefined;
+  /** an asking of the terminals for unannounced closes is out (startUnannounced) */
+  private unannounced = false;
+  private stop!: () => void;
+  /** settles when close() begins */
+  private stopping = new Promise<void>((resolve) => { this.stop = resolve; });
   /**
    * Drafts holding a line back, per session: a hash of what the box showed (text and caret) and since when it
    * has not changed. In memory only (a restart starts the clock over), never the draft's text. `given`: a
@@ -311,6 +316,7 @@ export class Flowd {
 
   async close(): Promise<void> {
     this.closing = true;
+    this.stop(); // an asking of the terminals in flight is not waited for
     await this.zmxClosingPass; // a kill in flight is recorded before the store closes
     clearTimeout(this.warmTimer);
     this.translator.close();
@@ -529,6 +535,8 @@ export class Flowd {
     const held = [...this.heldSessions()];
     for (const [term, ids] of [[this.zmx, held.filter((s) => s.startsWith("zmx:"))], [this.agterm, held.filter((s) => s.endsWith(":right"))]] as const) {
       if (!term || !ids.length) continue;
+      // a list is only as new as its question: a session bound after it was asked is not missing from it
+      const asked = this.store.lastEventId();
       let live: Set<string>;
       try {
         live = new Set((await term.tree()).map((s) => s.id));
@@ -536,8 +544,12 @@ export class Flowd {
         this.log(`session list: ${msg(e)}`);
         continue;
       }
+      if (this.closing) return; // a late answer after close(): the store may be gone
+      const holding = this.heldSessions();
+      const rebound = (session: string) => this.store.openRuns()
+        .some((r) => Object.values(r.roles).includes(session) && (this.store.lastBindIn(r.id, session)?.id ?? 0) > asked);
       for (const session of ids) {
-        if (!live.has(session) && this.store.sessionStatus(session) !== "closed") {
+        if (!live.has(session) && holding.has(session) && !rebound(session) && this.store.sessionStatus(session) !== "closed") {
           void this.submit({ type: "agterm.closed", data: { session }, source: "flowd" });
         }
       }
@@ -1620,10 +1632,22 @@ export class Flowd {
     return this.now() - ended.ts >= (this.o.zmxQuietMs ?? 60_000);
   }
 
+  /**
+   * Asks the terminals which unannounced sessions are gone, without holding the tick: a hung `zmx list` or
+   * `agtermctl tree` delays nothing else, and no second asking starts while one is out. close() does not
+   * wait for an asking in flight; its late answer is dropped.
+   */
+  private startUnannounced(): void {
+    if (this.unannounced || this.closing) return;
+    this.unannounced = true;
+    const asking = this.checkUnannounced().finally(() => { this.unannounced = false; });
+    this.background(Promise.race([asking, this.stopping]));
+  }
+
   async tickNow(): Promise<void> {
     await this.closeDoneZmxOnce();
     this.checkLinked();
-    await this.checkUnannounced();
+    this.startUnannounced();
     await this.closeQuestions();
     this.hibernate();
     return this.enqueue(async () => {

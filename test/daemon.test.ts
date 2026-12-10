@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SessionInfo } from "../src/agterm.ts";
 import { FakeAgterm, draftBox, STEP_FILES, makeHome, proc, settle, startFlowd, watches, resetWatches, previouses, subs, pluginCtx, ctxOf, resetSubs } from "./daemon-helpers.ts";
 
 const TWO = proc("  - {step: b, role: pm}\n  - {step: c, role: pm}\n");
@@ -2270,5 +2271,73 @@ test("clearing stops when the box changes under the keys, or is a suggestion or 
     for (let i = 0; i < 3; i++) { o.clock.t += 20 * 60_000; await settle(o.f); }
     assert.deepEqual([presses(o.agterm), o.agterm.typed()], [0, []], box.state);
     await o.f.close();
+  }
+});
+
+
+/** A terminal whose session list hangs until the test lets it answer. */
+function hangingList(t: FakeAgterm) {
+  const answers: ((s: SessionInfo[]) => void)[] = [];
+  let asked = 0;
+  t.tree = async () => { asked++; return new Promise<SessionInfo[]>((r) => answers.push(r)); };
+  return { asked: () => asked, answer: (s: SessionInfo[]) => answers.shift()!(s) };
+}
+
+test("a hung session list holds no tick and is not asked again while out; a session bound since it was asked is not closed by it", { timeout: 10_000 }, async () => {
+  const zmx = zmxFake();
+  const { f } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO, ...ZMX }), { zmx });
+  await f.submit(start("z"));
+  await settle(f);
+  assert.equal(f.store.getRun("z#1")!.roles.pm, "zmx:Z1");
+  const list = hangingList(zmx);
+  await f.tickNow(); // returns although the list does not
+  await f.tickNow();
+  await f.tickNow();
+  assert.equal(list.asked(), 1);
+  // while it hangs, the session is handed to another run
+  await f.submit({ type: "run.stop", run: "z#1", data: {}, source: "ui" });
+  await f.submit(start("z"));
+  await f.submit({ type: "role.bind", run: "z#2", data: { role: "pm", session: "zmx:Z1", by: "human" }, source: "ui" });
+  assert.equal(f.store.getRun("z#2")!.roles.pm, "zmx:Z1");
+  list.answer([]); // the late answer: zmx:Z1 missing, but it was bound after the question
+  await settle(f);
+  assert.equal(f.store.getRun("z#2")!.roles.pm, "zmx:Z1");
+  assert.notEqual(f.store.sessionStatus("zmx:Z1"), "closed");
+  // the next asking is a fresh question: now it really is gone
+  await f.tickNow();
+  assert.equal(list.asked(), 2);
+  list.answer([]);
+  await settle(f);
+  assert.equal(f.store.getRun("z#2")!.roles.pm, null);
+  await f.close();
+});
+
+test("close() does not wait for a hung session list, and its late answer writes nothing", { timeout: 10_000 }, async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const zmx = zmxFake();
+    const logs: string[] = [];
+    const { f } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO, ...ZMX }), { zmx, log: (m: string) => logs.push(m) });
+    await f.submit(start("z"));
+    await settle(f);
+    const list = hangingList(zmx);
+    await f.tickNow();
+    assert.equal(list.asked(), 1);
+    await f.close(); // returns with the list still out
+    let touched = 0;
+    for (const k of ["openRuns", "sessionStatus", "addEvent", "lastBindIn"] as const) {
+      const orig = (f.store as any)[k].bind(f.store);
+      (f.store as any)[k] = (...a: unknown[]) => { touched++; return orig(...a); };
+    }
+    list.answer([]); // after the store is closed
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(unhandled, []);
+    assert.equal(touched, 0, "the late answer reached the closed store");
+    assert.deepEqual(logs.filter((l) => /database|not open|closed/i.test(l)), [], "a write was tried into the closed store");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
   }
 });

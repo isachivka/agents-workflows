@@ -73,7 +73,10 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
    agent to close that step.
 
 A tick every 5 s feeds `tick` to every running run (timeouts, reminders); the outbox is also
-flushed every second.
+flushed every second. The tick also asks the terminals which split panes and zmx sessions are gone
+(`agtermctl tree`, `zmx list`) but does not wait for the answer: a hung terminal holds no tick, no
+second asking starts while one is out, an answer that comes after `close()` is dropped, and a session
+bound after the question was asked is not taken as gone by that answer.
 
 ## Storage
 
