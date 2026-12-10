@@ -9,6 +9,10 @@ export interface SessionInfo {
   atShell?: boolean;
   /** the pane's token when a zmx daemon backs it: its screen can be read with attributes (src/zmx.ts) */
   paneID?: string;
+  /** a zmx session's labels (flows_spawn: the token of the spawn that made it) */
+  labels?: Record<string, string>;
+  /** a zmx session: the command that attaches a terminal to it, for a host without agterm */
+  attach?: string;
 }
 
 export interface SpawnOpts {
@@ -41,7 +45,7 @@ export interface Terminal {
   userInput(session: string): Promise<boolean>;
   /** starts the agent in the split pane of `beside` (a session id) and returns `<beside>:right`; agterm only */
   spawnBeside?(o: SpawnOpts, beside: string): Promise<string>;
-  /** closes the session and what runs in it (hibernate) */
+  /** closes the session and what runs in it (hibernate; zmx: `zmx kill`) */
   close?(session: string): Promise<void>;
 }
 

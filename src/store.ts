@@ -8,7 +8,10 @@ import type { Answer, FlowEvent, Question, RunState } from "./types.ts";
 export interface StoredEvent extends FlowEvent { id: number; ts: number; processed: boolean }
 /** `person`: a line a person wrote (a chat message, an answer), typed even while the run is held */
 /** `pass`: for a step's line, the round and attempt of the step it was written for (engine `passOf`) */
-export interface OutboxRow { id: number; run_id: string; role: string; text: string; entry_id: string | null; created: number; attempts: number; person: boolean; pass: string | null }
+/** `spawnToken`: the token a zmx session flowd spawns for this row carries in its labels (who made it) */
+export interface OutboxRow { id: number; run_id: string; role: string; text: string; entry_id: string | null; created: number; attempts: number; person: boolean; pass: string | null; spawnToken: string | null }
+/** A zmx session flowd made for a run that ended done, to close once its last turn is confirmed over. */
+export interface ZmxClose { session: string; run: string; token: string; endEvent: number; state: "pending" | "closing" | "closed" | "skipped" | "failed"; attempts: number }
 
 export function statePath(): string {
   return process.env.FLOWS_STATE || join(homedir(), ".local", "state", "flows", "flows.db");
@@ -39,6 +42,9 @@ CREATE TABLE IF NOT EXISTS questions (
   token TEXT PRIMARY KEY, run_id TEXT NOT NULL, entry_id TEXT NOT NULL, iteration INTEGER NOT NULL,
   role TEXT NOT NULL, url TEXT NOT NULL, created REAL NOT NULL, answer TEXT, answered REAL, draft TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS zmx_close (
+  session TEXT PRIMARY KEY, run TEXT NOT NULL, token TEXT NOT NULL, end_event INTEGER NOT NULL,
+  state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL);
 `;
 
 /** A run's events, newest first: by run_id or by data.run, each half served by its own index. */
@@ -83,6 +89,9 @@ export class Store {
     const outboxCols = this.db.prepare("PRAGMA table_info(outbox)").all() as Row[];
     if (!outboxCols.some((c) => c.name === "person")) this.db.exec("ALTER TABLE outbox ADD COLUMN person INTEGER NOT NULL DEFAULT 0");
     if (!outboxCols.some((c) => c.name === "pass")) this.db.exec("ALTER TABLE outbox ADD COLUMN pass TEXT");
+    // where the events stood just before a line began to go out, and a zmx spawn's token: closing a done run's zmx agent
+    if (!outboxCols.some((c) => c.name === "from_event")) this.db.exec("ALTER TABLE outbox ADD COLUMN from_event INTEGER");
+    if (!outboxCols.some((c) => c.name === "spawn_token")) this.db.exec("ALTER TABLE outbox ADD COLUMN spawn_token TEXT");
   }
 
   close(): void { this.db.close(); }
@@ -200,11 +209,74 @@ export class Store {
   }
 
   pendingOutbox(): OutboxRow[] {
-    const rows = this.db.prepare("SELECT id, run_id, role, text, entry_id, created, attempts, person, pass FROM outbox WHERE sent IS NULL ORDER BY id").all() as Row[];
+    const rows = this.db.prepare("SELECT id, run_id, role, text, entry_id, created, attempts, person, pass, spawn_token FROM outbox WHERE sent IS NULL ORDER BY id").all() as Row[];
     return rows.map((r) => ({
       id: Number(r.id), run_id: r.run_id, role: r.role, text: r.text, entry_id: r.entry_id ?? null,
       created: Number(r.created), attempts: Number(r.attempts), person: Number(r.person) === 1, pass: r.pass ?? null,
+      spawnToken: r.spawn_token ?? null,
     }));
+  }
+
+  /** The newest event's id: a line's boundary, recorded just before it begins to go out. */
+  lastEventId(): number {
+    return Number((this.db.prepare("SELECT max(id) AS m FROM events").get() as Row).m ?? 0);
+  }
+
+  setOutboxFrom(id: number, fromEvent: number): void {
+    this.db.prepare("UPDATE outbox SET from_event = ? WHERE id = ?").run(fromEvent, id);
+  }
+
+  setSpawnToken(id: number, token: string): void {
+    this.db.prepare("UPDATE outbox SET spawn_token = ? WHERE id = ?").run(token, id);
+  }
+
+  /** The newest line sent to a run's role, with its boundary (null for lines sent before boundaries were kept). */
+  lastSentLine(runId: string, role: string): { id: number; fromEvent: number | null } | null {
+    const r = this.db.prepare("SELECT id, from_event FROM outbox WHERE run_id = ? AND role = ? AND sent IS NOT NULL ORDER BY id DESC LIMIT 1").get(runId, role) as Row | undefined;
+    return r ? { id: Number(r.id), fromEvent: r.from_event === null || r.from_event === undefined ? null : Number(r.from_event) } : null;
+  }
+
+  unsentLines(runId: string, role: string): number {
+    return Number((this.db.prepare("SELECT count(*) AS n FROM outbox WHERE run_id = ? AND role = ? AND sent IS NULL").get(runId, role) as Row).n);
+  }
+
+  /** The newest role.bind of a session in any run: who holds it by the last word. */
+  lastBindOf(session: string): { id: number; run: string; by: string; token: string | null } | null {
+    const r = this.db.prepare("SELECT id, run_id, data FROM events WHERE type = 'role.bind' AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(session) as Row | undefined;
+    if (!r) return null;
+    const d = JSON.parse(r.data);
+    return { id: Number(r.id), run: r.run_id ?? "", by: String(d.by ?? "human"), token: typeof d.token === "string" ? d.token : null };
+  }
+
+  /** Claude's turn signals for a session after an event id, oldest first. */
+  claudeStatuses(session: string, afterId: number): { id: number; ts: number; event: string; claude: string | null }[] {
+    return (this.db.prepare("SELECT id, ts, data FROM events WHERE type = 'claude.status' AND id > ? AND json_extract(data, '$.session') = ? ORDER BY id").all(afterId, session) as Row[])
+      .map((r) => { const d = JSON.parse(r.data); return { id: Number(r.id), ts: Number(r.ts), event: String(d.event ?? ""), claude: typeof d.claude === "string" ? d.claude : null }; });
+  }
+
+  addZmxClose(session: string, run: string, token: string, endEvent: number, now = Date.now()): void {
+    this.db.prepare("INSERT OR IGNORE INTO zmx_close (session, run, token, end_event, state, attempts, at) VALUES (?, ?, ?, ?, 'pending', 0, ?)").run(session, run, token, endEvent, now);
+  }
+
+  /** The ones still to act on: pending, or closing (a kill whose outcome was not recorded). */
+  openZmxCloses(): ZmxClose[] {
+    return (this.db.prepare("SELECT * FROM zmx_close WHERE state IN ('pending', 'closing') ORDER BY at").all() as Row[])
+      .map((r) => ({ session: r.session, run: r.run, token: r.token, endEvent: Number(r.end_event), state: r.state, attempts: Number(r.attempts) }));
+  }
+
+  zmxClose(session: string): ZmxClose | null {
+    const r = this.db.prepare("SELECT * FROM zmx_close WHERE session = ?").get(session) as Row | undefined;
+    return r ? { session: r.session, run: r.run, token: r.token, endEvent: Number(r.end_event), state: r.state, attempts: Number(r.attempts) } : null;
+  }
+
+  markZmxClose(session: string, state: ZmxClose["state"], attempts?: number, now = Date.now()): void {
+    if (attempts === undefined) this.db.prepare("UPDATE zmx_close SET state = ?, at = ? WHERE session = ?").run(state, now, session);
+    else this.db.prepare("UPDATE zmx_close SET state = ?, attempts = ?, at = ? WHERE session = ?").run(state, attempts, now, session);
+  }
+
+  /** A session bound again (a reopen, a person): not this run's to close any more, unless it ends done again. */
+  dropZmxClose(session: string): void {
+    this.db.prepare("DELETE FROM zmx_close WHERE session = ? AND state IN ('pending', 'closing')").run(session);
   }
 
   markSent(id: number, now = Date.now()): void {

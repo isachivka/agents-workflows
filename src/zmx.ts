@@ -132,9 +132,15 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
         const f = Object.fromEntries(line.trim().split("\t").map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
         if (!f.name) continue; // "no sessions found in …"
         const cwd = f.cwd?.startsWith("file://") ? decodeURIComponent(new URL(f.cwd).pathname) : (f.cwd ?? "");
-        sessions.push({ id: `zmx:${f.name}`, name: f.name, cwd, workspace: "zmx" });
+        // past zmx's own fields come the session's labels (zmx set)
+        const labels = Object.fromEntries(Object.entries(f).filter(([k]) => !["name", "pid", "clients", "created", "cwd", "cmd"].includes(k)));
+        const attach = `env -u ZMX_SESSION ZMX_DIR=${shq(o.dir)} ${shq(o.bin)} attach ${shq(f.name)}`;
+        sessions.push({ id: `zmx:${f.name}`, name: f.name, cwd, workspace: "zmx", labels, attach });
       }
       return sessions;
+    },
+    async close(session) {
+      await zmx(["kill", nameOf(session)]);
     },
     async focus(session) {
       const name = nameOf(session);

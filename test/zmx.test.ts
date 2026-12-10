@@ -94,9 +94,16 @@ test("tree parses zmx list; no sessions is an empty list", async () => {
   z.set("list", "  name=flows-a\tpid=1\tclients=0\tcreated=1\tcwd=file://host/private/tmp/my%20dir\trun=p.1\trole=pm\n" +
     "  name=flows-b\tpid=2\tclients=1\tcreated=2\tcwd=/w\n");
   assert.deepEqual(await t.tree(), [
-    { id: "zmx:flows-a", name: "flows-a", cwd: "/private/tmp/my dir", workspace: "zmx" },
-    { id: "zmx:flows-b", name: "flows-b", cwd: "/w", workspace: "zmx" },
+    { id: "zmx:flows-a", name: "flows-a", cwd: "/private/tmp/my dir", workspace: "zmx", labels: { run: "p.1", role: "pm" },
+      attach: `env -u ZMX_SESSION ZMX_DIR='${z.sockets}' '${z.bin}' attach 'flows-a'` },
+    { id: "zmx:flows-b", name: "flows-b", cwd: "/w", workspace: "zmx", labels: {}, attach: `env -u ZMX_SESSION ZMX_DIR='${z.sockets}' '${z.bin}' attach 'flows-b'` },
   ]);
+});
+
+test("close kills exactly the session's name in flows' own directory", async () => {
+  const z = fakeZmx();
+  await zmxTerminal({ bin: z.bin, dir: z.sockets }).close!("zmx:flows-z-1-pm-1");
+  assert.equal(z.calls(), `${z.sockets}|${process.cwd()}|[kill][flows-z-1-pm-1]\n`);
 });
 
 test("focus opens a zmx attach in agterm and raises it; without agterm it says what to run", async () => {
