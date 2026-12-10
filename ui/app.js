@@ -247,7 +247,8 @@ function Run({ arg: id }) {
   const now = useNow();
   const [err, setErr] = useState(null);
   if (!r) return html`<${Loading} error=${error} />`;
-  const post = (path, body = {}) => attempt(() => api("POST", `/api/runs/${enc(id)}${path}`, body), setErr);
+  // a block with its own error line passes its setter, so the error shows beside the button that caused it
+  const post = (path, body = {}, onError = setErr) => attempt(() => api("POST", `/api/runs/${enc(id)}${path}`, body), onError);
   const d = describeRun(r);
   const live = isOpen(r);
   const s = live ? situation(r) : null;
@@ -273,10 +274,10 @@ function Run({ arg: id }) {
     ${s && s !== "nest" && html`<${Decide} key=${r.current} r=${r} s=${s} d=${d} post=${post} setErr=${setErr} stop=${stop} />`}
     <div class="cols">
       <section class="main-col"><h2>${t("run.howItGoes")}</h2>
-        <${Timeline} r=${r} now=${now} post=${post} setErr=${setErr} live=${live} quiet=${Boolean(s)} /></section>
+        <${Timeline} r=${r} now=${now} post=${post} live=${live} quiet=${Boolean(s)} /></section>
       <aside class="side-col">
         <${Details} vars=${r.vars} />
-        <${Agents} r=${r} post=${post} setErr=${setErr} live=${live} />
+        <${Agents} r=${r} post=${post} live=${live} />
         <${History} r=${r} now=${now} />
       </aside>
     </div>`;
@@ -361,7 +362,7 @@ function OtherOptions({ r, cur, post }) {
 
 const roleChip = (e) => (e.role && e.kind !== "action" ? html`<b class="who">${e.role === "human" ? t("You") : e.role}</b> · ` : "");
 
-function Timeline({ r, now, post, setErr, live, quiet }) {
+function Timeline({ r, now, post, live, quiet }) {
   // a detour shows once it has been entered
   const shown = r.plan.filter((e) => !e.detour || e.status !== "pending");
   return html`<ol class="tl">${shown.map((e) => {
@@ -373,7 +374,7 @@ function Timeline({ r, now, post, setErr, live, quiet }) {
     return html`<li key=${e.id}>
       <span class="dot ${dot}"><${Icon} name=${icon} /></span>
       ${cur
-        ? html`<${Current} r=${r} e=${e} now=${now} post=${post} setErr=${setErr} live=${live} quiet=${quiet} />`
+        ? html`<${Current} r=${r} e=${e} now=${now} post=${post} live=${live} quiet=${quiet} />`
         : html`<div class="stp ${e.status === "pending" ? "next" : ""}">
             <span>${roleChip(e)}${entryPhrase(e)}${e.status === "skipped" ? html` <span class="pill">${t("run.skipped")}</span>` : ""}</span>
             ${e.status !== "pending" && (e.startedAt || e.note) && html`<span class="small muted">${e.startedAt ? moment(e.startedAt, now) : ""}${e.note ? ` · “${e.note}”` : ""}</span>`}
@@ -410,7 +411,8 @@ function ChildSteps({ id }) {
 }
 
 /** The current inner step: the nested run working inside, or the choice of one. */
-function CurrentInner({ r, e, setErr, live }) {
+function CurrentInner({ r, e, live }) {
+  const [err, setErr] = useState(null);
   const stopChild = attempt(async () => {
     if (confirm(t("confirm.stop", { run: runLabel(e.child) }))) await api("POST", `/api/runs/${enc(e.child)}/stop`, {});
   }, setErr);
@@ -418,6 +420,7 @@ function CurrentInner({ r, e, setErr, live }) {
     return html`<div class="box you">
       <div class="meta"><${Pill} tone="you">${t("tag.nest")}<//></div>
       <h3>${t("nest.title", { role: e.role })}</h3>
+      <${Err} msg=${err} />
       ${live && html`<div class="acts"><${NestPicker} r=${r} cur=${e} setErr=${setErr} /></div>`}
     </div>`;
   }
@@ -426,6 +429,7 @@ function CurrentInner({ r, e, setErr, live }) {
     <h3>${t("inner.runs")} <a href="#/run/${enc(e.child)}">${runLabel(e.child)}</a></h3>
     <p class="muted">${t("inner.agentOn", { role: e.role, run: runLabel(r.id) })}</p>
     <${ChildSteps} id=${e.child} />
+    <${Err} msg=${err} />
     ${live && html`<details class="more"><summary>${t("run.stepIn")}</summary><div class="ov">
       <div><button class="btn danger" onClick=${stopChild}>${t("inner.stop", { run: runLabel(e.child) })}</button><span class="muted small">${t("why.stopChild")}</span></div>
       <div><span class="muted small">${t("inner.noSkip")}</span></div>
@@ -433,9 +437,10 @@ function CurrentInner({ r, e, setErr, live }) {
   </div>`;
 }
 
-function Current({ r, e, now, post, setErr, live, quiet }) {
+function Current({ r, e, now, post, live, quiet }) {
   const [why, setWhy] = useState("");
-  if (e.kind === "inner") return html`<${CurrentInner} r=${r} e=${e} setErr=${setErr} live=${live} />`;
+  const [err, setErr] = useState(null);
+  if (e.kind === "inner") return html`<${CurrentInner} r=${r} e=${e} live=${live} />`;
   const st = r.entries[e.id] || {};
   const sid = e.role && e.role !== "human" ? r.roles[e.role] : null;
   const since = r.agentWait ? r.agentWait.since : e.startedAt;
@@ -448,13 +453,14 @@ function Current({ r, e, now, post, setErr, live, quiet }) {
       : r.heldBy ? html`<p class="muted">${holdPhrase(r.heldBy)}</p>`
       : r.waitingOn ? html`<p class="muted">${t("wait.for", { what: eventPhrase(r.waitingOn) })}</p>`
       : e.kind === "agent" && !quiet && html`<p class="muted">${t("run.agentSilent")}</p>`}
+    <${Err} msg=${err} />
     ${sid && html`<div class="acts"><button class=${`btn${quiet ? "" : " primary"}`} onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: e.role })}</button></div>`}
     ${(e.kind === "agent" || e.kind === "human") && html`<${PromptFold} run=${r.id} entry=${e.id} step=${e.step} label=${e.kind === "agent" ? t("run.toldAgent") : t("proc.toldHuman")} />`}
     ${live && !quiet && html`<details class="more"><summary>${t("run.stepIn")}</summary><div class="ov">
-      <div><button class="btn" onClick=${post(`${path}/done`, pinned(r))}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
-      <div><button class="btn" onClick=${post(`${path}/retry`)}>${t("run.startAgain")}</button><span class="muted small">${t("why.restart")}</span></div>
+      <div><button class="btn" onClick=${post(`${path}/done`, pinned(r), setErr)}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
+      <div><button class="btn" onClick=${post(`${path}/retry`, {}, setErr)}>${t("run.startAgain")}</button><span class="muted small">${t("why.restart")}</span></div>
       <div><input class="grow" placeholder=${t("skip.reason")} value=${why} onInput=${(ev) => setWhy(ev.target.value)} />
-        <button class="btn" disabled=${!why.trim()} onClick=${post(`${path}/skip`, { note: why.trim() })}>${t("act.skip")}</button></div>
+        <button class="btn" disabled=${!why.trim()} onClick=${post(`${path}/skip`, { note: why.trim() }, setErr)}>${t("act.skip")}</button></div>
     </div></details>`}
   </div>`;
 }
@@ -483,9 +489,13 @@ const zmxAttach = (sessions, sid) => {
   return s && s.attach ? html`<p class="muted small"><code>${s.attach}</code></p>` : null;
 };
 
-function Agents({ r, post, setErr, live }) {
+function Agents({ r, post, live }) {
   const { data: sessions } = useData("/api/sessions", false);
   const [pick, setPick] = useState({});
+  // one error for the panel, shown at the role whose button caused it; the next action clears it
+  const [err, setErr] = useState(null);
+  const errAt = (role) => (msg) => setErr(msg ? { role, msg } : null);
+  const errOf = (role) => err && err.role === role && html`<${Err} msg=${err.msg} />`;
   const cur = currentEntry(r);
   const roles = Object.entries(r.roles);
   if (roles.length === 0) return null;
@@ -495,24 +505,25 @@ function Agents({ r, post, setErr, live }) {
       const lent = cur && cur.kind === "inner" && cur.child && cur.role === role;
       // hibernate closed it: the next line to it, or Wake, resumes its conversation
       if ((r.asleep || []).includes(role)) {
-        const wake = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), setErr);
-        return html`<div class="agent" key=${role}><div class="agent-row"><b class="who grow">${role}</b>
+        const wake = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), errAt(role));
+        return html`<div class="agent" key=${role}>${errOf(role)}<div class="agent-row"><b class="who grow">${role}</b>
           <${Pill} tone="calm">${t("agent.asleep")}<//><button class="btn quiet" title=${t("why.wake")} onClick=${wake}>${t("act.wake")}</button></div></div>`;
       }
       return html`<div class="agent" key=${role}>
+        ${errOf(role)}
         <div class="agent-row"><b class="who grow">${role}</b>
           ${lent ? html`<${Pill} tone="work">${t("agent.busyWith", { run: runLabel(cur.child) })}<//>` : sid ? html`<${Pill} tone=${status === "active" ? "work" : status === "blocked" ? "you" : "calm"}>${t(`sess.${status}`)}<//>`
             : live && html`<span class="muted small">${t("run.noSession")}</span>`}
           ${sessions && goneAgents(r, sessions).includes(role)
-            ? html`<${RestoreButton} r=${r} role=${role} setErr=${setErr} />`
-            : sid && html`<button class="btn quiet" onClick=${focus(sid, setErr)}>${t("act.terminal")}</button>`}</div>
+            ? html`<${RestoreButton} r=${r} role=${role} setErr=${errAt(role)} />`
+            : sid && html`<button class="btn quiet" onClick=${focus(sid, errAt(role))}>${t("act.terminal")}</button>`}</div>
         ${zmxAttach(sessions, sid)}
         ${live && html`<details class="more small"><summary>${t("run.agentMore")}</summary><div class="ov">
-          <div><button class="btn" onClick=${() => { if (confirm(t("confirm.respawn", { role }))) post(`/roles/${enc(role)}/respawn`)(); }}>${t("act.respawn")}</button></div>
+          <div><button class="btn" onClick=${() => { if (confirm(t("confirm.respawn", { role }))) post(`/roles/${enc(role)}/respawn`, {}, errAt(role))(); }}>${t("act.respawn")}</button></div>
           <div><select value=${pick[role] || ""} onChange=${(e) => setPick({ ...pick, [role]: e.target.value })}>
               <option value="">${t("act.rebind")}</option>
               ${(sessions || []).map((x) => html`<option value=${x.id}>${sessionLabel(x)}</option>`)}</select>
-            <button class="btn" disabled=${!pick[role]} onClick=${post(`/roles/${enc(role)}/rebind`, { session: pick[role] })}>${t("act.go")}</button></div>
+            <button class="btn" disabled=${!pick[role]} onClick=${post(`/roles/${enc(role)}/rebind`, { session: pick[role] }, errAt(role))}>${t("act.go")}</button></div>
         </div></details>`}
       </div>`;
     })}
