@@ -477,6 +477,12 @@ function Details({ vars }) {
   </section>`;
 }
 
+/** A zmx agent (kept after its run, or on a host without agterm): the command that attaches a terminal to it. */
+const zmxAttach = (sessions, sid) => {
+  const s = sid && sid.startsWith("zmx:") && (sessions || []).find((x) => x.id === sid);
+  return s && s.attach ? html`<p class="muted small"><code>${s.attach}</code></p>` : null;
+};
+
 function Agents({ r, post, setErr, live }) {
   const { data: sessions } = useData("/api/sessions", false);
   const [pick, setPick] = useState({});
@@ -500,6 +506,7 @@ function Agents({ r, post, setErr, live }) {
           ${sessions && goneAgents(r, sessions).includes(role)
             ? html`<${RestoreButton} r=${r} role=${role} setErr=${setErr} />`
             : sid && html`<button class="btn quiet" onClick=${focus(sid, setErr)}>${t("act.terminal")}</button>`}</div>
+        ${zmxAttach(sessions, sid)}
         ${live && html`<details class="more small"><summary>${t("run.agentMore")}</summary><div class="ov">
           <div><button class="btn" onClick=${() => { if (confirm(t("confirm.respawn", { role }))) post(`/roles/${enc(role)}/respawn`)(); }}>${t("act.respawn")}</button></div>
           <div><select value=${pick[role] || ""} onChange=${(e) => setPick({ ...pick, [role]: e.target.value })}>

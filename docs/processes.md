@@ -610,10 +610,11 @@ that session, and its next step finds the session closed (`role dev session clos
 check first: `flow ls --all | grep -q "^{{run.id}} .*↳"` succeeds for a nested run — with `--all`,
 since after `flow done` the run is no longer in plain `flow ls`.
 
-With `terminal: zmx` there is no window to close, and a finished agent keeps running headless until
-it exits. The last command ends it: its session inherits `ZMX_DIR` and `FLOW_SESSION`, so
-`/Applications/agterm.app/Contents/MacOS/zmx kill "${FLOW_SESSION#zmx:}"` (or `zmx kill …` with zmx
-on `PATH`).
+With `terminal: zmx` there is no window to close. flowd closes the agents it spawned for a run that
+ended **done**, once their last turn is over (see troubleshooting.md). A stopped run's agents stay, for
+a look; a step can still end its own session as its last command: its session inherits `ZMX_DIR` and
+`FLOW_SESSION`, so `/Applications/agterm.app/Contents/MacOS/zmx kill "${FLOW_SESSION#zmx:}"` (or
+`zmx kill …` with zmx on `PATH`).
 
 The shipped examples are in [`examples/`](../examples/): `demo` (an agent step, compact, clear, a signal wait
 and a human step, for a first run), `pr-loop` (two roles, CI, a human merge, a detour) and

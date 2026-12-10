@@ -97,7 +97,11 @@ The entry stays active and fails after 10 minutes.
   `env -u ZMX_SESSION ZMX_DIR=~/.local/state/flows/zmx zmx attach flows-<process>-<n>-<role>-<k>`
   (inside an agterm pane `ZMX_SESSION` names agterm's own session, and attach would follow it); detach with zmx's
   detach key, which leaves the agent running.
-- Agents of finished runs keep running until they exit: `zmx kill <name>` ends one.
+- An agent flowd spawned for a run that ended **done** is closed by flowd (`zmx kill`) once its last turn is
+  confirmed over: Claude's hooks reported a turn that began after the run's last line started to go out and
+  ended after the run did, then a minute passed. Without that signal (hooks missing, a lost Stop) it stays.
+  Agents of runs that were **stopped** or need you, and sessions bound by hand, are never closed: the run
+  page lists them under Agents with the `zmx attach` command; `zmx kill <name>` ends one by hand.
 - Never point agterm's own zmx commands (`zmx prune`) at this directory, or flows' at agterm's
   `/tmp/agterm-zmx-*`: prune kills sessions no agterm pane claims.
 
