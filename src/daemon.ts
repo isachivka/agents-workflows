@@ -222,11 +222,16 @@ export class Flowd {
     // a switch that was off stays off until its plugin says otherwise: no queued run slips out meanwhile
     // (anything submitted from here on, the sessions' reconcile first, may start queued runs)
     for (const run of this.store.openRuns()) if (run.pausedBy === "pause_on") this.pausedProcesses.add(run.process);
-    await this.reconcileSessions();
+    // the session check refreshes the statuses first, but what it found (a session gone, a turn that
+    // ended) is queued after the events stored and not processed before the restart: a report written
+    // before a crash still finds its session bound, then the session's close unbinds it
+    const pending = this.store.unprocessed();
+    const found = await this.reconcileSessions();
+    for (const e of pending) void this.enqueue(() => this.process(e.id));
+    for (const e of found) void this.submit(e);
     this.plugins.startAll();
     // runs resuming come first: the steps are translated ahead a while after start
     this.scheduleWarm(2 * (this.o.pretranslateDelayMs ?? 60_000));
-    for (const e of this.store.unprocessed()) void this.enqueue(() => this.process(e.id));
     // Behind the replayed events, so a report stored before a crash wins, and before any watch is
     // armed, so an action a fresh event starts is not mistaken for one the restart cut off.
     void this.enqueue(async () => {
@@ -458,7 +463,8 @@ export class Flowd {
     return {};
   }
 
-  private async reconcileSessions(): Promise<void> {
+  /** Refreshes the sessions' statuses from the terminals; returns the events that tell the runs what changed. */
+  private async reconcileSessions(): Promise<FlowEvent[]> {
     let live: SessionInfo[] | undefined;
     try {
       live = await this.agterm.tree();
@@ -484,12 +490,14 @@ export class Flowd {
       }
     }
     const ids = new Set([...live ?? [], ...zmxLive ?? []].map((s) => s.id));
+    const found: FlowEvent[] = [];
     for (const session of held) {
       if (!(session.startsWith("zmx:") ? zmxLive || !this.zmx : live)) continue; // cannot tell
       // a turn that ended while flowd was down must still start its reminder clock
-      if (ids.has(session)) void this.submit({ type: "agterm.status", data: { session, status: this.store.sessionStatus(session) }, source: "flowd" });
-      else void this.submit({ type: "agterm.closed", data: { session }, source: "flowd" });
+      if (ids.has(session)) found.push({ type: "agterm.status", data: { session, status: this.store.sessionStatus(session) }, source: "flowd" });
+      else found.push({ type: "agterm.closed", data: { session }, source: "flowd" });
     }
+    return found;
   }
 
   /**

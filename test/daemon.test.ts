@@ -1917,3 +1917,25 @@ test("a rebind may not give a session a second role of the same run; the same ro
   assert.deepEqual(f.store.getRun("pair#1")!.roles, { pm: "S1", peer: "S2" });
   await f.close();
 });
+
+
+test("at start a report stored before a crash is processed before the session check finds its session gone", async () => {
+  const home = makeHome({ ...STEP_FILES, ...proc("  - {step: b, role: pm}\n  - {step: c, role: human}\n") });
+  const agterm = new FakeAgterm().addSession("S1");
+  const A = await startFlowd(home, { agterm });
+  await A.f.submit(start("p", { pm: "S1" }));
+  await settle(A.f);
+  await A.f.submit(status("S1", "active"));
+  const stored = A.f.store.addEvent({ type: "entry.report", data: { session: "S1", outcome: "done", note: "b ok" }, source: "cli" });
+  await A.f.close(); // the report is stored, never processed: as after a crash
+  agterm.sessions = []; // and the agent's session closed while flowd was down
+  const B = await startFlowd(home, { agterm });
+  await settle(B.f);
+  const run = B.f.store.getRun("p#1")!;
+  assert.deepEqual([run.entries.b.status, run.entries.b.note, run.status, run.reason], ["done", "b ok", "running", undefined]);
+  assert.equal(run.current, "c"); // before the fix: b still active, the report refused, the run stopped as "session closed"
+  assert.equal(run.roles.pm, null); // the session check still unbinds the gone session, after the report
+  assert.equal(B.f.store.event(stored)!.processed, true);
+  assert.deepEqual(B.f.store.unprocessed(), []);
+  await B.f.close();
+});
