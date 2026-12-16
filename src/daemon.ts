@@ -2298,6 +2298,8 @@ export class Flowd {
       for (const [role, session] of Object.entries(run.roles)) {
         const agent = session && p.roles[role] ? agentOf(p.roles[role].spawn) : "other";
         if (!session || agent === "other" || !["completed", "idle"].includes(this.store.sessionStatus(session) ?? "")) continue;
+        // an agent woken while the run stays parked (Wake, the person's message) gets the full time after its own turn
+        if ((this.store.sessionStatusAt(session) ?? 0) + ms > now) continue;
         if (this.waitsForPerson(run, role)) continue;
         const key = `${run.id}\u0000${role}\u0000${session}`;
         if (this.sleeping.has(key)) continue; // under way, or no conversation was found for this session

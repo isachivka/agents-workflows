@@ -358,9 +358,10 @@ export class Store {
     return row ? this.getRun(row.run_id) : null;
   }
 
+  /** status_at is when the session entered its status: the same status reported again keeps it (hibernate measures idleness from it) */
   setSessionStatus(session: string, status: string, at = Date.now()): void {
     this.db
-      .prepare("INSERT INTO sessions (session_id, status, status_at) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET status = excluded.status, status_at = excluded.status_at")
+      .prepare("INSERT INTO sessions (session_id, status, status_at) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET status = excluded.status, status_at = CASE WHEN sessions.status = excluded.status THEN sessions.status_at ELSE excluded.status_at END")
       .run(session, status, at);
   }
 
@@ -374,6 +375,12 @@ export class Store {
     this.db
       .prepare("INSERT INTO sessions (session_id, status, status_at, claude) VALUES (?, 'idle', ?, ?) ON CONFLICT(session_id) DO UPDATE SET claude = excluded.claude")
       .run(session, at, claude);
+  }
+
+  /** Since when the session has had its current status. */
+  sessionStatusAt(session: string): number | null {
+    const row = this.db.prepare("SELECT status_at FROM sessions WHERE session_id = ?").get(session) as Row | undefined;
+    return row ? Number(row.status_at) : null;
   }
 
   sessionStatus(session: string): string | null {

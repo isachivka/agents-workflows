@@ -1128,6 +1128,30 @@ test("hibernate is strictly opt-in: without the key a run parked for days keeps 
   await f.close();
 });
 
+test("hibernate: an agent woken in a run parked for long gets the full time after its own turn ends", async () => {
+  const { f, agterm, clock } = await parkedOnReview("wk", "hibernate: 30m\n");
+  clock.t += 3 * 60 * 60_000; // parked for hours: the agent sleeps
+  await f.tickNow();
+  await settle(f);
+  assert.equal(f.store.getRun("wk#1")!.roles.pm, null);
+  // the person wakes it and talks to it; its turn ends
+  const { session } = await f.restoreSession("wk#1", "pm") as { session: string };
+  await f.submit({ type: "agterm.status", data: { session, status: "active" }, source: "agterm" });
+  await f.submit({ type: "agterm.status", data: { session, status: "completed" }, source: "agterm" });
+  clock.t += 60_000;
+  await f.tickNow();
+  await settle(f);
+  assert.equal(f.store.getRun("wk#1")!.roles.pm, session, "a minute after its answer it is still awake");
+  // an unchanged status reported again does not restart the clock
+  await f.submit({ type: "agterm.status", data: { session, status: "completed" }, source: "agterm" });
+  clock.t += 30 * 60_000;
+  await f.tickNow();
+  await settle(f);
+  assert.equal(f.store.getRun("wk#1")!.roles.pm, null, "idle 31 minutes since its turn: asleep");
+  assert.ok(agterm.calls.includes(`close ${session}`), agterm.calls.join("\n"));
+  await f.close();
+});
+
 test("hibernate leaves an agent that is mid-turn awake", async () => {
   const { f, agterm, clock } = await parkedOnReview("m", "hibernate: 30m\n");
   await f.submit({ type: "agterm.status", data: { session: "S1", status: "active" }, source: "agterm" });
