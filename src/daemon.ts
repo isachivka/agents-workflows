@@ -1764,7 +1764,7 @@ export class Flowd {
         await this.termOf(session).type(session, this.lineFor(run, row));
         this.store.markSent(row.id, this.now());
         this.lastTyped.set(session, this.now());
-        if (row.entry_id) void this.submit({ type: "entry.delivered", run: row.run_id, entry: row.entry_id, data: {}, source: "flowd" });
+        if (row.entry_id) void this.reportDelivered(row.run_id, row.entry_id, session);
       } catch (e) {
         this.log(`type into ${session}: ${msg(e)}`);
         if (this.store.bumpOutbox(row.id) >= 3) {
@@ -1782,6 +1782,16 @@ export class Flowd {
     } catch {
       return undefined; // the terminal is unreachable: the spawn below fails and is retried
     }
+  }
+
+  /**
+   * The line is in the session. An agent can report active before that is recorded, or before the session
+   * is the role's: the engine passed over that status, and it stays active for the whole turn — hand it on,
+   * or the start watch fires.
+   */
+  private async reportDelivered(run: string, entry: string | null, session: string): Promise<void> {
+    if (entry) await this.submit({ type: "entry.delivered", run, entry, data: {}, source: "flowd" });
+    if (this.store.sessionStatus(session) === "active") await this.submit({ type: "agterm.status", data: { session, status: "active" }, source: "flowd" });
   }
 
   private async spawnFor(run: RunState, row: OutboxRow): Promise<void> {
@@ -1826,10 +1836,7 @@ export class Flowd {
       this.store.markSent(row.id, this.now());
       this.lastTyped.set(session, this.now() + (this.o.spawnGraceMs ?? 15_000));
       await this.submit({ type: "role.bind", run: run.id, data: { role: row.role, session, by: "spawn", ...(token ? { token } : {}) }, source: "flowd" });
-      if (row.entry_id) await this.submit({ type: "entry.delivered", run: run.id, entry: row.entry_id, data: {}, source: "flowd" });
-      // an agent that starts on its prompt can report active before the session is the role's: that
-      // status went to no run, and stays active for the whole turn — hand it on, or the start watch fires
-      if (this.store.sessionStatus(session) === "active") await this.submit({ type: "agterm.status", data: { session, status: "active" }, source: "flowd" });
+      await this.reportDelivered(run.id, row.entry_id, session);
       // an agent may stop on a screen before it reads the first line (Claude's and Codex's folder
       // trust, Codex's update notice): answer it, beside delivery so other sessions are not held up
       // — whatever spawned it: a step's line, or a `do: type` (often empty, just to start the agent)

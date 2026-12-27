@@ -70,7 +70,8 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
    lines of paused and `needs-human` runs, spawns a role that has no session, waits while the
    session is `active` or `blocked` or the 2 s gap has not passed, and types the line (`agterm.type`: text, pause, Enter).
 7. A line that carries a step is reported back as `entry.delivered`, which is what allows the
-   agent to close that step.
+   agent to close that step. A session that is `active` by then has already begun its turn, so its status
+   is handed to the engine again, which passed over it before the delivery.
 
 A tick every 5 s feeds `tick` to every running run (timeouts, reminders); the outbox is also
 flushed every second. The tick also asks the terminals which split panes and zmx sessions are gone

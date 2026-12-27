@@ -1177,6 +1177,37 @@ test("an agent that reports active before its session is bound has started: no f
   await f.close();
 });
 
+test("an agent already open that reports active before its line counts as delivered has started: no false start alarm", async () => {
+  const agterm = new FakeAgterm().addSession("S9");
+  const { f, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm });
+  // the turn begins while the line is still being typed: its status is queued before the delivery is
+  const type = agterm.type.bind(agterm);
+  agterm.type = async (session, text) => {
+    await type(session, text);
+    void f.submit(status(session, "active"));
+  };
+  await f.submit(start("p", { pm: "S9" }));
+  await settle(f);
+  assert.equal(agterm.typed().length, 1);
+  clock.t += 5 * 60_000;
+  await f.tickNow();
+  await settle(f);
+  assert.deepEqual([f.store.getRun("p#1")!.status, f.store.getRun("p#1")!.entries.b.sawActive], ["running", true]);
+  await f.close();
+});
+
+test("an agent already open that never starts on its line still stops the run", async () => {
+  const agterm = new FakeAgterm().addSession("S9");
+  const { f, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm });
+  await f.submit(start("p", { pm: "S9" }));
+  await settle(f);
+  clock.t += 5 * 60_000;
+  await f.tickNow();
+  await settle(f);
+  assert.equal(f.store.getRun("p#1")!.status, "needs-human");
+  await f.close();
+});
+
 test("respawn_lost: an agent whose session closes early in its step, before it reported, starts again once", async () => {
   const P = proc("  - {step: b, role: pm}\n  - {step: c, role: pm}\n", "respawn_lost: true\n", "r");
   const { f, agterm, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...P }));
