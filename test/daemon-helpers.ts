@@ -189,6 +189,7 @@ export async function startFlowd(home: string, opts: Partial<FlowdOptions> = {})
     claudeDir: join(home, "claude"), // nor ~/.claude
     codexDir: join(home, "codex"), // nor ~/.codex
     translate: FAKE_TRANSLATE, // never the real codex
+    cardCommand: [process.execPath, "-e", "process.exit(1)"], // nor the real claude
     ...opts,
   });
   // an event loop that feeds itself never lets idle() return and writes to the database until the

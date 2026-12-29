@@ -4,6 +4,10 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { TERMINAL } from "./types.ts";
 import type { Answer, FlowEvent, Question, RunState } from "./types.ts";
+import type { Card, Seen } from "./cards.ts";
+
+/** A run's card in each language it was written in, the agent's last words, and when the card was made. */
+export interface StoredCard { texts: Record<string, Card>; said: string | null; made: number | null }
 
 export interface StoredEvent extends FlowEvent { id: number; ts: number; processed: boolean }
 /** `person`: a line a person wrote (a chat message, an answer), typed even while the run is held */
@@ -42,6 +46,11 @@ CREATE TABLE IF NOT EXISTS questions (
   token TEXT PRIMARY KEY, run_id TEXT NOT NULL, entry_id TEXT NOT NULL, iteration INTEGER NOT NULL,
   role TEXT NOT NULL, url TEXT NOT NULL, created REAL NOT NULL, answer TEXT, answered REAL, draft TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- where reading each terminal session's Claude transcript stopped (src/cards.ts)
+CREATE TABLE IF NOT EXISTS transcripts (
+  session TEXT PRIMARY KEY, claude TEXT NOT NULL, ino INTEGER, offset INTEGER);
+CREATE TABLE IF NOT EXISTS cards (
+  run_id TEXT PRIMARY KEY, texts TEXT NOT NULL, said TEXT, made REAL);
 CREATE TABLE IF NOT EXISTS zmx_close (
   session TEXT PRIMARY KEY, run TEXT NOT NULL, token TEXT NOT NULL, end_event INTEGER NOT NULL,
   state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL);
@@ -190,6 +199,32 @@ export class Store {
   /** Open nested runs working for this run. */
   childrenOf(runId: string): RunState[] {
     return this.openRuns().filter((r) => r.parent?.run === runId);
+  }
+
+  /** The Claude session a terminal session runs; another one than before starts its reading anew. */
+  setTranscript(session: string, claude: string): void {
+    this.db.prepare("INSERT INTO transcripts (session, claude) VALUES (?, ?) ON CONFLICT(session) DO UPDATE SET claude = excluded.claude, ino = NULL, offset = NULL WHERE claude <> excluded.claude")
+      .run(session, claude);
+  }
+
+  transcript(session: string): { claude: string; seen: Seen | null } | null {
+    const r = this.db.prepare("SELECT * FROM transcripts WHERE session = ?").get(session) as Row | undefined;
+    return r ? { claude: r.claude, seen: r.offset === null ? null : { ino: Number(r.ino), offset: Number(r.offset) } } : null;
+  }
+
+  /** Only while the session still runs that Claude session: a reading that ends after a /clear is not the new one's. */
+  setSeen(session: string, claude: string, seen: Seen): void {
+    this.db.prepare("UPDATE transcripts SET ino = ?, offset = ? WHERE session = ? AND claude = ?").run(seen.ino, seen.offset, session, claude);
+  }
+
+  card(run: string): StoredCard | null {
+    const r = this.db.prepare("SELECT * FROM cards WHERE run_id = ?").get(run) as Row | undefined;
+    return r ? { texts: JSON.parse(r.texts), said: r.said ?? null, made: r.made === null ? null : Number(r.made) } : null;
+  }
+
+  setCard(run: string, c: StoredCard): void {
+    this.db.prepare("INSERT INTO cards (run_id, texts, said, made) VALUES (?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET texts = excluded.texts, said = excluded.said, made = excluded.made")
+      .run(run, JSON.stringify(c.texts), c.said, c.made);
   }
 
   /** flowd's own state that outlives a restart (`off`: when flows was switched off) */

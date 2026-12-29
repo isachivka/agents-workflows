@@ -14,7 +14,10 @@ import { agentOf, agentSpawn, lineSkills, resumeSpawn } from "./skills.ts";
 import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, type ChatMessage, type PageAnswer, type Watch } from "./plugins.ts";
 import { Store, type OutboxRow, type StoredEvent } from "./store.ts";
 import { renderTemplate } from "./template.ts";
-import { killGroup, Translator } from "./translate.ts";
+import { CardKeeper, LANGS } from "./card-keeper.ts";
+import { CARD_COMMAND, type Card } from "./cards.ts";
+import { killGroup } from "./command.ts";
+import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
 import { TERMINAL } from "./types.ts";
@@ -49,6 +52,12 @@ export interface FlowdOptions {
   pretranslate?: string[];
   /** how long after a step file changes the steps are translated ahead (default 1 minute; twice that after start) */
   pretranslateDelayMs?: number;
+  /** what writes the runs' cards: an argv, the request on stdin (default: Claude Haiku) */
+  cardCommand?: string[];
+  /** ends of turn within this time make one card (default 20 s) */
+  cardDelayMs?: number;
+  /** the same once the run waits for the person (default 1 s: the transcript is written by then) */
+  cardSoonMs?: number;
   /** how often the folder-trust dialog is looked for after a spawn (30 looks) */
   trustPollMs?: number;
   /** pause_on: between Esc to an agent and the line telling it to stop */
@@ -100,6 +109,9 @@ export interface RunSummary {
   agentWait: { note: string; human: boolean; since: number } | null;
   /** the current entry is a pause: when it ends (ms) */
   waitUntil: number | null;
+  /** what the run is about, for the UI (cards on, a Claude agent, and one written so far), and the agent's own last words */
+  card: (Card & { made: number | null }) | null;
+  said: string | null;
   /** a nested run: the run whose agent it works in; and the nested run working in this one's */
   parent: string | null;
   child: string | null;
@@ -206,6 +218,7 @@ export class Flowd {
   private loaded = false;
   private queueing = false;
   private translator: Translator;
+  private cards: CardKeeper;
   reports: Reports | undefined;
   private closingQuestions = false;
   private notices: Promise<unknown> = Promise.resolve();
@@ -226,6 +239,18 @@ export class Flowd {
     this.now = o.now ?? Date.now;
     this.log = o.log ?? ((m) => console.error(`[flowd] ${m}`));
     this.store = new Store(o.statePath);
+    this.cards = new CardKeeper({
+      store: this.store, claudeDir: this.claudeDir(), argv: o.cardCommand ?? CARD_COMMAND, timeoutMs: 90_000,
+      delayMs: o.cardDelayMs ?? 20_000, soonMs: o.cardSoonMs ?? 1_000, now: this.now, log: this.log,
+      changed: () => this.changed("runs"),
+      about: (id) => {
+        const run = this.store.getRun(id);
+        if (!run) return null;
+        const p = this.defs.processes[run.process], cur = this.currentEntry(run);
+        return { process: [p?.label ?? run.process, p?.description].filter(Boolean).join(": "), title: run.vars.title ?? null,
+          step: cur?.step ? this.defs.steps[cur.step]?.summary ?? cur.step : cur?.id ?? null };
+      },
+    });
     this.plugins = new PluginHost({
       dirs: o.pluginDirs,
       config: readPluginConfig(o.home, this.log),
@@ -320,6 +345,7 @@ export class Flowd {
     await this.zmxClosingPass; // a kill in flight is recorded before the store closes
     clearTimeout(this.warmTimer);
     this.translator.close();
+    this.cards.close();
     for (const c of this.children) killGroup(c); // a restart fails what was cut off: see init
     for (const t of this.timers) clearInterval(t);
     for (const c of this.crons) c.stop();
@@ -487,7 +513,33 @@ export class Flowd {
       }
     }
     if (status !== "active") void this.flush();
+    if (status !== "active" && status !== "closed") {
+      const held = this.store.runBySession(session); // after the turn's end was applied: does it wait for the person now
+      if (held) this.cards.touch(held.run.id, session, this.needsYou(held.run));
+    }
     return {};
+  }
+
+  /** `flow` run inside a Claude session names it: that is where the card's text is read. */
+  heardClaude(session: unknown, claude: unknown): void {
+    if (typeof session === "string" && session && typeof claude === "string" && claude && this.store.runBySession(session)) this.cards.heard(session, claude);
+  }
+
+  cardState() { return this.cards.state(); }
+
+  /** Turns the cards on or off, or sets the language they are written in (the UI's). */
+  setCards(o: { on?: unknown; lang?: unknown }): ReturnType<CardKeeper["state"]> | { error: string } {
+    if (o.on !== undefined && typeof o.on !== "boolean") return { error: "on is true or false" };
+    if (o.lang !== undefined && !LANGS.includes(o.lang as string)) return { error: `lang is one of ${LANGS.join(", ")}` };
+    if (o.lang !== undefined) this.store.setSetting("lang", o.lang as string);
+    if (o.on !== undefined) this.store.setSetting("cards", o.on ? "on" : null);
+    const open = this.store.openRuns();
+    if (o.on) {
+      for (const r of open) for (const s of Object.values(r.roles)) if (s && this.store.runBySession(s)?.run.id === r.id) this.cards.touch(r.id, s, true);
+    }
+    this.cards.translate(open.map((r) => r.id));
+    this.changed("runs");
+    return this.cards.state();
   }
 
   /** Refreshes the sessions' statuses from the terminals; returns the events that tell the runs what changed. */
@@ -2179,6 +2231,7 @@ export class Flowd {
     const cur = run.current ? p?.entries.find((x) => x.id === run.current) : undefined;
     const s = cur ? run.entries[cur.id] : undefined;
     const times = this.store.runTimes(run.id);
+    const card = this.cards.card(run.id);
     return {
       id: run.id, name: this.nameOf(run), label: p?.label ?? run.process, process: run.process, asleep: Object.keys(run.asleep ?? {}), iteration: run.iteration, status: run.status, pausedBy: run.pausedBy ?? null, reason: run.reason ?? null,
       current: run.current, currentStatus: s?.status ?? null, currentKind: cur?.kind ?? null, currentAttempt: s?.attempts ?? null,
@@ -2187,6 +2240,7 @@ export class Flowd {
       needsYou: this.needsYou(run),
       agentWait: s?.wait ? { note: s.wait.note, human: s.wait.human, since: s.wait.since } : null,
       waitUntil: cur?.kind === "delay" && s?.status === "waiting" && s.startedAt !== undefined && !s.queued ? s.startedAt + cur.delayMs! : null,
+      card: card && { goal: card.goal, now: card.now, done: card.done, made: card.made }, said: this.cards.said(run.id),
       parent: run.parent?.run ?? null, child: s?.child ?? null,
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
       queue: run.status === "queued" ? this.queueOf(run) : null,

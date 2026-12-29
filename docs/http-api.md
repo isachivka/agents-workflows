@@ -68,7 +68,7 @@ asked for in the same request come in that list's order. `all` is ignored when `
 `flow ls --status` sends the same parameter.
 
 `RunSummary`: `{id, name, label, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
-waitingOn, roles, vars, needsYou, agentWait, waitUntil, parent, child, heldBy, queue, resumable, created, updated, plan}`, where `created` and
+waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, parent, child, heldBy, queue, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
 `{id, kind, role, detour, waitFor, status, step, summary, do, startedAt, note, onFail, after, waitMs, sh, child}`
@@ -77,7 +77,8 @@ waitingOn, roles, vars, needsYou, agentWait, waitUntil, parent, child, heldBy, q
 current entry's agent declared a wait (else `null`), `waitUntil` is when a pause entry ends (ms),
 `heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `queue`
 is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `resumable`
-lists the roles a `restore` can bring back, `parent` is the run a nested run works in (else
+lists the roles a `restore` can bring back, `card` is `{goal, now, done, made}` (`done` may be `null`, `made` is ms) and `said` the end
+of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `parent` is the run a nested run works in (else
 `null`), `child` the nested run open on the current `inner` entry (also per entry in `plan`), (Claude and Codex agents in agterm), and `needsYou` is true for a `needs-human`
 run, one standing on an open human step, one whose agent waits with `human: true`, or one waiting
 on an `inner` entry with nothing nested and nothing chosen by `--inner`.
@@ -103,6 +104,8 @@ on an `inner` entry with nothing nested and nothing chosen by `--inner`.
 | POST | `/api/sessions/:id/focus` | | `{}`; selects that session in agterm and brings agterm to the front in macOS (`open -a agterm`) |
 | GET | `/api/switch` | | `{off}`: when flows was switched off (ms), or `null` while it is on ([Flows off](concepts.md#flows-off)) |
 | POST | `/api/switch` | `{on: true\|false}` | `{off}` after the switch; anything but a boolean is 400 |
+| GET | `/api/cards` | | `{on, lang, error}`: whether [run cards](concepts.md#run-cards) are written, in which language (`ru` or `en`), and the last failure still standing, `{text, at}` or `null` |
+| POST | `/api/cards` | `{on?: true\|false, lang?: "ru" \| "en"}` | the same after the change; 400 for anything else |
 | GET | `/api/plugins` | | `{core: [core event types], plugins: [{name, source, events, actions, lastError, lastErrorAt, watches}]}`; `lastError` is the newest error still standing (`null` once what failed works again), `lastErrorAt` when it happened (ms); each watch is `{run, entry, type, processes, error}`, with `run` and `entry` null and `processes` set for a trigger subscription |
 | POST | `/api/restart` | | `{}`, then flowd exits; launchd starts it again |
 | GET | `/api/stream` | | Server-sent events: `data: runs` when any run changed, `data: defs` when definitions were reloaded. The web UI re-fetches its live lists on them at most once a second (the first at once), so a busy run does not make an open page download the whole runs list per event |

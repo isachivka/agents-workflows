@@ -291,20 +291,27 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
         ? { type: "role.bind", run: id, data: { role, session: String(b.session ?? ""), by: "human" }, source: "ui" }
         : { type: "role.respawn", run: id, data: { role }, source: "ui" })],
     ["GET", /^\/api\/show$/, (_p, _b, q) => {
+      f.heardClaude(q.get("session"), q.get("claude"));
       const r = f.show({ session: q.get("session") ?? undefined, run: q.get("run") ?? undefined, entry: q.get("entry") ?? undefined });
       if ("error" in r) throw new HttpError(409, r);
       return r;
     }],
-    ["POST", /^\/api\/report$/, (_p, b) => submit({
+    ["POST", /^\/api\/report$/, (_p, b) => (f.heardClaude(b.session, b.claude), submit({
       type: "entry.report",
       data: { session: b.session, run: b.run, entry: b.entry, outcome: b.outcome, note: b.note, evidence: b.evidence, by: b.human ? "human" : "agent" },
       source: "cli",
-    })],
-    ["POST", /^\/api\/wait$/, (_p, b) => submit({
+    }))],
+    ["POST", /^\/api\/wait$/, (_p, b) => (f.heardClaude(b.session, b.claude), submit({
       type: "entry.wait",
       data: { session: b.session, run: b.run, entry: b.entry, note: b.note, human: b.human === true },
       source: "cli",
-    })],
+    }))],
+    ["GET", /^\/api\/cards$/, () => f.cardState()],
+    ["POST", /^\/api\/cards$/, (_p, b) => {
+      const r = f.setCards({ on: b.on, lang: b.lang });
+      if (r.error && typeof r.error === "string") throw new HttpError(400, { error: r.error });
+      return r;
+    }],
     ["POST", /^\/api\/vars$/, (_p, b) => {
       let run = typeof b.run === "string" ? b.run : "";
       if (!run) {

@@ -178,6 +178,8 @@ export async function main(argv: string[]): Promise<number> {
     return hook("/claude", { event, session: process.env.FLOW_SESSION, claude: str(input.session_id), source: str(input.source) });
   }
   const session = process.env.FLOW_SESSION || agtermSession() || undefined;
+  // Claude Code tells its commands which conversation they run in: flowd reads that one for the run's card
+  const claude = str(process.env.CLAUDE_CODE_SESSION_ID);
   try {
     const a = parseArgs(rest);
     switch (cmd) {
@@ -186,19 +188,20 @@ export async function main(argv: string[]): Promise<number> {
         if (a.run) q.set("run", a.run);
         if (a.step) q.set("entry", a.step);
         if (!a.run && session) q.set("session", session);
+        if (!a.run && claude) q.set("claude", claude);
         out((await call("GET", `/api/show?${q}`)).text);
         return 0;
       }
       case "done":
       case "failed": {
         if (cmd === "failed" && !a.note) throw new CliError("flow failed needs --note saying what went wrong");
-        await call("POST", "/api/report", { session, run: a.run, entry: a.step, outcome: cmd, note: a.note, evidence: a.evidence, human: a.human });
+        await call("POST", "/api/report", { session, claude, run: a.run, entry: a.step, outcome: cmd, note: a.note, evidence: a.evidence, human: a.human });
         out(`recorded ${cmd}${a.step ? ` for ${a.step}` : ""}`);
         return 0;
       }
       case "wait": {
         if (!a.note) throw new CliError("flow wait needs --note saying what you are waiting for");
-        await call("POST", "/api/wait", { session, run: a.run, entry: a.step, note: a.note, human: a.human });
+        await call("POST", "/api/wait", { session, claude, run: a.run, entry: a.step, note: a.note, human: a.human });
         out(`waiting: ${a.note}`);
         return 0;
       }

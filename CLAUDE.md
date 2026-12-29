@@ -33,7 +33,9 @@ Specs and plans are records: never rewrite an old one to match new code — writ
 | `src/store.ts` | SQLite: runs, events, outbox, session statuses |
 | `src/reports.ts` | agents' reports: a copy under an unguessable link, the reports listener (files read-only, a question page's answer), expiry |
 | `src/ask.ts` | `flow ask`: the question page around an agent's fragment, the answer's shape |
-| `src/translate.ts` | translating a step's prompt for the person reading it: a local command (Codex by default), cached under the state dir's `translations/`, two at a time, process groups killed on timeout and close |
+| `src/translate.ts` | translating a step's prompt for the person reading it: a local command (Codex by default), cached under the state dir's `translations/`, two at a time |
+| `src/command.ts` | runs a local model command (text in, text out), a few at a time, process groups killed on timeout and close |
+| `src/cards.ts`, `src/card-keeper.ts` | run cards: reading and filtering what was added to an agent's transcript; when a card is written, and its state |
 | `src/agterm.ts` | the `Terminal` interface; agterm behind it, the only caller of `agtermctl`; shell quoting |
 | `src/zmx.ts` | the zmx terminal: headless sessions through the `zmx` CLI, the only caller of `zmx` |
 | `src/transcripts.ts` | finds a role's Claude conversation in `~/.claude/projects` (read-only), for "restore session" |

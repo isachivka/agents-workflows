@@ -175,6 +175,13 @@ The run is `needs-human` with `entry X no longer exists`. Use **goto** on the ru
   first failure and logs `translating steps ahead stopped: …` in `flowd.log`; it tries again after
   the next step change or restart.
 
+## A run has no card, or an old one
+
+- Check `GET /api/cards`: `on` must be true, `error` says why the last one failed. Common causes: `claude` is not
+  on the login shell's `PATH`, or not signed in.
+- A card comes after the end of a turn of a Claude agent that has run `flow show` since cards appeared in
+  flows; until then flowd does not know its conversation.
+
 ## `flow say` says "no chat is set up", or the conversation does not work
 
 - `no chat is set up`: `$FLOWS_HOME/plugins.yaml` has no section for a chat adapter

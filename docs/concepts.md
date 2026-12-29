@@ -266,6 +266,25 @@ once. It holds across a flowd restart, and each flowd has its own.
   whose step is still open gets `▶ flow: <run> goes on: flows is on again. Carry on with step <id> …`; the
   queue starts. Runs paused by the person or by a process's `pause_on` stay paused.
 
+## Run cards
+
+A card says in a line each what a run is for, where it stands and what was finished last, in Russian or
+English. Claude Haiku writes it from the agent's conversation. It only writes text for the UI: it does not
+decide whether a run waits for the person, word the question or offer answers. Next to the card flowd keeps
+the end of the agent's last message, verbatim.
+
+- **Off until switched on** (`POST /api/cards {"on": true}`): the text of the runs' conversations goes to the
+  model, through `claude -p` with your own login, with no tools, hooks, MCP servers or saved session.
+- **When:** the agent ended a turn, 20 seconds later (a second, when the run then waits for the person).
+  Reading the UI or the API never starts one. Nothing new in the conversation: the model is not asked.
+- **What is read:** only what was added to the transcript since the last card, at most its last 4 MB. Only
+  messages by the person and the agent are kept: no tool calls or results, thinking, subagents, attachments
+  or system text. The model gets them with the previous card.
+- **Which conversation:** the Claude session that last ran `flow show`, `done`, `failed` or `wait` in the
+  role's terminal. Codex agents and sessions outside flows have no card.
+- **Another language** translates the cards that exist; no conversation is read again.
+- **A failure** keeps the old card and never holds the run; `GET /api/cards` says what went wrong.
+
 ## clear and compact
 
 - `{do: clear}` types `/clear` and is done at once. The next line waits for the session to be idle.
