@@ -91,12 +91,15 @@ export interface PluginStatus {
   source: string;
   events: string[];
   actions: string[];
+  /** the newest error still standing: one goes when what failed works again, or nobody waits on it */
   lastError: string | null;
+  /** when it happened, ms */
+  lastErrorAt: number | null;
   watches: { run: string | null; entry: string | null; type: string; processes: string[] | null; error: string | null }[];
 }
 
 export type WatchStop = () => unknown;
-interface Loaded { plugin: Plugin; ctx: PluginCtx; source: string; lastError?: string }
+interface Loaded { plugin: Plugin; ctx: PluginCtx; source: string; /** by what failed: a watch's key, or one of the names below */ errors: Map<string, { text: string; at: number }> }
 interface Active { key: string; w: Watch; stop?: WatchStop; error?: string; attempt: number; retry?: ReturnType<typeof setTimeout> }
 
 export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -106,6 +109,8 @@ const stable = (v: unknown): string =>
 export const subscriptionKey = (w: Pick<Watch, "type" | "cwd" | "with">) => `trigger\u0000${w.type}\u0000${w.cwd}\u0000${stable(w.with)}`;
 const keyOf = (w: Watch) => (w.run ? key(w.run, w.entry ?? "") : subscriptionKey(w));
 const RESERVED = new Set(["flow", "signal"]);
+// what failed when it is no watch and no action (an action's error is kept under its name)
+const PLUGIN = "plugin", ADAPTER = "adapter", TITLE = "title";
 const isThenable = (v: unknown): v is PromiseLike<unknown> => !!v && (typeof v === "object" || typeof v === "function") && typeof (v as { then?: unknown }).then === "function";
 const kindOf = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "an array" : typeof v === "object" ? "an object" : `a ${typeof v}`);
 
@@ -190,9 +195,19 @@ export class PluginHost {
 
   /** Shown in Settings → Plugins; a chat adapter's failure does not fail the run that caused it. */
   fault(name: string, e: unknown): void {
-    const l = this.loaded.get(name);
-    if (l) l.lastError = msg(e);
+    this.failed(name, ADAPTER, e);
     this.log(`[${name}] ${msg(e)}`);
+  }
+
+  /** The adapter did what it was asked: the error of an earlier try goes. */
+  works(name: string): void {
+    this.loaded.get(name)?.errors.delete(ADAPTER);
+  }
+
+  private failed(name: string, source: string, e: unknown): void {
+    const errors = this.loaded.get(name)?.errors;
+    errors?.delete(source); // set again at the end: the newest is last
+    errors?.set(source, { text: msg(e), at: Date.now() });
   }
 
   add(plugin: Plugin, source = "inline"): void {
@@ -202,12 +217,14 @@ export class PluginHost {
       log: (m) => this.log(`[${name}] ${m}`),
       error: (err, w) => {
         const a = w ? this.active.get(keyOf(w)) : undefined;
+        const source = a?.key ?? PLUGIN;
         if (err === null || err === undefined) { // the plugin works again
+          if (w && !a) return; // a watch dropped meanwhile took its error with it
+          this.loaded.get(name)?.errors.delete(source);
           if (a) a.error = undefined;
           return;
         }
-        const l = this.loaded.get(name);
-        if (l) l.lastError = msg(err);
+        this.failed(name, source, err);
         if (a) a.error = msg(err);
         this.log(`[${name}] ${msg(err)}`);
       },
@@ -215,7 +232,7 @@ export class PluginHost {
       message: (m) => this.onMessage(name, m),
       answer: (a) => this.onAnswer(name, a),
     };
-    this.loaded.set(name, { plugin, ctx, source });
+    this.loaded.set(name, { plugin, ctx, source, errors: new Map() });
   }
 
   private emitFrom(name: string, e: PluginEvent, subscription?: string): void {
@@ -230,7 +247,8 @@ export class PluginHost {
       const why = `${type}: flowd could not take the event: ${msg(err)}`;
       const a = this.active.get(subscription && !e.run ? subscription : key(e.run ?? "", e.entry ?? ""));
       if (a) a.error = why;
-      this.fault(name, why);
+      this.failed(name, a?.key ?? PLUGIN, why);
+      this.log(`[${name}] ${why}`);
     }
   }
 
@@ -311,6 +329,7 @@ export class PluginHost {
       }
       a.stop = fn;
       a.error = undefined;
+      l.errors.delete(a.key);
       a.attempt = 0;
     };
     let result: unknown;
@@ -358,6 +377,7 @@ export class PluginHost {
     if (!a) return;
     clearTimeout(a.retry);
     this.active.delete(k);
+    for (const l of this.loaded.values()) l.errors.delete(k);
     if (a.stop) this.stopQuietly(a.w, a.stop);
   }
 
@@ -367,9 +387,10 @@ export class PluginHost {
       if (!l.plugin.title) continue;
       try {
         const t = await l.plugin.title({ vars, cwd }, l.ctx);
+        l.errors.delete(TITLE);
         if (typeof t === "string" && t.trim()) return t.trim();
       } catch (e) {
-        l.lastError = msg(e);
+        this.failed(l.plugin.name, TITLE, e);
       }
     }
     return undefined;
@@ -381,26 +402,30 @@ export class PluginHost {
     const fn = l?.plugin.actions?.[rest.join(".")];
     if (!l || !fn) throw new Error(`no action ${name}`);
     try {
-      return await fn(args, l.ctx);
+      const r = await fn(args, l.ctx);
+      l.errors.delete(name);
+      return r;
     } catch (e) {
-      l.lastError = msg(e);
+      this.failed(plugin, name, e);
       throw e;
     }
   }
 
   status(): PluginStatus[] {
     const watches = [...this.active.values()];
+    const last = (l: Loaded) => [...l.errors.values()].at(-1);
     const loaded = [...this.loaded.values()].map((l) => ({
       name: l.plugin.name,
       source: l.source,
       events: l.plugin.events ?? [],
       actions: Object.keys(l.plugin.actions ?? {}),
-      lastError: l.lastError ?? null,
+      lastError: last(l)?.text ?? null,
+      lastErrorAt: last(l)?.at ?? null,
       watches: watches
         .filter((a) => a.w.type.startsWith(`${l.plugin.name}.`))
         .map((a) => ({ run: a.w.run ?? null, entry: a.w.entry ?? null, type: a.w.type, processes: a.w.processes ?? null, error: a.error ?? null })),
     }));
-    const failed = Object.entries(this.loadErrors).map(([name, err]) => ({ name, source: "", events: [], actions: [], lastError: err, watches: [] }));
+    const failed = Object.entries(this.loadErrors).map(([name, err]) => ({ name, source: "", events: [], actions: [], lastError: err, lastErrorAt: null, watches: [] }));
     return [...loaded, ...failed];
   }
 

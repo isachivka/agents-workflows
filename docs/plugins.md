@@ -61,7 +61,7 @@ trigger's `where`) and wakes no waiting entry.
 | `message({address, text, from})` | A chat adapter: the person wrote `text` in the conversation at `address`; `from` is their display name. The adapter decides who may write; flowd trusts what it is given. |
 | `answer({id, answer})` | A pages adapter: the person answered the question flowd asked under `id`; `answer` is the page's JSON. Send each answer once. |
 | `log(msg)` | A line in flowd's log, prefixed with the plugin name. |
-| `error(err, w?)` | Reports a problem: shown in Settings → Plugins (and on the watch, with `w`). The waiting entry is not failed. `error(null, w)` clears the watch's error once it works again. |
+| `error(err, w?)` | Reports a problem: shown in Settings → Plugins (and on the watch, with `w`). The waiting entry is not failed. `error(null, w)` clears the watch's error once it works again, `error(null)` one reported without `w`; a dropped watch takes its error along. |
 | `config` | This plugin's section of `$FLOWS_HOME/plugins.yaml`, or `{}`. |
 
 ## Lifecycle

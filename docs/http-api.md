@@ -103,7 +103,7 @@ on an `inner` entry with nothing nested and nothing chosen by `--inner`.
 | POST | `/api/sessions/:id/focus` | | `{}`; selects that session in agterm and brings agterm to the front in macOS (`open -a agterm`) |
 | GET | `/api/switch` | | `{off}`: when flows was switched off (ms), or `null` while it is on ([Flows off](concepts.md#flows-off)) |
 | POST | `/api/switch` | `{on: true\|false}` | `{off}` after the switch; anything but a boolean is 400 |
-| GET | `/api/plugins` | | `{core: [core event types], plugins: [{name, source, events, actions, lastError, watches}]}`; each watch is `{run, entry, type, processes, error}`, with `run` and `entry` null and `processes` set for a trigger subscription |
+| GET | `/api/plugins` | | `{core: [core event types], plugins: [{name, source, events, actions, lastError, lastErrorAt, watches}]}`; `lastError` is the newest error still standing (`null` once what failed works again), `lastErrorAt` when it happened (ms); each watch is `{run, entry, type, processes, error}`, with `run` and `entry` null and `processes` set for a trigger subscription |
 | POST | `/api/restart` | | `{}`, then flowd exits; launchd starts it again |
 | GET | `/api/stream` | | Server-sent events: `data: runs` when any run changed, `data: defs` when definitions were reloaded. The web UI re-fetches its live lists on them at most once a second (the first at once), so a busy run does not make an open page download the whole runs list per event |
 

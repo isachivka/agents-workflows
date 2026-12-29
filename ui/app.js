@@ -782,7 +782,7 @@ function Settings({ lang, onLang }) {
             <td>${p.watches.length === 0 ? "—" : p.watches.map((w) => html`<div>${w.run === null
               ? html`${t("set.trigger")} · ${(w.processes || []).map((n, i) => html`${i ? ", " : ""}<a href="#/process/${enc(n)}">${n}</a>`)} <span class="muted">${w.type}</span>`
               : html`<a href="#/run/${enc(w.run)}">${runLabel(w.run)}</a> · ${w.entry}`} ${w.error && html`<span class="err">${w.error}</span>`}</div>`)}</td>
-            <td class="err">${p.lastError || "—"}</td>
+            <td class="err">${p.lastError || "—"}${p.lastErrorAt && html`<div class="muted small">${moment(p.lastErrorAt, Date.now())}</div>`}</td>
           </tr>`)}</tbody>
         </table></div>`}
     </section>

@@ -122,6 +122,7 @@ test("a failing ask sets no wait and says why; a failing close is tried again at
   assert.match(t.f.plugins.status().find((p) => p.name === "fakepages")!.lastError ?? "", /busy/);
   await t.f.tickNow();
   assert.deepEqual(pagesLog().filter((l) => l.startsWith("close")), [`close ${id}`]);
+  assert.equal(t.f.plugins.status().find((p) => p.name === "fakepages")!.lastError, null, "the close worked: the error goes");
   await t.f.close();
 });
 

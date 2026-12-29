@@ -1194,6 +1194,7 @@ export class Flowd {
         const made = await adapter.pages.ask({ id, run: run.id, process: run.process, entry: t.entry, title: q.note, ...(q.link ? { link: q.link } : { fragment }) }, adapter.ctx);
         if (typeof made?.url !== "string" || !/^https?:\/\//.test(made.url)) throw new Error("it gave no http(s) link for the page");
         page = { token: id, url: made.url };
+        this.plugins.works(adapter.name);
       } catch (e) {
         this.plugins.fault(adapter.name, e);
         return { error: `${adapter.name}: ${msg(e)}` };
@@ -1268,6 +1269,7 @@ export class Flowd {
         try {
           await p.pages.close(q.token, p.ctx);
           this.store.closeQuestion(q.token, this.now());
+          this.plugins.works(p.name);
         } catch (e) {
           this.plugins.fault(p.name, e);
         }
@@ -1312,6 +1314,7 @@ export class Flowd {
     if (links.length) m = { ...m, text: [m.text, ...links].join("\n") };
     try {
       await a.chat.post(await this.chatFor(this.rootOf(run), a), m, a.ctx);
+      this.plugins.works(a.name);
       return {};
     } catch (e) {
       this.plugins.fault(a.name, e);

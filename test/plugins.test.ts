@@ -52,6 +52,7 @@ test("a throwing watch is reported and retried with backoff", async () => {
   await sleep(40);
   assert.equal(calls, 2);
   assert.equal(h.status()[0].watches[0].error, null);
+  assert.equal(h.status()[0].lastError, null, "the retry worked: the plugin's error goes too");
 });
 
 test("an unwatch cancels a pending retry", async () => {
@@ -139,6 +140,47 @@ test("actions run, unknown ones are refused, failures are recorded", async () =>
   await assert.rejects(h.runAction("demo.nothing", {}), /no action demo\.nothing/);
   await assert.rejects(h.runAction("demo.boom", {}), /nope/);
   assert.equal(h.status()[0].lastError, "nope");
+});
+
+test("a plugin's error goes once what failed works again or is no longer watched", async () => {
+  const { h } = host();
+  let ctx!: Parameters<NonNullable<Plugin["watch"]>>[1];
+  let boom = true;
+  h.add({
+    name: "demo",
+    watch: (_x, c) => { ctx = c; },
+    title: () => { if (boom) throw new Error("no title"); return "T"; },
+    actions: { post: () => { if (boom) throw new Error("no post"); } },
+  });
+  const st = () => h.status()[0];
+  h.watch(w("demo.ping", "e1"));
+  h.watch(w("demo.ping", "e2"));
+  const before = Date.now();
+  ctx.error(new Error("one down"), w("demo.ping", "e1"));
+  ctx.error(new Error("two down"), w("demo.ping", "e2"));
+  assert.equal(st().lastError, "two down");
+  assert.ok(st().lastErrorAt! >= before && st().lastErrorAt! <= Date.now());
+  ctx.error(null, w("demo.ping", "e2"));
+  assert.equal(st().lastError, "one down", "another watch still fails");
+  h.unwatch("p#1", "e1");
+  assert.equal(st().lastError, null, "nobody waits on it any more");
+  assert.equal(st().lastErrorAt, null);
+
+  await h.titleOf({}, "/repo");
+  assert.equal(st().lastError, "no title");
+  await assert.rejects(h.runAction("demo.post", {}));
+  assert.equal(st().lastError, "no post");
+  boom = false;
+  await h.runAction("demo.post", {});
+  await h.titleOf({}, "/repo");
+  assert.equal(st().lastError, null);
+
+  h.fault("demo", new Error("chat down"));
+  h.works("demo");
+  assert.equal(st().lastError, null);
+  ctx.error(new Error("poll down"));
+  ctx.error(null);
+  assert.equal(st().lastError, null);
 });
 
 test("a throwing start is recorded, not fatal", () => {
