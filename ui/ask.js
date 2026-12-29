@@ -21,7 +21,7 @@ export const pinned = (r) => ({ iteration: r.iteration, attempt: r.currentAttemp
 export function Dots({ r, big }) {
   const p = progress(r);
   const you = r.needsYou ? " you" : "";
-  return html`<span class=${`dots${big ? " big" : ""}`} role="img" aria-label=${t("now.stepOf", { i: p.i, n: p.n })}>${p.segs.map((s) => html`<i class=${s === "cur" ? `cur${you}` : s}></i>`)}</span>`;
+  return html`<span class=${`dots${big ? " big" : ""}`} role="img" aria-label=${t("now.stepOf", { i: p.i, n: p.n })} style=${big ? undefined : `width:${Math.max(96, p.n * 9)}px`}>${p.segs.map((s) => html`<i class=${s === "cur" ? `cur${you}` : s}></i>`)}</span>`;
 }
 
 /** The goal and where the work stands, as the model put them; nothing while there is no card. */
@@ -153,6 +153,6 @@ export function RunLine({ r, now, named }) {
   const cur = currentEntry(r);
   const since = r.needsYou ? waitingSince(r) : r.agentWait ? r.agentWait.since : cur && cur.startedAt;
   return html`<p class="runline"><strong class=${r.needsYou ? "you-text" : isOpen(r) ? "" : "ok-text"}>${h.kind}</strong>
-    ${named && html`<span title=${r.vars.title}>${runTitle(r) || runName(r)}</span>`}<span>${[r.label, repoName(r.vars)].filter(Boolean).join(" · ")}</span>
+    ${named && runTitle(r) && html`<span title=${r.vars.title}>${runTitle(r)}</span>`}<span>${[r.label, repoName(r.vars)].filter(Boolean).join(" · ")}</span>
     ${isOpen(r) && since ? html`<span>${r.needsYou ? t("now.waitedFor", { d: duration(now - since) }) : duration(now - since)}</span>` : ""}</p>`;
 }

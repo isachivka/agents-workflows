@@ -189,6 +189,15 @@ test("runTitle: what a run works on is its title var, trimmed; nothing when it i
   assert.equal(T.runTitle(run({ vars: { title: "fix: [ABC-1]" } })), "fix: [ABC-1]");
 });
 
+test("listTitle: no leading ticket key or tags; without a title, the process", () => {
+  const of = (title: string) => T.listTitle(run({ label: "Bugs", vars: { title } }));
+  assert.equal(of("ABC-16 [Editor] cursor keeps the color"), "Cursor keeps the color");
+  assert.equal(of("fix: [ABC-1][ABC-2] bug batch 3"), "Bug batch 3");
+  assert.equal(of("Upload a [draft] to ABC-7"), "Upload a [draft] to ABC-7");
+  assert.equal(of("ABC-16"), "ABC-16");
+  assert.equal(of(""), "Bugs");
+});
+
 test("stacks: a run with an open nested run sits under it; tabs say what the run under does next", () => {
   T.setLang("en");
   const a = run({ id: "a#1", current: "in", child: "b#1" }, [entry("x", { status: "done" }), entry("in", { kind: "inner", status: "waiting", child: "b#1" }), entry("close", { summary: "dev closes the issue" })]);

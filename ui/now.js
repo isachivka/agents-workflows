@@ -2,7 +2,7 @@
 import { html, useState, useEffect } from "./vendor/preact-htm.js";
 import { api, useData, useNow, enc, attempt, focus, Icon, Loading } from "./lib.js";
 import { repoName } from "./pr.js";
-import { t, tn, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
+import { t, tn, getLang, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
 import { CardLines, Choices, Dots, isOpen, runName, RunLine, Said, stepSession, WorkLinks, WriteBox } from "./ask.js";
 
@@ -39,27 +39,43 @@ function ProcessFilter({ hidden, onHidden }) {
 }
 
 
-/** One run in the list. */
-function Item({ r, now, on }) {
-  const cur = currentEntry(r);
-  const p = progress(r);
-  const live = isOpen(r);
+/** A run that needs the person: two lines, what it is about and what it needs. */
+function Waiting({ r, now, on }) {
   const h = headline(r);
-  const working = live && !r.needsYou;
-  const since = r.needsYou ? waitingSince(r) : r.agentWait ? r.agentWait.since : (cur && cur.startedAt) || r.updated;
-  return html`<a class="item" href="#/runs/${enc(r.id)}" aria-current=${on ? "true" : undefined}>
-    <b>${runTitle(r) || runName(r)}</b><span class="age">${live ? duration(now - since) : moment(r.updated, now)}</span>
-    <span class=${`sub${live ? "" : " wide"}`}>${r.needsYou ? `${h.kind} · ${situation(r) === "agentAsks" ? h.title : h.step}` : live ? h.step : [t(`st.${r.status}`), r.label].join(" · ")}</span>${live && html`<span class="cnt">${p.i}/${p.n}</span>`}
-    ${working && html`<${Dots} r=${r} />`}
+  const p = progress(r);
+  return html`<a class="item" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
+    <b>${listTitle(r)}</b><span class="age">${duration(now - waitingSince(r))}</span>
+    <span class="sub">${h.kind} · ${situation(r) === "agentAsks" ? h.title : h.step}</span><span class="cnt">${p.i}/${p.n}</span>
   </a>`;
 }
 
-const Group = ({ name, n, you, children }) => html`<section class="group"><h2 class=${you ? "you-text" : ""}>${name} · ${n}</h2>${children}</section>`;
+/** A run that works on its own: one line, its steps as dots. */
+const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
+  <span>${listTitle(r)}</span><${Dots} r=${r} /></a>`;
+
+/** What ended, one quiet line each, under its day once it is not today's. */
+function Finished({ rows, dayStart, sel }) {
+  let day = null;
+  // one task often goes through several processes: then the process tells the lines apart
+  const seen = {};
+  for (const { r } of rows) if (r) (seen[listTitle(r)] ??= new Set()).add(r.process);
+  const name = (r) => (seen[listTitle(r)].size > 1 ? `${listTitle(r)} · ${r.label}` : listTitle(r));
+  return rows.map(({ at, r, round }) => {
+    const d = at >= dayStart ? null : new Date(at).toLocaleDateString(getLang(), { day: "numeric", month: "long" });
+    const head = d !== day && d ? html`<h3 class="day">${d}</h3>` : null;
+    day = d;
+    const time = html`<span class="age">${moment(at, at)}</span>`;
+    return html`${head}${r
+      ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${r.status === "stopped" ? html`<span class="age">${t("st.stopped")} ${moment(at, at)}</span>` : time}</a>`
+      : html`<a class="item past" href="#/run/${enc(round.run)}" title=${round.note || undefined} key=${`${round.run}/${round.iteration}`}><span>${runLabel(round.run)} · ${t("run.round", { n: round.iteration })}</span>${time}</a>`}`;
+  });
+}
 
 export function Now({ arg, hidden, onHidden }) {
   const { data, error } = useData("/api/runs?all=1");
   const now = useNow();
   const [older, setOlder] = useState(false);
+  const [past, setPast] = useState(null);
   const dayStart = new Date(now).setHours(0, 0, 0, 0);
   const allRounds = useRounds(data, dayStart);
   if (!data) return html`<div class="page"><${Loading} error=${error} /></div>`;
@@ -76,19 +92,25 @@ export function Now({ arg, hidden, onHidden }) {
   // a repeating run's finished rounds sit among the finished runs, newest first
   const rows = [...(older ? finished.slice(0, 50) : today).map((r) => ({ at: r.updated, r })), ...rounds.map((round) => ({ at: round.at, round }))]
     .sort((a, b) => b.at - a.at);
+  const endedToday = rows.filter((x) => x.at >= dayStart);
   const first = (waiting[0] || working[0] || { top: rows.map((x) => x.r).find(Boolean) }).top;
   const sel = data.find((r) => r.id === arg) || first;
+  // what ended stays folded until asked for, or until there is nothing else to show
+  const showPast = past ?? (piles.length === 0 || Boolean(sel && !isOpen(sel)));
   const under = ((allPiles.find((x) => sel && x.top.id === sel.id)) || { under: [] }).under;
-  const item = (r) => html`<${Item} r=${r} now=${now} on=${sel && sel.id === r.id} key=${r.id} />`;
+  const on = (r) => Boolean(sel && sel.id === r.id);
   return html`<div class=${`split${arg ? " picked" : ""}`}>
     <aside class="list" aria-label=${t("now.runs")}>
-      ${waiting.length > 0 && html`<${Group} name=${t("now.waiting")} n=${waiting.length} you>${waiting.map((x) => item(x.top))}<//>`}
-      ${working.length > 0 && html`<${Group} name=${t("now.working")} n=${working.length}>${working.map((x) => item(x.top))}<//>`}
-      ${(finished.length > 0 || rounds.length > 0) && html`<${Group} name=${t(older ? "now.recent" : "now.finished")} n=${rows.length}>
-        ${rows.map((x) => (x.r ? item(x.r) : html`<a class="item" href="#/run/${enc(x.round.run)}" key=${`${x.round.run}/${x.round.iteration}`}>
-          <b>${runLabel(x.round.run)}</b><span class="age">${moment(x.round.at, now)}</span>
-          <span class="sub wide">${[t("run.round", { n: x.round.iteration }), x.round.note].filter(Boolean).join(" · ")}</span></a>`))}
-        ${!older && finished.length > today.length && html`<button class="btn quiet" onClick=${() => setOlder(true)}>${t("now.older")}</button>`}<//>`}
+      ${waiting.length > 0 && html`<section><h2 class="you-text">${t("now.waiting")} · ${waiting.length}</h2>
+        ${waiting.map((x) => html`<${Waiting} r=${x.top} now=${now} on=${on(x.top)} key=${x.top.id} />`)}</section>`}
+      ${working.length > 0 && html`<section class="works" aria-label=${t("now.working")}>
+        ${working.map((x) => html`<${Working} r=${x.top} on=${on(x.top)} key=${x.top.id} />`)}</section>`}
+      ${(finished.length > 0 || rounds.length > 0) && html`<section class="ended">
+        <button type="button" class="endline" aria-expanded=${showPast} onClick=${() => setPast(!showPast)}>${endedToday.length
+          ? tn("now.endedToday", endedToday.length, { at: moment(endedToday[0].at, now) }) : t("now.noneToday")}</button>
+        ${showPast && html`<${Finished} rows=${rows} dayStart=${dayStart} sel=${sel} />
+          ${!older && finished.length > today.length && html`<button class="btn quiet" onClick=${() => setOlder(true)}>${t("now.older")}</button>`}`}
+      </section>`}
       <div class="listfoot"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} />
         ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}</p>`}</div>
     </aside>

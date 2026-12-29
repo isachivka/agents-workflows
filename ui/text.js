@@ -38,9 +38,10 @@ const EN = {
  "now.lead.calm": "Everything is calm.",
 
   "now.start": "Start a process…", "now.waiting": "Waiting for you", "now.working": "Working on their own",
-  "filter.button": "Processes", "filter.all": "all", "filter.some": "{n} hidden", "filter.showAll": "Show all",
+  "filter.button": "Show processes", "filter.all": "all", "filter.some": "{n} hidden", "filter.showAll": "Show all",
   "filter.hidden.one": "One run hidden", "filter.hidden.other": "{n} runs hidden", "filter.hiddenWait": "{n} of them wait for you",
-  "now.finished": "Finished today", "now.recent": "Finished lately", "now.older": "Show older", "now.empty": "Nothing has run yet.",
+ "now.older": "Show older", "now.noneToday": "Nothing finished today",
+  "now.endedToday.one": "One finished today, at {at}", "now.endedToday.other": "{n} finished today, the last at {at}", "now.empty": "Nothing has run yet.",
   "now.waitedFor": "waiting {d}", "now.stepOf": "Step {i} of {n}",
  "act.terminal": "Agent terminal", "act.openTerminalOf": "Open {role}'s terminal",
   "agent.asleep": "asleep", "act.wake": "Wake", "why.wake": "Opens its conversation again in a new session; it also wakes by itself with its next step",
@@ -195,10 +196,11 @@ const RU = {
  "now.lead.calm": "Всё спокойно.",
 
   "now.start": "Запустить процесс…", "now.waiting": "Ждут тебя", "now.working": "Работают сами",
-  "filter.button": "Процессы", "filter.all": "все", "filter.some": "скрыто {n}", "filter.showAll": "Показать все",
+  "filter.button": "Показывать процессы", "filter.all": "все", "filter.some": "скрыто {n}", "filter.showAll": "Показать все",
   "filter.hidden.one": "Скрыт {n} запуск", "filter.hidden.few": "Скрыто {n} запуска", "filter.hidden.many": "Скрыто {n} запусков", "filter.hidden.other": "Скрыто {n} запуска",
   "filter.hiddenWait": "из них {n} ждут тебя",
-  "now.finished": "Сегодня закончились", "now.recent": "Недавно закончились", "now.older": "Показать раньше",
+ "now.older": "Показать раньше", "now.noneToday": "Сегодня ещё ничего не закончилось",
+  "now.endedToday.one": "Сегодня закончился {n}, последний в {at}", "now.endedToday.few": "Сегодня закончились {n}, последний в {at}", "now.endedToday.many": "Сегодня закончилось {n}, последний в {at}", "now.endedToday.other": "Сегодня закончились {n}, последний в {at}",
   "now.empty": "Пока ничего не запускалось.", "now.waitedFor": "ждёт {d}", "now.stepOf": "Шаг {i} из {n}",
  "act.terminal": "Терминал агента", "act.openTerminalOf": "Открыть терминал {role}",
   "agent.asleep": "спит", "act.wake": "Разбудить", "why.wake": "Откроет его разговор в новой сессии; со следующим шагом он проснётся и сам",
@@ -498,6 +500,13 @@ export function describeRun(r) {
   if (r.heldBy) return { tone: "wait", tag: t("tag.waiting"), title: holdPhrase(r.heldBy), detail: null };
   if (r.waitingOn) return { tone: "wait", tag: t("tag.waiting"), title: t("wait.for", { what: eventPhrase(r.waitingOn) }), detail: null };
   return { tone: "work", tag: t("tag.working"), title: what, detail: null };
+}
+
+/** A run's name in a narrow list: its title without the leading ticket key and tags, else its process. */
+export function listTitle(r) {
+  const full = runTitle(r);
+  const plain = full && full.replace(/^(?:[A-Z][A-Z0-9]*-\d+[\s:.–—-]*|\[[^\]]*\]\s*)+/, "").trim();
+  return plain ? plain[0].toUpperCase() + plain.slice(1) : full || r.label || runLabel(r.id);
 }
 
 /** The agent whose words a run shows: the one on the current step, or the only one it has. */
