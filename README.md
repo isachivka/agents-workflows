@@ -23,14 +23,15 @@ watch and take over at any time.
   session (spawning it when needed), or with `terminal: zmx` into a headless zmx session you can
   attach any time, clears or compacts between steps, never interrupts a turn, and reminds an
   agent that went quiet without reporting.
-- **A web UI** that names what each run works on (its PR or task title, and the repository), links
-  its PR and Slack thread, says what waits for you
-  and what each run is doing, which round a repeating run is on and what finished today, in
-  English or Russian; hide whole processes from that page (a filter kept in the browser, with a line
-  saying how many runs it hides and whether any waits for you); close human steps, retry, skip or step in by hand; read each process as a
-  story, with each step explained in a side panel (what it waits for, what it holds, its limits,
-  where its files are) and its prompt translated into Russian by a local Codex model; edit
-  processes and steps; jump to an agent's terminal in one click.
+- **A web UI**, day and night, on a Mac or a phone, in English or Russian. The runs are on the left: what
+  waits for you, what works on its own and how far along its steps, what finished today. Beside them is
+  the one you chose: what it is for and where it stands ([run cards](docs/concepts.md#run-cards), off
+  until you switch them on), the agent's question in its own words, and what you can do: open the
+  review, the page, the PR or the terminal, write to the agent, retry, skip or stop. Hide whole
+  processes from that page (a filter kept in the browser, with a line saying how many runs it hides
+  and whether any waits for you). Read each process as a story, with each step explained in a side
+  panel and its prompt translated into Russian by a local Codex model, and start it. A process is
+  changed in its files, not in the browser.
 - **Plugins** for event sources and actions, as waits or as triggers that start a process. `gh`
   is built in: required checks, reviews, and per repo merged PRs, newly opened or labelled PRs
   and CI runs on a branch.

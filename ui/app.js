@@ -1,11 +1,13 @@
 import { html, render, useState, useEffect, useRef } from "./vendor/preact-htm.js";
-import { api, useData, useNow, useRoute, go, attempt, focus, isUrl, enc, clean, sessionLabel, Icon, Err } from "./lib.js";
-import { issueUrl, prUrl, repoName, slackUrl } from "./pr.js";
-import { t, tn, setLang, getLang, defaultLang, LANGS, describeRun, situation, currentEntry, entryPhrase, eventPhrase,
-  eventSentence, entryBranch, progress, waitingSince, processFacts, roundsEnded, runTitle, duration, ago, clock, moment, runLabel, holdPhrase,
-  stacks, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho, pileShown, processOf } from "./text.js";
-import { ProcessEditor, Steps, StepEditor } from "./editors.js";
+import { api, useData, useNow, useRoute, go, attempt, focus, isUrl, enc, clean, sessionLabel, Icon, Err, Loading } from "./lib.js";
+import { issueUrl, repoName } from "./pr.js";
+import { t, setLang, getLang, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
+  eventSentence, entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase,
+  thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
+import { CardLines, Choices, goneAgents, isOpen, pinned, runName, Said, WorkLinks, WriteBox } from "./ask.js";
+import { Now } from "./now.js";
 import { panelHistory, plainClick } from "./panel.js";
+import { savedTheme, setTheme, systemTheme } from "./theme.js";
 
 const panelNav = panelHistory(window);
 /** A link inside the open step panel: a plain click replaces the panel's entry instead of adding one. */
@@ -23,229 +25,14 @@ function savedLang() {
 }
 setLang(savedLang());
 
-const Loading = ({ error }) => (error ? html`<p class="err-box">${error.message}</p>` : html`<p class="muted">${t("loading")}</p>`);
+
 const Pill = ({ tone, children }) => html`<span class="pill ${tone}">${children}</span>`;
-const isOpen = (r) => r.status !== "done" && r.status !== "stopped";
-
-/** A run without a title: "Daily errors · 20.10 06:00" (flowd's name), plus "· round 2" once a repeating run is past its first round. */
-const runName = (r) => `${r.name || runLabel(r.id)}${r.iteration > 1 ? ` · ${t("run.round", { n: r.iteration })}` : ""}`;
-/** The small line over a card's headline: the repo, then the process when the headline is the run's title. */
-const cardLabel = (r, about) => [repoName(r.vars), about ? r.label : null].filter(Boolean).join(" · ");
-/** The Slack thread and the tracker issue of the run, as buttons, when it has them. */
-const WorkLinks = ({ vars, cls = "btn" }) => {
-  const url = slackUrl(vars);
-  const issue = issueUrl(vars);
-  return html`${url && html`<a class=${cls} href=${url} target="_blank" rel="noreferrer">${t("act.openSlack")}<${Icon} name="external" /></a>`}${
-    issue && html`<a class=${cls} href=${issue} target="_blank" rel="noreferrer">${vars.issue || t("act.openIssue")}<${Icon} name="external" /></a>`}`;
-};
-
-/** Rounds that ended since `since` in the given open runs. The run list only carries the current
- * round, so this reads each repeating run's events; few runs repeat, so a fetch each is fine. */
-function useRounds(runs, since) {
-  const [rounds, setRounds] = useState([]);
-  const ids = (runs || []).filter((r) => isOpen(r) && r.iteration > 1).map((r) => r.id);
-  useEffect(() => {
-    if (ids.length === 0) { setRounds([]); return undefined; }
-    let current = true;
-    Promise.all(ids.map((id) => api("GET", `/api/runs/${enc(id)}`).catch(() => null))).then((runs) => {
-      if (!current) return;
-      setRounds(runs.filter(Boolean).flatMap((d) => roundsEnded(d.events).filter((x) => x.at >= since).map((x) => ({ ...x, run: d.id }))));
-    });
-    return () => { current = false; };
-  }, [runs, since]);
-  return rounds;
-}
-
-
-function Now({ hidden, onHidden }) {
-  const { data, error } = useData("/api/runs?all=1");
-  const { data: sessions } = useData("/api/sessions", false);
-  const now = useNow();
-  const [older, setOlder] = useState(false);
-  const filter = useRef(null);
-  const dayStart = new Date(now).setHours(0, 0, 0, 0);
-  const allRounds = useRounds(data, dayStart);
-  if (!data) return html`<${Loading} error=${error} />`;
-  // a run working inside another on the same agent stands for both: one card, the other a tab
-  const allPiles = stacks(data.filter(isOpen));
-  const piles = allPiles.filter((x) => pileShown(x, hidden));
-  const off = allPiles.filter((x) => !pileShown(x, hidden));
-  const offWaiting = off.filter((x) => x.top.needsYou).length;
-  const rounds = allRounds.filter((round) => !hidden.has(processOf(round.run)));
-  const waiting = piles.filter((x) => x.top.needsYou).sort((a, b) => waitingSince(a.top) - waitingSince(b.top));
-  const working = piles.filter((x) => !x.top.needsYou);
-  const finished = data.filter((r) => !isOpen(r) && !hidden.has(r.process));
-  const today = finished.filter((r) => r.updated >= dayStart);
-  // a repeating run's finished rounds sit among the finished runs, newest first
-  const rows = [...(older ? finished.slice(0, 50) : today).map((r) => ({ at: r.updated, r })), ...rounds.map((round) => ({ at: round.at, round }))]
-    .sort((a, b) => b.at - a.at);
-  const lead = waiting.length
-    ? `${tn("now.lead.waiting", waiting.length)}${working.length ? ` ${tn("now.lead.more", working.length)}` : ""}`
-    : working.length ? tn("now.lead.working", working.length) : t("now.lead.calm");
-  return html`
-    <section class="head">
-      <div><h1>${t("now.title")}</h1><p class="lead">${data.length ? lead : t("now.empty")}</p>
-        ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}${" · "}<button class="link" onClick=${() => { if (filter.current) filter.current.open = true; }}>${t("filter.show")}</button></p>`}</div>
-      <div class="actions"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} det=${filter} />
-        <a class="btn" href="#/processes">${t("now.start")}</a></div>
-    </section>
-    ${waiting.length > 0 && html`<section>
-      <h2><${Icon} name="you" />${t("now.waiting")} · ${waiting.length}</h2>
-      <div class="stack">${waiting.map((x) => html`<div class="pile" key=${x.top.id}><${StackTabs} under=${x.under} /><${WaitingCard} r=${x.top} now=${now} /></div>`)}</div>
-    </section>`}
-    ${working.length > 0 && html`<section>
-      <h2><${Icon} name="agent" />${t("now.working")} · ${working.length}</h2>
-      <div class="grid">${working.map((x) => html`<div class="pile" key=${x.top.id}><${StackTabs} under=${x.under} /><${WorkingCard} r=${x.top} now=${now} /></div>`)}</div>
-    </section>`}
-    ${(finished.length > 0 || rounds.length > 0) && html`<section>
-      <h2><${Icon} name="check" />${older ? t("now.recent") : t("now.finished")}</h2>
-      ${rows.length === 0 && html`<p class="muted">${t("now.noneToday")}</p>`}
-      ${rows.length > 0 && html`<div class="box rows">${rows.map((x) => (x.r
-        ? html`<${FinishedRow} r=${x.r} now=${now} sessions=${sessions} key=${x.r.id} />`
-        : html`<${RoundRow} round=${x.round} now=${now} key=${`${x.round.run}/${x.round.iteration}`} />`))}</div>`}
-      ${!older && finished.length > today.length && html`<button class="btn quiet" onClick=${() => setOlder(true)}>${t("now.older")}</button>`}
-    </section>`}`;
-}
-
-/** Checkboxes, one per process: an unchecked one's runs leave the home screen. */
-function ProcessFilter({ hidden, onHidden, det }) {
-  const { data } = useData("/api/processes", false);
-  const flip = (name) => { const next = new Set(hidden); if (next.has(name)) next.delete(name); else next.add(name); onHidden(next); };
-  return html`<details class="filter" ref=${det}>
-    <summary class="btn">${t("filter.button")} · ${hidden.size ? t("filter.some", { n: hidden.size }) : t("filter.all")}</summary>
-    <div class="box filter-list">
-      ${(data || []).map((p) => html`<label class="check" key=${p.name}><input type="checkbox" checked=${!hidden.has(p.name)} onChange=${() => flip(p.name)} />
-        <span>${p.label || p.name}${p.label && html` <span class="muted small mono">${p.name}</span>`}</span></label>`)}
-      ${hidden.size > 0 && html`<button class="btn quiet" onClick=${() => onHidden(new Set())}>${t("filter.showAll")}</button>`}
-    </div></details>`;
-}
-
-function WaitingCard({ r, now }) {
-  const [err, setErr] = useState(null);
-  const d = describeRun(r);
-  const s = situation(r);
-  const cur = currentEntry(r);
-  const url = prUrl(r.vars);
-  const sid = cur && cur.role && cur.role !== "human" ? r.roles[cur.role] : null;
-  const post = (path, body = {}) => attempt(() => api("POST", `/api/runs/${enc(r.id)}${path}`, body), setErr);
-  const about = runTitle(r);
-  return html`<article class="box you">
-    <div class="meta"><${Pill} tone="you">${d.tag}<//>${cardLabel(r, about) && html`<span class="muted small">${cardLabel(r, about)}</span>`}
-      <span class="muted small when">${t("now.waitedFor", { d: duration(now - waitingSince(r)) })}</span></div>
-    <h3 class="about" title=${about ? r.vars.title : undefined}>${about || runName(r)}</h3>
-    <p class="step">${d.title}</p>
-    ${d.detail && html`<p class="muted">${d.detail}</p>`}
-    <${Err} msg=${err} />
-    <div class="acts">
-      ${url && html`<a class="btn ${s === "human" ? "primary" : ""}" href=${url} target="_blank" rel="noreferrer">${t("act.openPr")}<${Icon} name="external" /></a>`}
-      <${WorkLinks} vars=${r.vars} />
-      ${s === "human" && !r.waitingOn && html`<button class="btn ${url ? "" : "primary"}" onClick=${post(`/entries/${enc(cur.id)}/done`, pinned(r))}>${t("act.done")}</button>`}
-      ${(s === "failed" || s === "stopped") && html`<a class="btn primary" href="#/run/${enc(r.id)}">${t("act.sortOut")}</a>`}
-      ${s === "failed" && html`<button class="btn" onClick=${post(`/entries/${enc(cur.id)}/retry`)}>${t("act.retry")}</button>`}
-      ${s === "agentAsks" && sid && html`<button class="btn primary" onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: cur.role })}</button>`}
-      ${s === "nest" && html`<${NestPicker} r=${r} cur=${cur} setErr=${setErr} />`}
-      <${PingButton} r=${r} setErr=${setErr} />
-      <a class="btn quiet" href="#/run/${enc(r.id)}">${t("act.details")}</a>
-    </div>
-  </article>`;
-}
-
-/** The runs under a nested one, as tabs above its card: the deepest furthest back, each a link. */
-function StackTabs({ under }) {
-  return [...under].reverse().map((u, i, all) => html`<a class="under${u.needsYou ? " you" : ""}" key=${u.id} href="#/run/${enc(u.id)}"
-      style=${`margin: 0 ${Math.min(all.length - i, 3) * 16}px`}>
-    <span>${t(all.length > 1 && i === 0 ? "stack.bottom" : "stack.under")}</span><b>${runLabel(u.id)}</b>${thenPhrase(u) && html`<span>${thenPhrase(u)}</span>`}
-  </a>`);
-}
-
-const shortText = (s) => { const one = s.split(/(?<=[.!?])\s/)[0]; return one.length > 70 ? `${one.slice(0, 67)}…` : one; };
-
-/** A run waits on a bare inner: pick the process to run there on that agent, or skip the step. */
-function NestPicker({ r, cur, setErr }) {
-  const { data } = useData("/api/processes", false);
-  const [pick, setPick] = useState("");
-  // only what can take this agent: a role named like the inner's, or a single role (as flowd picks)
-  const list = (data || []).filter((p) => p.valid && !p.repeat && (p.roles.includes(cur.role) || p.roles.length === 1));
-  const chosen = pick || (list[0] ? list[0].name : "");
-  const start = attempt(() => api("POST", `/api/runs/${enc(r.id)}/nest`, { process: chosen }), setErr);
-  const skip = attempt(() => api("POST", `/api/runs/${enc(r.id)}/entries/${enc(cur.id)}/skip`, { note: t("nest.skipNote") }), setErr);
-  return html`<label class="field small">${t("nest.pick")}
-      <select onChange=${(e) => setPick(e.target.value)}>${list.map((p) => html`<option value=${p.name} selected=${p.name === chosen}>${p.name}${p.description ? ` — ${shortText(p.description)}` : ""}</option>`)}</select></label>
-    <button class="btn primary" disabled=${!chosen} onClick=${start}>${t("nest.start", { role: cur.role })}</button>
-    <button class="btn quiet" onClick=${skip}>${t("nest.skip")}</button>`;
-}
-
-function WorkingCard({ r, now }) {
-  const [err, setErr] = useState(null);
-  const d = describeRun(r);
-  const cur = currentEntry(r);
-  const p = progress(r);
-  const sid = cur && cur.kind === "agent" ? r.roles[cur.role] : null;
-  const since = r.agentWait ? r.agentWait.since : cur && cur.startedAt;
-  const url = prUrl(r.vars);
-  const about = runTitle(r);
-  return html`<article class="box">
-    <div class="meta"><${Pill} tone=${d.tone}>${d.tag}<//>${cardLabel(r, about) && html`<span class="muted small">${cardLabel(r, about)}</span>`}</div>
-    <h3 class="about" title=${about ? r.vars.title : undefined}>${about || runName(r)}</h3>
-    <p class="step">${cur && cur.kind === "agent" && html`<span class="who">${cur.role}</span> · `}${d.title}</p>
-    ${d.detail && html`<p class="muted small">${d.detail}</p>`}
-    <div class="prog" role="img" aria-label=${t("now.stepOf", { i: p.i, n: p.n })}>${p.segs.map((s) => html`<span class=${s}></span>`)}</div>
-    <p class="muted small">${t("now.stepOf", { i: p.i, n: p.n })}${since ? ` · ${duration(now - since)}` : ""}</p>
-    <${Err} msg=${err} />
-    <div class="acts">
-      <a class="btn" href="#/run/${enc(r.id)}">${t("act.details")}</a>
-      ${url && html`<a class="btn" href=${url} target="_blank" rel="noreferrer">${t("act.openPr")}<${Icon} name="external" /></a>`}
-      <${WorkLinks} vars=${r.vars} />
-      ${sid && html`<button class="btn quiet" onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.terminal")}</button>`}
-      <${PingButton} r=${r} setErr=${setErr} />
-    </div>
-  </article>`;
-}
-
-// a run waits for someone (a review, a merge) and has an agent that can nudge them
-const canPing = (r) => r.status === "running" && Boolean(r.waitingOn) && Object.values(r.roles).some(Boolean);
-
-function PingButton({ r, setErr }) {
-  const [sent, setSent] = useState(false);
-  if (!canPing(r)) return null;
-  const ping = attempt(async () => { await api("POST", `/api/runs/${enc(r.id)}/ping`, {}); setSent(true); }, setErr);
-  return html`<button class="btn quiet" disabled=${sent} title=${t("why.ping")} onClick=${ping}><${Icon} name=${sent ? "check" : "bell"} />${t(sent ? "act.pinged" : "act.ping")}</button>`;
-}
-
-// a Claude agent whose session is gone (the last step closed it): its conversation can come back
-const goneAgents = (r, sessions) => (sessions && !isOpen(r)
-  ? r.resumable.filter((role) => r.roles[role] && !sessions.some((x) => x.id === r.roles[role])) : []);
 
 function RestoreButton({ r, role, many, setErr, cls = "btn quiet" }) {
   const restore = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), setErr);
   return html`<button class=${cls} title=${t("why.restore")} onClick=${restore}><${Icon} name="again" />${many ? t("act.restoreOf", { role }) : t("act.restore")}</button>`;
 }
 
-function FinishedRow({ r, now, sessions }) {
-  const [err, setErr] = useState(null);
-  const last = [...r.plan].reverse().find((e) => e.note);
-  const gone = goneAgents(r, sessions);
-  return html`<div class="row">
-    <${Pill} tone=${r.status === "done" ? "ok" : "calm"}>${t(`st.${r.status}`)}<//>
-    <a href="#/run/${enc(r.id)}"><b>${runTitle(r) || runName(r)}</b></a>
-    ${(runTitle(r) || repoName(r.vars)) && html`<span class="muted small">${[repoName(r.vars), runTitle(r) ? r.label : null].filter(Boolean).join(" · ")}</span>`}
-    ${last && html`<span class="muted grow note" title=${last.note}>— ${last.note}</span>`}
-    ${prUrl(r.vars) && html`<a class="small" href=${prUrl(r.vars)} target="_blank" rel="noreferrer">PR<${Icon} name="external" /></a>`}
-    <${WorkLinks} vars=${r.vars} cls="small" />
-    ${gone.map((role) => html`<${RestoreButton} r=${r} role=${role} many=${gone.length > 1} setErr=${setErr} cls="btn quiet small" key=${role} />`)}
-    <span class="muted small" style="margin-left:auto">${ago(r.updated, now)}</span>
-    ${err && html`<span class="err-box small" role="alert">${err}</span>`}
-  </div>`;
-}
-
-function RoundRow({ round, now }) {
-  return html`<div class="row">
-    <${Pill} tone="ok">${t("tag.roundDone")}<//>
-    <a href="#/run/${enc(round.run)}"><b>${runLabel(round.run)} · ${t("run.round", { n: round.iteration })}</b></a>
-    ${round.note && html`<span class="muted grow note" title=${round.note}>— ${round.note}</span>`}
-    <span class="muted small" style="margin-left:auto">${ago(round.at, now)}</span>
-  </div>`;
-}
 
 function Run({ arg: id }) {
   const { data: r, error } = useData(`/api/runs/${enc(id)}`);
@@ -254,111 +41,69 @@ function Run({ arg: id }) {
   if (!r) return html`<${Loading} error=${error} />`;
   // a block with its own error line passes its setter, so the error shows beside the button that caused it
   const post = (path, body = {}, onError = setErr) => attempt(() => api("POST", `/api/runs/${enc(id)}${path}`, body), onError);
-  const d = describeRun(r);
   const live = isOpen(r);
-  const s = live ? situation(r) : null;
   const stop = () => { if (confirm(t("confirm.stop", { run: runLabel(r.id) }))) post("/stop")(); };
+  const p = progress(r);
   return html`
-    <a class="back small" href="#/runs">← ${t("nav.now")}</a>
+    <a class="back" href="#/runs/${enc(r.id)}">← ${t("now.all")}</a>
     <section class="head">
-      <div>
-        <div class="title-row"><h1 title=${runTitle(r) ? r.vars.title : undefined}>${runTitle(r) || runName(r)}</h1>
-          <${Pill} tone=${s ? "you" : r.status === "done" ? "ok" : r.status === "running" ? "work" : "calm"}>${s ? t("st.needs-human") : t(`st.${r.status}`)}<//></div>
-        <${ProcessLine} name=${r.process} />
-        <p class="muted small">${repoName(r.vars) ? `${repoName(r.vars)} · ` : ""}${runLabel(r.id)} · ${t("run.round", { n: r.iteration })} · ${t("run.started", { when: moment(r.created, now) })}</p>
-      </div>
+      <div><h1 title=${runTitle(r) ? r.vars.title : undefined}>${runTitle(r) || runName(r)}</h1>
+        <p class="muted small"><a href="#/process/${enc(r.process)}">${r.label}</a>${repoName(r.vars) ? ` · ${repoName(r.vars)}` : ""} · ${r.id} · ${t("run.round", { n: r.iteration })} · ${t("run.started", { when: moment(r.created, now) })}</p></div>
       ${live && html`<div class="acts">
-        <${PingButton} r=${r} setErr=${setErr} />
         ${r.status === "paused" && html`<button class="btn" onClick=${post("/resume")}>${t("act.resume")}</button>`}
         ${r.status === "running" && html`<button class="btn" onClick=${post("/pause")}>${t("act.pause")}</button>`}
-        <button class="btn danger" onClick=${stop}>${t("act.stop")}</button>
+        <button class="btn" onClick=${stop}>${t("act.stop")}</button>
       </div>`}
     </section>
     <${Err} msg=${err} />
+    <${CardLines} card=${r.card} done />
     ${live && r.parent && html`<${AfterThis} r=${r} />`}
-    ${s && s !== "nest" && html`<${Decide} key=${r.current} r=${r} s=${s} d=${d} post=${post} setErr=${setErr} stop=${stop} />`}
+    ${r.needsYou ? html`<${Decide} key=${r.current} r=${r} now=${now} />` : html`<${WriteBox} r=${r} />`}
     <div class="cols">
-      <section class="main-col"><h2>${t("run.howItGoes")}</h2>
-        <${Timeline} r=${r} now=${now} post=${post} live=${live} quiet=${Boolean(s)} /></section>
+      <section class="main-col"><h2>${live ? t("now.stepOf", { i: p.i, n: p.n }) : t("proc.stepsTitle")}</h2>
+        <${Timeline} r=${r} now=${now} post=${post} live=${live} quiet=${Boolean(situation(r))} /></section>
       <aside class="side-col">
-        <${Details} vars=${r.vars} />
+        <div class="links col"><${WorkLinks} r=${r} /></div>
         <${Agents} r=${r} post=${post} live=${live} />
+        <${Details} vars=${r.vars} />
         <${History} r=${r} now=${now} />
       </aside>
     </div>`;
 }
 
-function ProcessLine({ name }) {
-  const { data } = useData("/api/processes", false);
-  const p = data && data.find((x) => x.name === name);
-  return html`<p class="muted">${p ? `${p.description} ` : ""}<a href="#/process/${enc(name)}">${t("run.howProcess")}</a></p>`;
-}
-
-/** The round and attempt a Done was clicked on: a second click arrives too late and is refused, not counted for the next round. */
-const pinned = (r) => ({ iteration: r.iteration, attempt: r.currentAttempt ?? undefined });
-
-function Decide({ r, s, d, post, setErr, stop }) {
+/** What the run needs from the person, on its own page: the same words and buttons as on the home screen. */
+function Decide({ r, now }) {
+  const h = headline(r);
   const cur = currentEntry(r);
-  const sid = cur && cur.role && cur.role !== "human" ? r.roles[cur.role] : null;
-  const [skipping, setSkipping] = useState(false);
-  const [why, setWhy] = useState("");
-  const path = cur ? `/entries/${enc(cur.id)}` : "";
-  const terminal = sid && html`<button class=${`btn${s === "agentAsks" ? " primary" : ""}`} onClick=${focus(sid, setErr)}>
-    <${Icon} name="terminal" />${t("act.openTerminalOf", { role: cur.role })}</button>`;
   return html`<section class="decide" aria-labelledby="decide-h">
-    <div class="decide-head">
-      <span class="decide-ic"><${Icon} name=${s === "human" ? "you" : "alert"} size=${28} /></span>
-      <div><h2 id="decide-h">${d.title}</h2>${s !== "human" && d.detail && html`<blockquote class="quote">${d.detail}</blockquote>`}</div>
-    </div>
-    ${s === "human" && cur && html`<${HumanStep} r=${r} cur=${cur} post=${post} detail=${d.detail} />`}
-    ${s === "agentAsks" && html`<div class="acts">${terminal || html`<p class="muted">${t("run.noSession")}</p>`}</div>`}
-    ${(s === "failed" || s === "stopped") && cur && html`
-      <h3>${t("run.whatToDo")}</h3>
-      <div class="opts">
-        <div class="opt rec"><h4>${t("act.retry")}</h4><p class="muted small">${t("why.retry")}</p>
-          <button class="btn primary" onClick=${post(`${path}/retry`)}>${t("act.retry")}</button></div>
-        ${s === "failed" && html`<div class="opt"><h4>${t("act.skip")}</h4><p class="muted small">${t("why.skip")}</p>
-          ${skipping
-            ? html`<label class="field small">${t("skip.reason")}<textarea rows="2" value=${why} onInput=${(e) => setWhy(e.target.value)}></textarea></label>
-                   <button class="btn" disabled=${!why.trim()} onClick=${post(`${path}/skip`, { note: why.trim() })}>${t("act.skip")}</button>`
-            : html`<button class="btn" onClick=${() => setSkipping(true)}>${t("act.skip")}…</button>`}</div>`}
-        ${s === "stopped" && cur.kind === "agent" && html`<div class="opt"><h4>${t("act.respawn")}</h4><p class="muted small">${t("why.respawn")}</p>
-          <button class="btn" onClick=${() => { if (confirm(t("confirm.respawn", { role: cur.role }))) post(`/roles/${enc(cur.role)}/respawn`)(); }}>${t("act.respawn")}</button></div>`}
-        ${terminal && html`<div class="opt"><h4>${t("act.sortYourself")}</h4><p class="muted small">${t("why.terminal")}</p>${terminal}</div>`}
-      </div>`}
-    ${cur && html`<div class="decide-foot">
-      <${OtherOptions} r=${r} cur=${cur} post=${post} />
-      <button class="btn danger" onClick=${stop}>${t("act.stopRun")}</button>
-    </div>`}
+    <p class="you-text small"><b>${h.kind} · ${t("run.waitsYou", { d: duration(now - waitingSince(r)) })}</b></p>
+    <h2 id="decide-h">${h.title}</h2>
+    <${Said} r=${r} />
+    ${situation(r) === "human" && cur && html`<${PromptFold} run=${r.id} entry=${cur.id} step=${cur.step} label=${t("proc.toldHuman")} />`}
+    <${Choices} r=${r} />
+    <${WriteBox} r=${r} />
+    ${cur && situation(r) !== "nest" && html`<${OtherOptions} r=${r} cur=${cur} />`}
   </section>`;
 }
 
-function HumanStep({ r, cur, post, detail }) {
-  const { data, error } = useData(`/api/runs/${enc(r.id)}/entries/${enc(cur.id)}/prompt`, false);
-  const url = prUrl(r.vars);
-  return html`
-    ${error && html`<p class="err-box">${error.message}</p>`}
-    ${data && html`<details class="more"><summary>${t("proc.toldHuman")}</summary><pre class="instr">${data.text}</pre></details>`}
-    <div class="acts">
-      ${url && html`<a class=${`btn${r.waitingOn ? " primary" : ""}`} href=${url} target="_blank" rel="noreferrer">${t("act.openPr")}<${Icon} name="external" /></a>`}
-      <${WorkLinks} vars=${r.vars} />
-      ${r.waitingOn
-        ? html`<p class="muted">${detail}</p>`
-        : html`<button class="btn primary" onClick=${post(`/entries/${enc(cur.id)}/done`, pinned(r))}>${t("act.done")}</button>`}
-    </div>`;
-}
-
-function OtherOptions({ r, cur, post }) {
+function OtherOptions({ r, cur }) {
   const { data: sessions } = useData("/api/sessions", false);
   const [target, setTarget] = useState("");
   const [sess, setSess] = useState("");
+  const [why, setWhy] = useState("");
+  const [err, setErr] = useState(null);
+  const post = (path, body = {}) => attempt(() => api("POST", `/api/runs/${enc(r.id)}${path}`, body), setErr);
+  const path = `/entries/${enc(cur.id)}`;
   return html`<details class="more"><summary>${t("run.otherOptions")}</summary><div class="ov">
-    <div><button class="btn" onClick=${post(`/entries/${enc(cur.id)}/done`, pinned(r))}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
-    <div><select value=${target} onChange=${(e) => setTarget(e.target.value)}>
+    <${Err} msg=${err} />
+    <div><button class="btn" onClick=${post(`${path}/done`, pinned(r))}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
+    <div><input class="grow" placeholder=${t("skip.reason")} aria-label=${t("skip.reason")} value=${why} onInput=${(e) => setWhy(e.target.value)} />
+      <button class="btn" disabled=${!why.trim()} onClick=${post(`${path}/skip`, { note: why.trim() })}>${t("act.skip")}</button></div>
+    <div><select aria-label=${t("act.goto")} value=${target} onChange=${(e) => setTarget(e.target.value)}>
         <option value="">${t("act.goto")}</option>
         ${r.plan.map((e, i) => html`<option value=${e.id}>${i + 1}. ${entryPhrase(e)}</option>`)}</select>
       <button class="btn" disabled=${!target} onClick=${post(`/entries/${enc(target)}/goto`)}>${t("act.go")}</button></div>
-    ${cur.role && cur.role !== "human" && html`<div><select value=${sess} onChange=${(e) => setSess(e.target.value)}>
+    ${cur.role && cur.role !== "human" && html`<div><select aria-label=${t("act.rebind")} value=${sess} onChange=${(e) => setSess(e.target.value)}>
         <option value="">${t("act.rebind")}</option>
         ${(sessions || []).map((x) => html`<option value=${x.id}>${sessionLabel(x)}</option>`)}</select>
       <button class="btn" disabled=${!sess} onClick=${post(`/roles/${enc(cur.role)}/rebind`, { session: sess })}>${t("act.go")}</button></div>`}
@@ -373,11 +118,10 @@ function Timeline({ r, now, post, live, quiet }) {
   return html`<ol class="tl">${shown.map((e) => {
     const cur = e.id === r.current;
     const finished = e.status === "done" || e.status === "skipped";
-    const icon = finished ? "check" : e.status === "failed" ? "cross" : e.kind === "human" ? "you" : e.kind === "wait" ? "wait" : e.kind === "action" ? "again" : "agent";
-    const dot = cur ? (e.kind === "human" || e.status === "failed" ? "you" : "cur")
+    const dot = cur ? (r.needsYou ? "you" : "cur")
       : finished ? "done" : e.status === "failed" ? "bad" : e.kind === "human" ? "you-next" : "next";
     return html`<li key=${e.id}>
-      <span class="dot ${dot}"><${Icon} name=${icon} /></span>
+      <span class="dot ${dot}"></span>
       ${cur
         ? html`<${Current} r=${r} e=${e} now=${now} post=${post} live=${live} quiet=${quiet} />`
         : html`<div class="stp ${e.status === "pending" ? "next" : ""}">
@@ -425,8 +169,6 @@ function CurrentInner({ r, e, live }) {
     return html`<div class="box you">
       <div class="meta"><${Pill} tone="you">${t("tag.nest")}<//></div>
       <h3>${t("nest.title", { role: e.role })}</h3>
-      <${Err} msg=${err} />
-      ${live && html`<div class="acts"><${NestPicker} r=${r} cur=${e} setErr=${setErr} /></div>`}
     </div>`;
   }
   return html`<div class="box cur">
@@ -454,12 +196,12 @@ function Current({ r, e, now, post, live, quiet }) {
     <div class="meta"><${Pill} tone=${quiet ? "you" : "work"}>${quiet ? describeRun(r).tag : t("run.now")}<//>
       <span class="muted small">${[!quiet && r.status !== "paused" && since ? t("run.running", { d: duration(now - since) }) : "", st.attempts > 1 ? t("run.attempt", { n: st.attempts }) : ""].filter(Boolean).join(" · ")}</span></div>
     <h3>${roleChip(e)}${entryPhrase(e)}</h3>
-    ${r.agentWait ? html`<p class="muted">${t("run.agentWaitNote", { note: r.agentWait.note })}</p>`
+    ${quiet ? "" : r.agentWait ? html`<p class="muted">${t("run.agentWaitNote", { note: r.agentWait.note })}</p>`
       : r.heldBy ? html`<p class="muted">${holdPhrase(r.heldBy)}</p>`
       : r.waitingOn ? html`<p class="muted">${t("wait.for", { what: eventPhrase(r.waitingOn) })}</p>`
-      : e.kind === "agent" && !quiet && html`<p class="muted">${t("run.agentSilent")}</p>`}
+      : e.kind === "agent" && html`<p class="muted">${t("run.agentSilent")}</p>`}
     <${Err} msg=${err} />
-    ${sid && html`<div class="acts"><button class=${`btn${quiet ? "" : " primary"}`} onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: e.role })}</button></div>`}
+    ${sid && !quiet && html`<div class="acts"><button class="btn primary" onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: e.role })}</button></div>`}
     ${(e.kind === "agent" || e.kind === "human") && html`<${PromptFold} run=${r.id} entry=${e.id} step=${e.step} label=${e.kind === "agent" ? t("run.toldAgent") : t("proc.toldHuman")} />`}
     ${live && !quiet && html`<details class="more"><summary>${t("run.stepIn")}</summary><div class="ov">
       <div><button class="btn" onClick=${post(`${path}/done`, pinned(r), setErr)}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
@@ -481,11 +223,11 @@ function PromptFold({ run, entry, step, label }) {
 
 function Details({ vars }) {
   const rows = Object.entries(vars);
-  return html`<section class="box"><h2>${t("run.details")}</h2>
+  return html`<details class="fold"><summary>${t("run.details")}</summary><div>
     ${rows.length === 0 ? html`<p class="muted small">${t("run.noDetails")}</p>`
       : html`<dl class="dl">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${isUrl(v) ? html`<a href=${v} target="_blank" rel="noreferrer">${v}</a>`
         : k === "issue" && issueUrl(vars) ? html`<a href=${issueUrl(vars)} target="_blank" rel="noreferrer">${v}</a>` : v}</dd>`)}</dl>`}
-  </section>`;
+  </div></details>`;
 }
 
 /** A zmx agent (kept after its run, or on a host without agterm): the command that attaches a terminal to it. */
@@ -504,7 +246,7 @@ function Agents({ r, post, live }) {
   const cur = currentEntry(r);
   const roles = Object.entries(r.roles);
   if (roles.length === 0) return null;
-  return html`<section class="box"><h2>${t("run.agents")}</h2>
+  return html`<details class="fold" open><summary>${t("run.agents")}</summary><div>
     ${roles.map(([role, sid]) => {
       const status = sid ? r.sessions[sid] || "unknown" : null;
       const lent = cur && cur.kind === "inner" && cur.child && cur.role === role;
@@ -532,12 +274,12 @@ function Agents({ r, post, live }) {
         </div></details>`}
       </div>`;
     })}
-  </section>`;
+  </div></details>`;
 }
 
 function History({ r, now }) {
   const lines = r.events.map((e) => [e, eventSentence(e, r.plan)]).filter(([, s]) => s).slice(0, 5);
-  return html`<section class="box"><h2>${t("run.happened")}</h2>
+  return html`<details class="fold"><summary>${t("run.happened")}</summary><div>
     ${lines.length === 0 ? html`<p class="muted small">${t("run.nothingYet")}</p>`
       : html`<ul class="feed">${lines.map(([e, s]) => html`<li><span class="muted tm">${moment(e.ts, now)}</span><span>${s}</span></li>`)}</ul>`}
     <details class="more small"><summary>${t("run.fullHistory")}</summary><div class="scroll"><table class="tech">
@@ -545,106 +287,71 @@ function History({ r, now }) {
       <tbody>${r.events.map((e) => html`<tr><td class="muted">${new Date(e.ts).toLocaleString(getLang())}</td><td>${e.type}</td>
         <td>${e.entry || e.data.entry || ""}</td><td>${e.outcome || ""}</td><td class="muted"><code>${JSON.stringify(e.data).slice(0, 160)}</code></td></tr>`)}</tbody>
     </table></div></details>
-  </section>`;
+  </div></details>`;
 }
 
 const DefErrors = ({ p }) => html`
   ${p.errors.length > 0 && html`<div class="err-box">${[t("proc.invalid"), ...p.errors].join("\n")}</div>`}
   ${(p.triggerErrors || []).length > 0 && html`<div class="err-box">${[t("proc.triggerErrors"), ...p.triggerErrors].join("\n")}</div>`}`;
 
-function Processes() {
+
+function Processes({ arg: name, sub, rest }) {
   const { data, error } = useData("/api/processes");
+  const { data: steps } = useData("/api/steps", false);
   const { data: runs } = useData("/api/runs");
-  if (!data) return html`<${Loading} error=${error} />`;
-  return html`
-    <section class="head"><div><h1>${t("nav.processes")}</h1><p class="lead">${t("procs.lead")}</p></div></section>
-    ${data.length === 0 && html`<p class="muted">${t("procs.empty")}</p>`}
-    <div class="stack">${[...data].sort((a, b) => Number(!a.valid) - Number(!b.valid)).map((p) => html`<article class="box" key=${p.name}>
-      <h3><a href="#/process/${enc(p.name)}">${p.label || p.name}</a>${p.label && html` <span class="muted small mono">${p.name}</span>`}</h3>
-      ${p.description && html`<p class="muted">${p.description}</p>`}
-      ${p.valid && html`<p class="small muted">${tn("proc.steps", p.entries.length)} · ${processFacts(p).join(" · ")}</p>`}
-      <${DefErrors} p=${p} />
-      <div class="acts">
-        ${p.valid && html`<button class="btn primary" onClick=${() => go("start", p.name)}>${t("act.start")}</button>`}
-        <a class="btn" href="#/process/${enc(p.name)}">${t("act.details")}</a>
-        ${p.openRuns.map((rid) => {
-          const r = (runs || []).find((x) => x.id === rid);
-          const d = r && describeRun(r);
-          return html`<a class="btn quiet run-chip" href="#/run/${enc(rid)}"><span class="clip">${r ? runTitle(r) || runName(r) : runLabel(rid)}</span>${d && html` <${Pill} tone=${d.tone}>${d.tag}<//>`}</a>`;
-        })}
-      </div>
-    </article>`)}</div>
-    <${NewProcess} />`;
+  if (!data) return html`<div class="page"><${Loading} error=${error} /></div>`;
+  const list = [...data].sort((a, b) => Number(!a.valid) - Number(!b.valid));
+  const p = name ? list.find((x) => x.name === name) : list[0];
+  return html`<div class=${`split${name ? " picked" : ""}`}>
+    <aside class="list" aria-label=${t("nav.processes")}>
+      ${list.map((x) => html`<a class="item proc" href="#/process/${enc(x.name)}" aria-current=${p && p.name === x.name ? "true" : undefined} key=${x.name}>
+        <b>${x.label || x.name}</b><span class="cnt">${x.openRuns.length || ""}</span><span class=${`sub${x.valid ? "" : " you-text"}`}>${x.valid ? x.description : t("proc.invalid")}</span></a>`)}
+    </aside>
+    <main class="detail"><a class="back" href="#/processes">← ${t("proc.all")}</a>
+      ${p ? html`<${ProcessView} p=${p} sub=${sub} rest=${rest} runs=${runs} steps=${steps} key=${p.name} />`
+        : name ? html`<p class="err-box">${t("proc.missing", { name })}</p>` : html`<p class="muted">${t("procs.empty")}</p>`}</main>
+  </div>`;
 }
 
-function NewProcess() {
-  const [name, setName] = useState("");
-  return html`<details class="more"><summary>${t("proc.new")}</summary><div class="acts" style="margin-top:10px">
-    <input placeholder="my-process" value=${name} onInput=${(e) => setName(e.target.value.trim())} />
-    <button class="btn" disabled=${!/^[a-z0-9][a-z0-9-]*$/.test(name)} onClick=${() => go("process", name, "edit")}>${t("act.create")}</button>
-  </div></details>`;
-}
-
-const look = (e) => ({
-  icon: e.kind === "human" ? "you" : e.kind === "wait" || e.kind === "delay" ? "wait" : e.kind === "inner" ? "nest" : e.kind === "action" ? (e.sh ? "shell" : "again") : "agent",
-  dot: e.kind === "human" ? "hu" : e.kind === "agent" ? "ag" : e.kind === "action" ? "sy" : "wt",
-});
 const stepHref = (name, id) => `#/process/${enc(name)}/step/${enc(id)}`;
 
-function ProcessView({ arg: name, sub, rest }) {
-  const { data, error } = useData("/api/processes");
-  const { data: runs } = useData("/api/runs");
-  const { data: steps } = useData("/api/steps", false);
-  if (sub === "edit") return html`<${ProcessEditor} arg=${name} />`;
-  if (!data) return html`<${Loading} error=${error} />`;
-  const p = data.find((x) => x.name === name);
-  if (!p) return html`<p class="err-box">${t("proc.missing", { name })}</p>`;
+function ProcessView({ p, sub, rest, runs, steps }) {
   const human = p.entries.some((e) => e.role === "human");
   const at = sub === "step" ? p.entries.findIndex((e) => e.id === rest) : -1;
   return html`
-    <a class="back small" href="#/processes">← ${t("proc.all")}</a>
     <section class="head">
-      <div><h1>${p.label || p.name}</h1>${p.label && html`<p class="muted small mono">${p.name}</p>`}${p.description && html`<p class="lead">${p.description}</p>`}
-        ${p.valid && html`<div class="facts">${processFacts(p).map((f) => html`<span class="fact">${f}</span>`)}</div>`}</div>
-      <div class="acts">
-        ${p.valid && html`<button class="btn primary" onClick=${() => go("start", p.name)}>${t("act.start")}</button>`}
-        <a class="btn quiet" href="#/process/${enc(p.name)}/edit">${t("act.edit")}</a>
-      </div>
+      <div><h1>${p.label || p.name}</h1></div>
+      ${p.valid && html`<button class="btn primary" onClick=${() => go("start", p.name)}>${t("act.start")}</button>`}
     </section>
+    ${p.description && html`<p class="body">${p.description}</p>`}
     <${DefErrors} p=${p} />
     <div class=${`read${at >= 0 ? " open" : ""}`}>
       <div class="readl">
-        ${p.openRuns.length > 0 && html`<section><h2>${t("proc.openRuns")}</h2><div class="acts">
-          ${p.openRuns.map((rid) => {
-            const r = (runs || []).find((x) => x.id === rid);
-            const d = r && describeRun(r);
-            return html`<a class="btn run-chip" href="#/run/${enc(rid)}"><span class="clip">${r ? runTitle(r) || runName(r) : runLabel(rid)}</span>${d && html` <${Pill} tone=${d.tone}>${d.tag}<//>`}</a>`;
-          })}</div></section>`}
-        ${(p.roleDefs.length > 0 || human) && html`<section><h2>${t("proc.who")}</h2><div class="ppl">
-          ${p.roleDefs.map((rd) => html`<div class="person"><span class=${`dot ${rd.agent === "codex" ? "cx" : "ag"}`}><${Icon} name="agent" /></span><span><b>${rd.name}</b><small>${roleLine(rd, p.cwd)}</small></span></div>`)}
-          ${human && html`<div class="person"><span class="dot hu"><${Icon} name="you" /></span><span><b>${t("You")}</b><small>${t("proc.youDo")}</small></span></div>`}
-        </div></section>`}
-        ${p.entries.length > 0 && html`<section><h2>${t("proc.how")} <span class="muted small hint">— ${t("read.hint")}</span></h2>
-          <ol class="steps">${p.entries.map((e, i) => html`<${ProcessEntry} e=${e} i=${i} p=${p} on=${i === at} panel=${at >= 0} key=${e.id} />`)}</ol>
-          ${p.repeat && html`<p class="loop"><${Icon} name="again" />${t("proc.again")}</p>`}
+        ${p.valid && html`<section><h2>${t("proc.when")}</h2><p>${processFacts(p).join(" · ")}</p></section>`}
+        ${p.openRuns.length > 0 && html`<section><h2>${t("proc.openRuns")}</h2>${p.openRuns.map((rid) => {
+          const r = (runs || []).find((x) => x.id === rid);
+          return html`<p key=${rid}><a href="#/runs/${enc(rid)}">${r ? runTitle(r) || runName(r) : runLabel(rid)}</a>${r && html` <span class=${r.needsYou ? "you-text" : "muted"}>${headline(r).kind}</span>`}</p>`;
+        })}</section>`}
+        ${(p.roleDefs.length > 0 || human) && html`<section><h2>${t("proc.who")}</h2><dl class="goal">
+          ${p.roleDefs.map((rd) => html`<dt>${rd.name}</dt><dd>${roleLine(rd, p.cwd)}</dd>`)}
+          ${human && html`<dt>${t("You")}</dt><dd>${t("proc.youDo")}</dd>`}</dl></section>`}
+        ${p.entries.length > 0 && html`<section><h2>${t("proc.stepsTitle")}</h2>
+          <ol class="tl">${p.entries.map((e, i) => html`<${ProcessEntry} e=${e} p=${p} on=${i === at} panel=${at >= 0} key=${e.id} />`)}</ol>
+          ${p.repeat && html`<p class="muted">${t("proc.again")}</p>`}
         </section>`}
+        <details class="fold"><summary>${t("proc.file")}</summary><div><p>${t("proc.fileHint")}</p><p class="mono">${p.path}</p></div></details>
       </div>
       ${at >= 0 && html`<${StepPanel} p=${p} i=${at} steps=${steps} key=${p.entries[at].id} />`}
     </div>`;
 }
 
-function ProcessEntry({ e, i, p, on, panel }) {
-  const { icon, dot } = look(e);
+function ProcessEntry({ e, p, on, panel }) {
   const badges = entryBadges(e);
-  return html`<li><a class=${`pstep${e.kind === "action" ? " sys" : ""}${e.detour ? " det" : ""}${on ? " on" : ""}`}
+  return html`<li><span class=${`dot ${e.kind === "human" ? "you-next" : "next"}`}></span><a class=${`pstep${on ? " on" : ""}`}
       href=${stepHref(p.name, e.id)} onClick=${panel ? inPanel(stepHref(p.name, e.id)) : undefined} aria-current=${on ? "step" : undefined}>
-    <span class="num">${i + 1}</span>
-    <span class=${`dot ${dot}`}><${Icon} name=${icon} /></span>
-    <span class="stp">
-      <span>${roleChip(e)}${entryPhrase(e)}${e.detour ? html` <${Pill} tone="calm">${t("run.onlyIfNeeded")}<//>` : ""}</span>
-      ${badges.length > 0 && html`<span class="badges">${badges.map((b) => html`<span class=${`badge ${b.tone}`}>${b.text}</span>`)}</span>`}
-      ${entryBranch(e, p.entries).map((b) => html`<span class="branch small">${b}</span>`)}
-    </span>
+    <span>${roleChip(e)}${entryPhrase(e)}${e.detour ? html` <span class="muted">(${t("run.onlyIfNeeded")})</span>` : ""}</span>
+    ${badges.length > 0 && html`<span class="muted small">${badges.map((b) => b.text).join(" · ")}</span>`}
+    ${entryBranch(e, p.entries).map((b) => html`<span class="muted small">${b}</span>`)}
   </a></li>`;
 }
 
@@ -653,13 +360,12 @@ function StepPanel({ p, i, steps }) {
   const { data: step, error } = useData(e.step ? `/api/steps/${enc(e.step)}` : null, false);
   const close = useRef(null);
   // below the breakpoint the panel is a sheet over the list: focus moves into it, off the hidden card
-  useEffect(() => { if (matchMedia("(max-width: 960px)").matches && close.current) close.current.focus(); }, []);
+  useEffect(() => { if (matchMedia("(max-width: 1320px)").matches && close.current) close.current.focus(); }, []);
   useEffect(() => {
     const on = (ev) => { if (ev.key === "Escape") panelNav.close(`#/process/${enc(p.name)}`); };
     addEventListener("keydown", on);
     return () => removeEventListener("keydown", on);
   }, [p.name]);
-  const { icon, dot } = look(e);
   const prev = p.entries[i - 1], next = p.entries[i + 1];
   const usedBy = ((steps || []).find((s) => s.id === e.step) || { usedBy: [] }).usedBy.filter((x) => x !== p.name);
   const short = (x) => { const s = entryPhrase(x); return s.length > 28 ? `${s.slice(0, 27)}…` : s; };
@@ -668,8 +374,7 @@ function StepPanel({ p, i, steps }) {
       <div class="prow"><span class="small muted grow">${t("read.of", { n: i + 1, total: p.entries.length })}${e.step ? html` · <span class="mono">${e.step}</span>` : ""}</span>
         <a class="x" ref=${close} href=${`#/process/${enc(p.name)}`} aria-label=${t("act.close")}
           onClick=${(ev) => { if (plainClick(ev)) { ev.preventDefault(); panelNav.close(`#/process/${enc(p.name)}`); } }}><${Icon} name="close" /></a></div>
-      <div class="ptitle"><span class=${`dot ${dot}`}><${Icon} name=${icon} /></span>
-        <div><span class="small muted">${entryWho(e, p.roleDefs)}</span><h2>${entryPhrase(e)}</h2></div></div>
+      <div class="ptitle"><div><span class="small muted">${entryWho(e, p.roleDefs)}</span><h2>${entryPhrase(e)}</h2></div></div>
     </div>
     <div class="pbody">
       <section><h3>${t("read.how")}</h3>
@@ -682,8 +387,7 @@ function StepPanel({ p, i, steps }) {
       <section><h3>${t("read.where")}</h3>
         ${step && html`<${PathRow} label=${t("read.stepFile")} path=${step.path} />`}
         <${PathRow} label=${t("read.procFile", { n: i + 1 })} path=${p.path} />
-        ${e.step && html`<p class="small muted">${steps ? (usedBy.length ? t("proc.usedIn", { list: usedBy.join(", ") }) : t("proc.usedNowhere")) : ""}${" "}
-          <a href="#/step/${enc(e.step)}">${t("act.editText")}</a></p>`}
+        ${e.step && html`<p class="small muted">${steps ? (usedBy.length ? t("proc.usedIn", { list: usedBy.join(", ") }) : t("proc.usedNowhere")) : ""}</p>`}
       </section>
     </div>
     <div class="pfoot">
@@ -754,69 +458,81 @@ function StartForm({ arg: name }) {
       <button class="btn quiet" onClick=${() => go("process", name)}>${t("act.cancel")}</button></div>`;
 }
 
-const LangSwitch = ({ lang, onLang }) => html`<div class="lang" role="group" aria-label=${t("lang.label")}>
-  ${LANGS.map((l) => html`<button type="button" class=${l === lang ? "on" : ""} aria-pressed=${l === lang} onClick=${() => onLang(l)}>${l.toUpperCase()}</button>`)}
+const LangSwitch = ({ lang, onLang }) => html`<div class="seg" role="group" aria-label=${t("lang.label")}>
+  ${LANGS.map((l) => html`<button type="button" class=${l === lang ? "on" : ""} aria-pressed=${l === lang} onClick=${() => onLang(l)}>${l === "ru" ? "Русский" : "English"}</button>`)}
 </div>`;
 
-function Settings({ lang, onLang }) {
+const Setting = ({ name, tone, children, action }) => html`<div class="setting"><strong>${name}</strong><span class=${tone || ""}>${children}</span>${action}</div>`;
+
+function Settings({ lang, onLang, theme, onTheme, off, onOff }) {
   const { data, error } = useData("/api/plugins");
+  const { data: cards, reload } = useData("/api/cards");
   const [err, setErr] = useState(null);
   const restart = attempt(async () => {
     if (!confirm(t("set.restartConfirm"))) return;
     await api("POST", "/api/restart");
     setTimeout(() => location.reload(), 2500);
   }, setErr);
+  const flip = attempt(async () => {
+    if (off === null && !confirm(t("sw.confirm"))) return;
+    onOff((await api("POST", "/api/switch", { on: off !== null })).off);
+  }, setErr);
+  const flipCards = attempt(async () => { await api("POST", "/api/cards", { on: !cards.on, lang }); await reload(); }, setErr);
+  const now = Date.now();
   return html`
-    <section class="head"><div><h1>${t("set.title")}</h1></div></section>
-    <section><h2>${t("set.language")}</h2><${LangSwitch} lang=${lang} onLang=${onLang} /></section>
-    <section><h2>${t("set.steps")}</h2><p><a href="#/steps">${t("set.allSteps")}</a></p></section>
+    <h1>${t("set.title")}</h1>
+    <${Err} msg=${err} />
     <section><h2>${t("set.plugins")}</h2>
       ${!data ? html`<${Loading} error=${error} />` : html`
-        <p class="muted small">${t("set.coreEvents")}: ${data.core.join(", ")}. ${t("set.adhoc")}</p>
-        <div class="scroll"><table class="tech">
-          <thead><tr><th>${t("set.plugin")}</th><th>${t("set.events")}</th><th>${t("set.actions")}</th><th>${t("set.watching")}</th><th>${t("set.lastError")}</th></tr></thead>
-          <tbody>${data.plugins.map((p) => html`<tr>
-            <td>${p.name}<div class="muted src"><code>${p.source}</code></div></td>
-            <td>${p.events.map((e) => `${p.name}.${e}`).join(", ")}</td>
-            <td>${p.actions.join(", ") || "—"}</td>
-            <td>${p.watches.length === 0 ? "—" : p.watches.map((w) => html`<div>${w.run === null
-              ? html`${t("set.trigger")} · ${(w.processes || []).map((n, i) => html`${i ? ", " : ""}<a href="#/process/${enc(n)}">${n}</a>`)} <span class="muted">${w.type}</span>`
-              : html`<a href="#/run/${enc(w.run)}">${runLabel(w.run)}</a> · ${w.entry}`} ${w.error && html`<span class="err">${w.error}</span>`}</div>`)}</td>
-            <td class="err">${p.lastError || "—"}${p.lastErrorAt && html`<div class="muted small">${moment(p.lastErrorAt, Date.now())}</div>`}</td>
-          </tr>`)}</tbody>
-        </table></div>`}
+        ${data.plugins.map((p) => html`<${Setting} name=${p.name} key=${p.name} tone=${p.lastError ? "you-text" : "ok-text"}>${p.lastError
+          ? t("set.lastErrorAt", { when: p.lastErrorAt ? moment(p.lastErrorAt, now) : "", error: p.lastError }) : t("set.works")}<//>`)}
+        <details class="fold"><summary>${t("set.tech")}</summary><div>
+          <p class="muted small">${t("set.coreEvents")}: ${data.core.join(", ")}. ${t("set.adhoc")}</p>
+          <div class="scroll"><table class="tech">
+            <thead><tr><th>${t("set.plugin")}</th><th>${t("set.events")}</th><th>${t("set.actions")}</th><th>${t("set.watching")}</th></tr></thead>
+            <tbody>${data.plugins.map((p) => html`<tr>
+              <td>${p.name}<div class="muted src"><code>${p.source}</code></div></td>
+              <td>${p.events.map((e) => `${p.name}.${e}`).join(", ")}</td>
+              <td>${p.actions.join(", ") || "—"}</td>
+              <td>${p.watches.length === 0 ? "—" : p.watches.map((w) => html`<div>${w.run === null
+                ? html`${t("set.trigger")} · ${(w.processes || []).map((n, i) => html`${i ? ", " : ""}<a href="#/process/${enc(n)}">${n}</a>`)} <span class="muted">${w.type}</span>`
+                : html`<a href="#/run/${enc(w.run)}">${runLabel(w.run)}</a> · ${w.entry}`} ${w.error && html`<span class="err">${w.error}</span>`}</div>`)}</td>
+            </tr>`)}</tbody>
+          </table></div></div></details>`}
     </section>
-    <section><h2>${t("set.service")}</h2><${Err} msg=${err} /><div class="acts"><button class="btn" onClick=${restart}>${t("set.restart")}</button></div></section>`;
+    <section><h2>${t("set.service")}</h2>
+      <${Setting} name=${t("set.processes")} action=${off !== undefined && html`<button class="btn" onClick=${flip}>${t(off === null ? "set.turnOff" : "sw.turnOn")}</button>`}>${off === undefined ? "" : t(off === null ? "set.isOn" : "set.isOff")}<//>
+      ${cards && html`<${Setting} name=${t("set.cards")} action=${html`<button class="btn" onClick=${flipCards}>${t(cards.on ? "set.turnOff" : "sw.turnOn")}</button>`}>${t(cards.on ? "set.cardsOn" : "set.cardsOff")}${cards.error
+        && html`<br /><span class="you-text">${t("set.lastErrorAt", { when: moment(cards.error.at, now), error: cards.error.text })}</span>`}<//>`}
+      <${Setting} name="flowd" action=${html`<button class="btn" onClick=${restart}>${t("set.restart")}</button>`}>${t("set.flowdWorks")}<//>
+    </section>
+    <section><h2>${t("set.view")}</h2>
+      <${Setting} name=${t("theme.label")} action=${theme && html`<button class="btn" onClick=${() => onTheme(null)}>${t("theme.auto")}</button>`}>${theme ? t(`theme.${theme}`) : t("theme.system")}<//>
+      <${Setting} name=${t("set.language")} action=${html`<${LangSwitch} lang=${lang} onLang=${onLang} />`}><//>
+    </section>`;
 }
 
-/** The one switch for everything: off pauses every running run and stops agents mid-step; asked first. */
-function FlowsSwitch({ off, onChange }) {
-  const [busy, setBusy] = useState(false);
-  const flip = async () => {
-    if (off === undefined || busy) return;
-    if (off === null && !confirm(t("sw.confirm"))) return;
-    setBusy(true);
-    try { onChange((await api("POST", "/api/switch", { on: off !== null })).off); } catch (e) { alert(e.message); } finally { setBusy(false); }
-  };
-  return html`<button class=${`switch ${off === null ? "is-on" : "is-off"}`} role="switch" aria-checked=${off === null} aria-label=${t("sw.label")}
-    disabled=${off === undefined || busy} onClick=${flip}><span class="knob"></span>${off === null ? t("sw.on") : t("sw.off")}</button>`;
+/** Day and night on a wide screen, one button on a phone (style.css shows one of them). */
+function ThemeSwitch({ theme, onTheme }) {
+  const shown = theme || systemTheme();
+  const other = shown === "dark" ? "light" : "dark";
+  return html`<div class="seg theme" role="group" aria-label=${t("theme.label")}>${["light", "dark"].map((x) => html`<button type="button" class=${x === shown ? "on" : ""}
+      aria-pressed=${x === shown} onClick=${() => onTheme(x)}><${Icon} name=${x === "light" ? "sun" : "moon"} size=${18} />${t(`theme.${x}`)}</button>`)}</div>
+    <button type="button" class="theme1" aria-label=${t(other === "dark" ? "theme.toDark" : "theme.toLight")} onClick=${() => onTheme(other)}><${Icon} name=${other === "dark" ? "moon" : "sun"} /></button>`;
 }
 
-const MARK = html`<svg class="mark" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-  <rect width="32" height="32" rx="7" fill="currentColor" />
-  <path d="M8.5 22.5C8.5 13 23.5 19 23.5 9.5" fill="none" stroke="var(--bg)" stroke-width="2.6" stroke-linecap="round" />
-  <circle cx="8.5" cy="22.5" r="3.2" fill="var(--bg)" /><circle cx="23.5" cy="9.5" r="3.2" fill="#8aa6ff" /></svg>`;
-
-const PAGES = { runs: Now, run: Run, processes: Processes, process: ProcessView, start: StartForm, steps: Steps, step: StepEditor, settings: Settings, plugins: Settings };
-const TAB = { runs: "now", run: "now", processes: "processes", process: "processes", start: "processes", settings: "settings", plugins: "settings", steps: "settings", step: "settings" };
+// runs and processes lay their own list beside the page; the rest is one column
+const PAGES = { runs: Now, processes: Processes, process: Processes, run: Run, start: StartForm, settings: Settings, plugins: Settings };
+const SPLIT = new Set([Now, Processes]);
+const TAB = { runs: "now", run: "now", processes: "processes", process: "processes", start: "processes", settings: "settings", plugins: "settings" };
 const NAV = [["now", "#/runs"], ["processes", "#/processes"], ["settings", "#/settings"]];
 
 function pageTitle(page, arg, runs) {
-  if (page === "run" && arg) {
+  if ((page === "run" || page === "runs") && arg) {
     const r = (runs || []).find((x) => x.id === arg);
     return (r && runTitle(r)) || runLabel(arg);
   }
-  if ((page === "process" || page === "start" || page === "step") && arg) return arg;
+  if ((page === "process" || page === "start") && arg) return arg;
   return t(`nav.${TAB[page] || "now"}`);
 }
 
@@ -836,6 +552,8 @@ function App() {
     try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...set])); } catch { /* private window: the choice lasts this visit */ }
     setHidden(set);
   };
+  const [theme, setThemeState] = useState(savedTheme);
+  const onTheme = (x) => { setTheme(x); setThemeState(x); };
   const tab = TAB[page] || "now";
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -847,20 +565,22 @@ function App() {
     setLang(l);
     try { localStorage.setItem(LANG_KEY, l); } catch { /* private window: the choice lasts this visit */ }
     setLangState(l);
+    // the cards are written by flowd: it has to know the language; a failure shows in Settings with the next card
+    api("POST", "/api/cards", { lang: l }).catch(() => {});
   };
   const Page = PAGES[page] || PAGES.runs;
-  // the language is not in the key: switching it re-renders the page without dropping an editor's edits
+  const page1 = html`<${Page} arg=${arg} sub=${sub} rest=${rest} lang=${lang} onLang=${onLang} theme=${theme} onTheme=${onTheme} off=${off} onOff=${setOffNow}
+    hidden=${hidden} onHidden=${onHidden} key=${SPLIT.has(Page) ? TAB[page] || "now" : `${page}/${arg || ""}`} />`;
   return html`
-    <header class="top"><div class="wrap topin">
-      <a class="logo" href="#/runs">${MARK}<span>flows</span></a>
-      <nav class="nav" aria-label=${t("nav.label")}>${NAV.map(([k, href]) => html`<a href=${href} class=${tab === k ? "on" : ""}
-        aria-current=${tab === k ? "page" : undefined}>${t(`nav.${k}`)}${k === "now" && waiting > 0 ? html`<span class="count">${waiting}</span>` : ""}</a>`)}</nav>
-      <${FlowsSwitch} off=${off} onChange=${setOffNow} />
-      <${LangSwitch} lang=${lang} onLang=${onLang} />
-    </div></header>
-    ${off ? html`<div class="offbar" role="status"><div class="wrap offin"><span>${t("sw.bar", { when: moment(off, Date.now()) })}</span>
-      <button class="btn" onClick=${() => api("POST", "/api/switch", { on: true }).then((r) => setOffNow(r.off), (e) => alert(e.message))}>${t("sw.turnOn")}</button></div></div>` : ""}
-    <main class="wrap page"><${Page} arg=${arg} sub=${sub} rest=${rest} lang=${lang} onLang=${onLang} hidden=${hidden} onHidden=${onHidden} key=${`${page}/${arg || ""}/${sub === "step" ? "" : sub || ""}`} /></main>`;
+    <header class="top">
+      <a class="logo" href="#/runs">flows</a>
+      <nav class="nav" aria-label=${t("nav.label")}>${NAV.map(([k, href]) => html`<a href=${href} aria-current=${tab === k ? "page" : undefined}>${t(`nav.${k}`)}${k === "now" && waiting > 0 ? html`<span class="count">${waiting}</span>` : ""}</a>`)}</nav>
+      <${ThemeSwitch} theme=${theme} onTheme=${onTheme} />
+      <a class="btn startbtn" href="#/processes">${t("now.start")}</a>
+    </header>
+    ${off ? html`<div class="offbar" role="status"><span>${t("sw.bar", { when: moment(off, Date.now()) })}</span>
+      <button class="btn" onClick=${() => api("POST", "/api/switch", { on: true }).then((r) => setOffNow(r.off), (e) => alert(e.message))}>${t("sw.turnOn")}</button></div>` : ""}
+    ${SPLIT.has(Page) ? page1 : html`<main class="page">${page1}</main>`}`;
 }
 
 render(html`<${App} />`, document.getElementById("app"));

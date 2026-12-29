@@ -1160,7 +1160,25 @@ export class Flowd {
       if (!a || "error" in a || a.name !== adapter) return;
       this.background(Promise.resolve(a.chat.post(m.address, { text }, a.ctx)).catch((e) => this.plugins.fault(adapter, e)));
     };
-    if (TERMINAL.includes(root.status)) return reply(`${root.id} has ended`);
+    const why = await this.toAgent(root, m.text, m.from, (id) => `${m.from} wrote in the run's ${adapter} conversation (${id}):`,
+      `${m.from} reads ${adapter}, not this terminal: when you answer, answer with \`flow say "…"\`. A go-ahead needs no answer — just carry on.`);
+    if (why) reply(why);
+  }
+
+  /** `POST /api/runs/:id/message`: what the person wrote on the run's page goes to its agent like a messenger's message. */
+  message(id: string, text: string): Promise<{ run: string } | { error: string }> {
+    return this.enqueue(async () => {
+      const run = this.store.getRun(id);
+      if (!run) return { error: `no run ${id}` };
+      const why = await this.toAgent(this.rootOf(run), text, "the person", (top) => `The person wrote on the run's page in flows (${top}):`,
+        "Answer here as usual. A go-ahead needs no answer — just carry on.");
+      return why ? { error: why } : { run: id };
+    });
+  }
+
+  /** Queues a person's message for the agent of the step the stack is on; returns why it could not. */
+  private async toAgent(root: RunState, text: string, from: string, head: (run: string) => string, where: string): Promise<string | undefined> {
+    if (TERMINAL.includes(root.status)) return `${root.id} has ended`;
     let top = root;
     for (let c = this.childOf(top); c; c = this.childOf(top)) top = c;
     const cur = this.currentEntry(top);
@@ -1172,25 +1190,26 @@ export class Flowd {
     // else any agent the run has
     const role = onStep ?? this.lastAgent(top) ?? Object.keys(top.roles).find(has);
     if (!role) {
-      const where = top.status !== "running" ? `it is ${top.status}` : `it is at ${cur?.id ?? "nothing"} (${cur?.kind ?? "no step"})`;
-      return reply(`${top.id} has no agent yet: ${where}. Write again once one has started`);
+      const at = top.status !== "running" ? `it is ${top.status}` : `it is at ${cur?.id ?? "nothing"} (${cur?.kind ?? "no step"})`;
+      return `${top.id} has no agent yet: ${at}. Write again once one has started`;
     }
     // stopped for the person at an agent's step (it failed, it ran out of retries): what they write is their answer
     // to that, so the step opens again and the agent reads the message before the step's own line
     const reopens = top.status === "needs-human" && cur?.kind === "agent" && cur.role === role && Boolean(top.roles[role]) ? cur.id : undefined;
     const off = onStep ? ""
-      : reopens ? `\n↳ The run had stopped at ${reopens} for ${m.from}; this message opens the step again: carry on with it as they say, and close it with flow done or flow failed.`
+      : reopens ? `\n↳ The run had stopped at ${reopens} for ${from}; this message opens the step again: carry on with it as they say, and close it with flow done or flow failed.`
       : `\n↳ The run is ${top.status === "running" ? "" : `${top.status} `}at ${cur?.id ?? "no step"}${top.status === "running" ? ", not a step of yours" : ""}: answer, and do not run flow done or flow failed for it.`;
     // the agent is told plainly where the person is, or it answers in a terminal nobody reads; not that it
     // must answer: a go-ahead needs none, and a forced "ok, going on" is noise
     this.store.enqueue(top.id, role,
-      `${m.from} wrote in the run's ${adapter} conversation (${top.id}):\n${m.text}\n↳ ${m.from} reads ${adapter}, not this terminal: when you answer, answer with \`flow say "…"\`. A go-ahead needs no answer — just carry on.${off}`,
+      `${head(top.id)}\n${text}\n↳ ${where}${off}`,
       null, this.now(), true);
     if (reopens) {
       const r = await this.apply(top.id, { kind: "retry", entry: reopens });
       if (r.error) this.log(`${top.id}: a message did not reopen ${reopens}: ${r.error}`);
     }
     void this.flush();
+    return undefined;
   }
 
   /** The role whose agent step started last in this iteration and whose session is still bound. */

@@ -262,6 +262,12 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       }
       return submit({ type: "run.start", data: { process: b.process, bind: b.bind ?? {}, vars: b.vars ?? {}, inner: b.inner }, source: "ui" });
     }],
+    ["POST", /^\/api\/runs\/([^/]+)\/message$/, async ([id], b) => {
+      if (typeof b.text !== "string" || !b.text.trim()) throw new HttpError(400, { error: "text is required" });
+      const r = await f.message(id, b.text.trim());
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
     ["POST", /^\/api\/skip$/, (_p, b) => submit({ type: "entry.skip", run: typeof b.run === "string" && b.run ? b.run : undefined, data: { session: b.session, note: b.note }, source: "cli" })],
     ["GET", /^\/api\/runs\/([^/]+)$/, ([id]) => {
       const d = f.runDetail(id);

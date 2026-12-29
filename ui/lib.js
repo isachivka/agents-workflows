@@ -1,5 +1,6 @@
 import { html, useState, useEffect, useCallback } from "./vendor/preact-htm.js";
 import { coalesce } from "./coalesce.js";
+import { t } from "./text.js";
 
 export const enc = encodeURIComponent;
 
@@ -70,7 +71,7 @@ export function useRoute() {
 }
 
 export const go = (...parts) => { location.hash = `#/${parts.map(enc).join("/")}`; };
-/** Runs an action. A failure goes to `onError` to be shown inline; without one (the editors), to alert(). */
+/** Runs an action. A failure goes to `onError` to be shown inline; without one, to alert(). */
 export const attempt = (fn, onError) => {
   let busy = false; // a double click must not post twice
   return async (...args) => {
@@ -90,8 +91,6 @@ export const attempt = (fn, onError) => {
 export const focus = (sid, onError) => attempt(() => api("POST", `/api/sessions/${enc(sid)}/focus`), onError);
 export const isUrl = (v) => /^https?:\/\//.test(String(v));
 export const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== null));
-// selected on the option itself: the lists arrive after the <select> first renders
-export const options = (items, value) => items.map((x) => html`<option value=${x} selected=${x === value}>${x}</option>`);
 export const sessionLabel = (s) => `${s.workspace} / ${s.name || s.title || s.id.slice(0, 8)}`;
 
 const PATHS = {
@@ -109,9 +108,13 @@ const PATHS = {
   translate: html`<path d="M4 5h9M8.5 3v2M6 5c1 4 4 7 7 8" /><path d="M11 5c-1 4-4 7-7 8" /><path d="M13 21l4-9 4 9M14.5 18h5" />`,
   copy: html`<rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a1 1 0 0 1 1-1h10" />`,
   nest: html`<rect x="3" y="3" width="18" height="18" rx="3" /><rect x="8" y="8" width="8" height="8" rx="2" />`,
+  sun: html`<circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />`,
+  moon: html`<path d="M20 14.4A8.8 8.8 0 0 1 9.6 4a8.8 8.8 0 1 0 10.4 10.4z" />`,
   shell: html`<path d="M4 17l6-6-6-6" /><path d="M12 19h8" />`,
 };
 export const Icon = ({ name, size = 20 }) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none"
   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
 
 export const Err = ({ msg }) => (msg ? html`<p class="err-box" role="alert">${msg}</p>` : null);
+
+export const Loading = ({ error }) => (error ? html`<p class="err-box">${error.message}</p>` : html`<p class="muted">${t("loading")}</p>`);

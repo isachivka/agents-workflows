@@ -1,0 +1,158 @@
+// What a run shows wherever it is shown: its card, what it needs from the person with the buttons for it, the
+// box to write to its agent, and its steps as dots.
+import { html, useState } from "./vendor/preact-htm.js";
+import { api, useData, attempt, focus, enc, Icon, Err } from "./lib.js";
+import { issueUrl, prUrl, repoName, slackUrl } from "./pr.js";
+import { t, getLang, describeRun, situation, currentEntry, headline, progress, waitingSince, duration, runTitle, runLabel, agentRole } from "./text.js";
+
+export const isOpen = (r) => r.status !== "done" && r.status !== "stopped";
+
+/** A run without a title: "Daily errors · 20.10 06:00" (flowd's name), plus "· round 2" once a repeating run is past its first round. */
+export const runName = (r) => `${r.name || runLabel(r.id)}${r.iteration > 1 ? ` · ${t("run.round", { n: r.iteration })}` : ""}`;
+
+/** The session of the agent on the current step. */
+export const stepSession = (r) => { const cur = currentEntry(r); return cur && cur.role && cur.role !== "human" ? r.roles[cur.role] : null; };
+
+/** The round and attempt a Done was clicked on: a second click arrives too late and is refused, not counted for the next round. */
+export const pinned = (r) => ({ iteration: r.iteration, attempt: r.currentAttempt ?? undefined });
+
+
+/** The steps as dots on a line: behind, here, ahead. */
+export function Dots({ r, big }) {
+  const p = progress(r);
+  const you = r.needsYou ? " you" : "";
+  return html`<span class=${`dots${big ? " big" : ""}`} role="img" aria-label=${t("now.stepOf", { i: p.i, n: p.n })}>${p.segs.map((s) => html`<i class=${s === "cur" ? `cur${you}` : s}></i>`)}</span>`;
+}
+
+/** The goal and where the work stands, as the model put them; nothing while there is no card. */
+export function CardLines({ card, done }) {
+  if (!card) return null;
+  return html`<dl class="goal"><dt>${t("card.goal")}</dt><dd>${card.goal}</dd><dt>${t("card.now")}</dt><dd>${card.now}</dd>
+    ${done && card.done && html`<dt>${t("card.done")}</dt><dd>${card.done}</dd>`}</dl>`;
+}
+
+/** The agent's own last words, or why the run stopped. */
+export function Said({ r }) {
+  const s = situation(r);
+  const stopped = s === "failed" || s === "stopped";
+  const text = stopped ? r.reason : r.said;
+  if (!s || !text) return null;
+  const role = agentRole(r);
+  return html`<div class="said"><span>${stopped ? t("said.reason") : role ? t("said.role", { role }) : t("said.agent")}</span><p>${text}</p></div>`;
+}
+
+/** Links to the work itself: the PR, the thread, the issue. */
+export function WorkLinks({ r }) {
+  const link = (url, text) => url && html`<a class="tl-link" href=${url} target="_blank" rel="noreferrer">${text}<${Icon} name="external" size=${16} /></a>`;
+  return html`${link(prUrl(r.vars), t("link.pr"))}${link(slackUrl(r.vars), t("act.openSlack"))}${link(issueUrl(r.vars), r.vars.issue || t("act.openIssue"))}`;
+}
+
+// a run waits for someone (a review, a merge) and has an agent that can nudge them
+const canPing = (r) => r.status === "running" && Boolean(r.waitingOn) && Object.values(r.roles).some(Boolean);
+
+// a finished run's agent whose session is gone (the last step closed it): its conversation can come back
+export const goneAgents = (r, sessions) => (sessions && !isOpen(r)
+  ? r.resumable.filter((role) => r.roles[role] && !sessions.some((x) => x.id === r.roles[role])) : []);
+
+/** What the person can do about the run now, the likeliest first: each `{title, why, href | go}`. */
+function choices(r, sessions, post) {
+  const cur = currentEntry(r);
+  const s = situation(r);
+  const sid = stepSession(r);
+  const pr = prUrl(r.vars);
+  const path = cur ? `/entries/${enc(cur.id)}` : "";
+  const terminal = sid && { title: t("act.openTerminal"), why: t("why.openTerminal", { role: cur.role }), go: (setErr) => focus(sid, setErr)() };
+  const openPr = pr && { title: t("act.openPrShort"), why: t("why.openPr"), href: pr };
+  const stop = { title: t("act.stop"), why: t("why.stop"), go: post("/stop"), ask: t("confirm.stop", { run: runLabel(r.id) }) };
+  const list = (...xs) => xs.filter(Boolean);
+  if (s === "agentAsks") {
+    const { link } = headline(r);
+    if (r.review && terminal) return [{ ...terminal, title: t("act.openReview"), why: t("why.openReview") }];
+    return list(link && { title: t("act.openPage"), why: t("why.openPage"), href: link }, terminal);
+  }
+  if (s === "human") return list(openPr, !r.waitingOn && { title: t("act.done"), why: t("why.done"), go: post(`${path}/done`, pinned(r)) });
+  if (s === "failed" || s === "stopped") {
+    return list({ title: t("act.retry"), why: t("why.retry"), go: post(`${path}/retry`) }, terminal,
+      cur && cur.kind === "agent" && { title: t("act.respawn"), why: t("why.respawn"), go: post(`/roles/${enc(cur.role)}/respawn`), ask: t("confirm.respawn", { role: cur.role }) }, stop);
+  }
+  if (!isOpen(r)) {
+    const gone = goneAgents(r, sessions);
+    return gone.map((role) => ({ title: gone.length > 1 ? t("act.restoreOf", { role }) : t("act.restore"), why: t("why.restore"), go: post(`/roles/${enc(role)}/restore`) }));
+  }
+  if (s === "nest") return [];
+  return list(canPing(r) && { title: t("act.ping"), why: t("why.ping"), go: post("/ping"), sent: t("act.pinged") },
+    r.status === "paused" ? { title: t("act.resume"), why: t("why.resume"), go: post("/resume") }
+      : r.status === "running" && { title: t("act.pause"), why: t("why.pause"), go: post("/pause") }, stop);
+}
+
+export function Choices({ r }) {
+  const [err, setErr] = useState(null);
+  const [sent, setSent] = useState(null);
+  const { data: sessions } = useData(isOpen(r) ? null : "/api/sessions", false);
+  const post = (path, body = {}) => () => api("POST", `/api/runs/${enc(r.id)}${path}`, body);
+  const cur = currentEntry(r);
+  const items = choices(r, sessions, post);
+  const run = (c) => attempt(async () => {
+    if (c.ask && !confirm(c.ask)) return;
+    setSent(null);
+    await c.go(setErr);
+    if (c.sent) setSent(c.sent);
+  }, setErr);
+  const inside = (c) => html`<strong>${c.title}</strong><span>${c.why}</span>`;
+  return html`
+    ${situation(r) === "nest" && html`<div class="nest"><${NestPicker} r=${r} cur=${cur} setErr=${setErr} /></div>`}
+    ${items.length > 0 && html`<div class=${`choices${r.needsYou ? " you" : ""}`}>${items.map((c) => (c.href
+      ? html`<a href=${c.href} target="_blank" rel="noreferrer" key=${c.title}>${inside(c)}</a>`
+      : html`<button type="button" onClick=${run(c)} key=${c.title}>${inside(c)}</button>`))}</div>`}
+    <${Err} msg=${err} />
+    ${sent && html`<p class="sent" role="status">${sent}</p>`}`;
+}
+
+/** The person's own words to the agent: the same as a reply in the run's messenger conversation. */
+export function WriteBox({ r }) {
+  const [text, setText] = useState("");
+  const [err, setErr] = useState(null);
+  const [sent, setSent] = useState(false);
+  if (!isOpen(r) || r.status === "queued" || !(Object.values(r.roles).some(Boolean) || (r.asleep || []).length)) return null;
+  const send = attempt(async () => {
+    if (!text.trim()) return;
+    await api("POST", `/api/runs/${enc(r.id)}/message`, { text });
+    setText("");
+    setSent(true);
+  }, setErr);
+  return html`<form class="write" onSubmit=${(e) => { e.preventDefault(); send(); }}>
+    <label>${t("write.label")}<textarea rows="2" value=${text} onInput=${(e) => { setText(e.target.value); setSent(false); }}
+      onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}></textarea></label>
+    <${Err} msg=${err} />
+    ${text.trim() && html`<button class="btn" type="submit">${t("write.send")}</button>`}
+    ${sent && html`<p class="sent" role="status">${t("write.sent")}</p>`}
+  </form>`;
+}
+
+const shortText = (s) => { const one = s.split(/(?<=[.!?])\s/)[0]; return one.length > 70 ? `${one.slice(0, 67)}…` : one; };
+
+/** A run waits on a bare inner: pick the process to run there on that agent, or skip the step. */
+function NestPicker({ r, cur, setErr }) {
+  const { data } = useData("/api/processes", false);
+  const [pick, setPick] = useState("");
+  // only what can take this agent: a role named like the inner's, or a single role (as flowd picks)
+  const list = (data || []).filter((p) => p.valid && !p.repeat && (p.roles.includes(cur.role) || p.roles.length === 1));
+  const chosen = pick || (list[0] ? list[0].name : "");
+  const start = attempt(() => api("POST", `/api/runs/${enc(r.id)}/nest`, { process: chosen }), setErr);
+  const skip = attempt(() => api("POST", `/api/runs/${enc(r.id)}/entries/${enc(cur.id)}/skip`, { note: t("nest.skipNote") }), setErr);
+  return html`<label class="field small">${t("nest.pick")}
+      <select onChange=${(e) => setPick(e.target.value)}>${list.map((p) => html`<option value=${p.name} selected=${p.name === chosen}>${p.name}${p.description ? ` — ${shortText(p.description)}` : ""}</option>`)}</select></label>
+    <button class="btn primary" disabled=${!chosen} onClick=${start}>${t("nest.start", { role: cur.role })}</button>
+    <button class="btn quiet" onClick=${skip}>${t("nest.skip")}</button>`;
+}
+
+
+/** The line over a run's headline: what kind of wait it is, the run's name, its process, for how long. */
+export function RunLine({ r, now, named }) {
+  const h = headline(r);
+  const cur = currentEntry(r);
+  const since = r.needsYou ? waitingSince(r) : r.agentWait ? r.agentWait.since : cur && cur.startedAt;
+  return html`<p class="runline"><strong class=${r.needsYou ? "you-text" : isOpen(r) ? "" : "ok-text"}>${h.kind}</strong>
+    ${named && html`<span title=${r.vars.title}>${runTitle(r) || runName(r)}</span>`}<span>${[r.label, repoName(r.vars)].filter(Boolean).join(" · ")}</span>
+    ${isOpen(r) && since ? html`<span>${r.needsYou ? t("now.waitedFor", { d: duration(now - since) }) : duration(now - since)}</span>` : ""}</p>`;
+}

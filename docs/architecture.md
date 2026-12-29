@@ -44,12 +44,13 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `src/install.ts` | `flow install`: launchd plist, hooks, skill links. |
 | `plugins/gh.ts` | The built-in GitHub plugin. |
 | `plugins/telegram.ts` | The built-in Telegram chat adapter: a topic per run in a group, on grammY. |
-| `ui/index.html`, `ui/app.js`, `ui/style.css` | The web UI: plain browser JavaScript, no build. `app.js` holds the shell and screens. |
+| `ui/index.html`, `ui/app.js`, `ui/style.css` | The web UI: plain browser JavaScript, no build. `app.js` holds the shell and the run, process, start and settings pages. |
+| `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, the steps as dots. |
+| `ui/theme.js` | Day, night, or as the system; the choice stays in the browser. |
 | `ui/text.js` | Every UI string in English and Russian, and the rules that turn a run into words. Tested by `test/ui-text.test.ts`. |
 | `ui/lib.js` | Fetching, live data, routing and icons. |
-| `ui/editors.js` | The process and step editors. |
 | `ui/icons/`, `ui/favicon.ico`, `ui/manifest.webmanifest` | App icons, the attention favicon and the web manifest. |
-| `ui/vendor/fonts/` | The Onest font (OFL). |
+| `ui/vendor/fonts/` | The IBM Plex Sans and Mono fonts (OFL). |
 | `scripts/icons.sh` | Regenerates the raster icons from the SVGs (needs `rsvg-convert` and ImageMagick). |
 | `scripts/ui-preview.ts` | Runs a throwaway flowd with generic data and a fake agterm on port 7421, for looking at the UI. |
 | `ui/vendor/preact-htm.js` | Preact and htm, vendored as one ES module. |

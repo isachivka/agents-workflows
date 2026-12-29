@@ -400,7 +400,7 @@ test("every file the real index.html, manifest and stylesheet point at exists in
     ...[...css.matchAll(/url\(\/([^)]+)\)/g)].map((m) => m[1]),
     ...manifest.icons.map((i: { src: string }) => i.src.slice(1)),
   ];
-  for (const must of ["icons/favicon.svg", "favicon.ico", "icons/apple-touch-icon.png", "manifest.webmanifest", "vendor/fonts/onest-cyrillic.woff2"]) {
+  for (const must of ["icons/favicon.svg", "favicon.ico", "icons/apple-touch-icon.png", "manifest.webmanifest", "vendor/fonts/ibm-plex-sans-cyrillic-400.woff2"]) {
     assert.ok(refs.includes(must), `${must} is not linked`);
   }
   assert.deepEqual(refs.filter((r) => !existsSync(join(ui, r))), []);
@@ -541,5 +541,21 @@ test("POST /api/say needs text and answers a refusal with 409", async () => {
   const r = await s.call("POST", "/api/say", { session: "S1", text: "x" });
   assert.equal(r.status, 409);
   assert.match(r.body.error, /no chat is set up/);
+  await s.close();
+});
+
+test("a message from the run's page is typed into its agent; an ended run or one without an agent refuses it", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  await s.call("POST", "/api/runs", { process: "p" });
+  await settle(s.f);
+  assert.equal((await s.call("POST", "/api/runs/p%231/message", { text: " " })).status, 400);
+  assert.equal((await s.call("POST", "/api/runs/p%239/message", { text: "x" })).status, 409);
+  assert.deepEqual((await s.call("POST", "/api/runs/p%231/message", { text: "Use the red one\n" })).body, { run: "p#1" });
+  s.clock.t += 60_000;
+  await settle(s.f);
+  assert.ok(s.agterm.calls.some((c) => c.includes("The person wrote on the run's page in flows (p#1):\nUse the red one\n↳ Answer here as usual.")), s.agterm.calls.join("\n"));
+  await s.call("POST", "/api/runs/p%231/stop");
+  const gone = await s.call("POST", "/api/runs/p%231/message", { text: "x" });
+  assert.deepEqual([gone.status, gone.body.error], [409, "p#1 has ended"]);
   await s.close();
 });

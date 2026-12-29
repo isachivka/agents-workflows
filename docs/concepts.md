@@ -252,7 +252,7 @@ topics), each run can have a conversation with the person, opened by its first m
 
 ## Flows off
 
-One switch for everything, in the UI's header and as `flow off` / `flow on`, for when everything must stop at
+One switch for everything, in the UI's Settings and as `flow off` / `flow on`, for when everything must stop at
 once. It holds across a flowd restart, and each flowd has its own.
 
 - **Off.** Every running run pauses, marked as the switch's; an agent mid-turn gets Esc (it ends the turn and
@@ -274,7 +274,7 @@ English. Claude Haiku writes it from the agent's conversation. It only writes te
 decide whether a run waits for the person, word the question or offer answers. Next to the card flowd keeps
 the end of the agent's last message, verbatim.
 
-- **Off until switched on** (`POST /api/cards {"on": true}`): the text of the runs' conversations goes to the
+- **Off until switched on** (the UI's Settings, or `POST /api/cards {"on": true}`): the text of the runs' conversations goes to the
   model, through `claude -p` with your own login, with no tools, hooks, MCP servers or saved session.
 - **When:** the agent ended a turn, 20 seconds later (a second, when the run then waits for the person).
   Reading the UI or the API never starts one. Nothing new in the conversation: the model is not asked.
@@ -283,7 +283,7 @@ the end of the agent's last message, verbatim.
   or system text. The model gets them with the previous card.
 - **Which conversation:** the Claude session that last ran `flow show`, `done`, `failed` or `wait` in the
   role's terminal. Codex agents and sessions outside flows have no card.
-- **Another language** translates the cards that exist; no conversation is read again.
+- **Another language** (the UI's own language, sent when you switch it) translates the cards that exist; no conversation is read again.
 - **A failure** keeps the old card and never holds the run; `GET /api/cards` says what went wrong.
 
 ## clear and compact
