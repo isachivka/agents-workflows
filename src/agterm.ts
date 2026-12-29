@@ -52,7 +52,22 @@ export interface Terminal {
   spawnBeside?(o: SpawnOpts, beside: string): Promise<string>;
   /** closes the session and what runs in it (hibernate; zmx: `zmx kill`) */
   close?(session: string): Promise<void>;
+  /** shows a document or a diff over the session for the person to annotate, and returns the review's id; agterm only */
+  openReview?(session: string, o: ReviewOpts): Promise<string>;
+  /** waits until the review ends, however long; rejects when that cannot be told (ask again) or on `signal` */
+  reviewResult?(id: string, signal: AbortSignal): Promise<ReviewResult>;
+  /** closes an open review, its notes included */
+  cancelReview?(id: string): Promise<void>;
 }
+
+/** What a review shows: a file, or a diff taken in `cwd` (revisions and paths as `git diff` takes them). */
+export interface ReviewOpts { title: string; file?: string; diff?: { cwd: string; revs: string[]; paths: string[] }; cards?: string }
+
+/** How a review ended. `lost`: agterm does not know it (it keeps the newest 32 answers). */
+export type ReviewResult =
+  | { outcome: "submitted"; by: string; notes: unknown[]; replies: unknown[] }
+  | { outcome: "cancelled" }
+  | { outcome: "lost" };
 
 export interface Agterm extends Terminal {
   spawnBeside(o: SpawnOpts, beside: string): Promise<string>;
@@ -298,6 +313,44 @@ export function realAgterm(
       } catch {
         // the session is selected; failing to raise the app is no reason to report an error
       }
+    },
+    async openReview(session, o) {
+      const { id, pane } = paneOf(session);
+      // the agent's own pane: in a split the other one belongs to another agent
+      const split = pane.length ? pane : (await a.tree()).some((s) => s.id === `${id}:right`) ? ["--pane", "left"] : [];
+      const what = o.diff ? ["--diff", ...o.diff.revs, ...(o.diff.paths.length ? ["--", ...o.diff.paths] : [])] : [o.file!];
+      let out: string;
+      try {
+        out = await run(bin, ["review", "open", "--target", id, ...split, `--title=${o.title}`, ...(o.cards ? ["--cards", o.cards] : []), ...what], undefined, o.diff ? { cwd: o.diff.cwd } : {});
+      } catch (e) {
+        if (/unexpected argument|unknown subcommand/i.test((e as Error).message)) throw new Error("this agterm has no reviews: update agterm, or ask on a page with `flow ask`");
+        throw e;
+      }
+      const review = out.trim();
+      if (!/^[\w-]+$/.test(review)) throw new Error(`agtermctl review open: no id in ${review.slice(0, 200)}`);
+      return review;
+    },
+    reviewResult(id, signal) {
+      return new Promise((resolve, reject) => {
+        const child = execFile(bin, ["review", "result", id, "--wait", "--json"], { signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+          const code = err ? (err as { code?: unknown }).code : 0;
+          if (code !== 0 && code !== 2) {
+            const why = `${stdout}${stderr}`.trim() || err!.message;
+            return /no such review/i.test(why) ? resolve({ outcome: "lost" }) : reject(new Error(`agtermctl review result: ${why}`));
+          }
+          let r: { outcome?: unknown; by?: unknown; notes?: unknown; replies?: unknown };
+          try { r = JSON.parse(String(stdout)); } catch { return reject(new Error("agtermctl review result: its answer is not JSON")); }
+          // both the exit code and the word: a cancelled review must never pass for an answer
+          if (code === 2 || r?.outcome === "cancelled") return resolve({ outcome: "cancelled" });
+          if (r?.outcome !== "submitted") return reject(new Error(`agtermctl review result: unknown outcome ${String(r?.outcome)}`));
+          resolve({ outcome: "submitted", by: typeof r.by === "string" ? r.by : "", notes: Array.isArray(r.notes) ? r.notes : [], replies: Array.isArray(r.replies) ? r.replies : [] });
+        });
+        child.stdin?.on("error", () => {});
+        child.stdin?.end();
+      });
+    },
+    async cancelReview(id) {
+      await run(bin, ["review", "cancel", id]);
     },
     async text(session) {
       const { id, pane } = paneOf(session);

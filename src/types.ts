@@ -176,6 +176,9 @@ export type Answer = { choice: string[] } & Record<string, string | string[]>;
 /** `token` is the listener's link key, or flowd's id for a plugin's page; `adapter` names that plugin. */
 export interface Question { token: string; run: string; entry: string; iteration: number; role: string; url: string; created: number; answer?: Answer; answered?: number; draft?: Answer; adapter?: string; closed?: number }
 
+/** A review an agent opened for the person in agterm (`flow review`). */
+export interface Review { id: string; run: string; entry: string; iteration: number; role: string; note: string; created: number }
+
 export interface Asleep { agent: "claude" | "codex"; conversation: string; cwd: string; since: number }
 
 export type SessionStatus = "active" | "completed" | "idle" | "blocked" | "closed";

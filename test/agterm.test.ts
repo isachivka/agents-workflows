@@ -361,3 +361,43 @@ test("inputBox through the pane's zmx daemon: the draft, its caret, whether the 
   assert.equal((await read(box(G + "a note", "  more"), 2, 2))!.atEnd, false);
   assert.equal(await read(box(G + "a note"), 8, 2, true), null);
 });
+
+/** An agtermctl for reviews: logs its directory and arguments, answers from the environment. */
+function fakeReviews(body: string) {
+  const dir = mkdtempSync(join(tmpdir(), "flows-review-"));
+  const bin = join(dir, "agtermctl"), log = join(dir, "log");
+  writeFileSync(bin, `#!/bin/sh
+case "$1" in tree) echo '{"result":{"tree":{"workspaces":[{"sessions":[{"id":"S1"},{"id":"S3","hasSplit":true}]}]}}}'; exit 0 ;; window) exit 1 ;; esac
+{ pwd; printf '[%s]' "$@"; echo; } >> '${log}'
+${body}
+`);
+  chmodSync(bin, 0o755);
+  return { a: realAgterm(bin, 0), dir, last: () => readFileSync(log, "utf8").trim().split("\n").slice(-2) };
+}
+
+test("a review opens over the agent's own pane, a diff in its directory with paths after --", async () => {
+  const f = fakeReviews("echo 4C16-A");
+  assert.equal(await f.a.openReview!("S1", { title: "-x", file: "/p.md", cards: "/c.json" }), "4C16-A");
+  assert.equal(f.last()[1], "[review][open][--target][S1][--title=-x][--cards][/c.json][/p.md]");
+  await f.a.openReview!("S3", { title: "t", file: "/p.md" });
+  assert.equal(f.last()[1], "[review][open][--target][S3][--pane][left][--title=t][/p.md]");
+  await f.a.openReview!("S3:right", { title: "t", diff: { cwd: f.dir, revs: ["main", "HEAD"], paths: ["src"] } });
+  assert.equal(f.last()[1], "[review][open][--target][S3][--pane][right][--title=t][--diff][main][HEAD][--][src]");
+  assert.ok(f.last()[0].endsWith(f.dir));
+  await assert.rejects(fakeReviews("echo \"Error: 3 unexpected arguments: 'review'\" >&2; exit 64").a.openReview!("S1", { title: "t", file: "/p" }), /update agterm/);
+});
+
+test("a review's end: submitted, cancelled, unknown to agterm; anything else is no end", async () => {
+  const end = (body: string) => fakeReviews(body).a.reviewResult!("R", new AbortController().signal);
+  assert.deepEqual(await end(`echo '{"outcome":"submitted","by":"user","notes":[{"text":"n"}]}'`), { outcome: "submitted", by: "user", notes: [{ text: "n" }], replies: [] });
+  assert.deepEqual(await end(`echo '{"outcome":"cancelled","by":"user"}'; exit 2`), { outcome: "cancelled" });
+  assert.deepEqual(await end(`echo '{"outcome":"submitted"}'; exit 2`), { outcome: "cancelled" });
+  assert.deepEqual(await end("echo 'error: review.result: no such review: R' >&2; exit 1"), { outcome: "lost" });
+  await assert.rejects(end("echo 'cannot connect' >&2; exit 1"), /cannot connect/);
+  await assert.rejects(end("echo oops"), /not JSON/);
+  await assert.rejects(end("echo '{}'"), /unknown outcome/);
+  const stop = new AbortController();
+  const p = fakeReviews("exec sleep 5").a.reviewResult!("R", stop.signal);
+  stop.abort();
+  await assert.rejects(p);
+});

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Flowd, type FlowdOptions } from "../src/daemon.ts";
-import { EMPTY_INPUT_COLUMN, agentLine, type SessionInfo, type SpawnOpts, type Terminal } from "../src/agterm.ts";
+import { EMPTY_INPUT_COLUMN, agentLine, type ReviewOpts, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "../src/agterm.ts";
 import type { DraftBox } from "../src/input.ts";
 
 /** A Claude Code draft as the attributed reading gives it, the caret at its end unless said otherwise. */
@@ -76,6 +76,25 @@ export class FakeAgterm implements Terminal {
       return false;
     }
   }
+  /** open reviews by id: what ends each one's wait, one per waiter */
+  reviews = new Map<string, { end: (r: ReviewResult) => void; fail: (e: Error) => void }>();
+  failReview: string | undefined;
+  /** how many times a review's end was waited for */
+  reviewWaits = 0;
+  async openReview(session: string, o: ReviewOpts): Promise<string> {
+    if (this.failReview) throw new Error(this.failReview);
+    const id = `R${this.calls.filter((c) => c.startsWith("review ")).length + 1}`;
+    this.calls.push(`review ${session} ${JSON.stringify(o)}`);
+    return id;
+  }
+  reviewResult(id: string, signal: AbortSignal): Promise<ReviewResult> {
+    this.reviewWaits++;
+    return new Promise((end, fail) => {
+      this.reviews.set(id, { end, fail });
+      signal.addEventListener("abort", () => fail(new Error("aborted")));
+    });
+  }
+  async cancelReview(id: string): Promise<void> { this.calls.push(`cancel ${id}`); }
   async reloadHooks(): Promise<void> { this.calls.push("hooks reload"); }
   screens = new Map<string, string>();
   onPress: ((session: string, keys: string) => void) | undefined;

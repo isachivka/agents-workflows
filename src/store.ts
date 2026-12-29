@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { TERMINAL } from "./types.ts";
-import type { Answer, FlowEvent, Question, RunState } from "./types.ts";
+import type { Answer, FlowEvent, Question, Review, RunState } from "./types.ts";
 import type { Card, Seen } from "./cards.ts";
 
 /** A run's card in each language it was written in, the agent's last words, and when the card was made. */
@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS questions (
   token TEXT PRIMARY KEY, run_id TEXT NOT NULL, entry_id TEXT NOT NULL, iteration INTEGER NOT NULL,
   role TEXT NOT NULL, url TEXT NOT NULL, created REAL NOT NULL, answer TEXT, answered REAL, draft TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reviews (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, entry_id TEXT NOT NULL, iteration INTEGER NOT NULL, role TEXT NOT NULL,
+  note TEXT NOT NULL, created REAL NOT NULL, ended REAL);
 -- where reading each terminal session's Claude transcript stopped (src/cards.ts)
 CREATE TABLE IF NOT EXISTS transcripts (
   session TEXT PRIMARY KEY, claude TEXT NOT NULL, ino INTEGER, offset INTEGER);
@@ -375,6 +378,23 @@ export class Store {
 
   setDraft(token: string, draft: Answer): void {
     this.db.prepare("UPDATE questions SET draft = ? WHERE token = ?").run(JSON.stringify(draft), token);
+  }
+
+  addReview(r: Review): void {
+    this.db.prepare("INSERT INTO reviews (id, run_id, entry_id, iteration, role, note, created) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(r.id, r.run, r.entry, r.iteration, r.role, r.note, r.created);
+  }
+
+  /** Reviews whose end flowd has not seen yet, oldest first. */
+  openReviews(): Review[] {
+    return (this.db.prepare("SELECT * FROM reviews WHERE ended IS NULL ORDER BY created, rowid").all() as Row[]).map((r) => ({
+      id: r.id, run: r.run_id, entry: r.entry_id, iteration: Number(r.iteration), role: r.role, note: r.note, created: Number(r.created),
+    }));
+  }
+
+  /** False when it was ended already: its end is told once. */
+  endReview(id: string, now: number): boolean {
+    return Number(this.db.prepare("UPDATE reviews SET ended = ? WHERE id = ? AND ended IS NULL").run(now, id).changes) > 0;
   }
 
   chatOf(runId: string): { adapter: string; address: string } | null {

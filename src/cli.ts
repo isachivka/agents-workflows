@@ -27,6 +27,11 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow ask FILE --note T                 ask the person on a page (FILE: a form fragment); posts its link,
                                          waits for them; their answer is typed in here as JSON
   flow ask --link URL --note T           the same on a page you made yourself (needs a pages plugin)
+  flow review FILE --note T [--cards CARDS.json]
+                                         show the person a document in agterm to annotate; waits for them;
+                                         their notes and answers are typed in here as JSON
+  flow review --diff [REV [REV]] --note T [--cards CARDS.json] [-- PATH …]
+                                         the same for the changes git diff reports in this directory
   flow signal <type> [key=value …] [--run ID] [--outcome done|failed]
                                          emit an event; a type without a dot becomes signal.<type>
   flow start <process> [--bind role=SESSION …] [--var key=value …] [--inner <process|none> …]
@@ -68,10 +73,14 @@ interface Args {
   file?: string;
   links: string[];
   at?: string;
+  cards?: string;
+  diff: boolean;
+  /** what follows a bare -- */
+  rest?: string[];
 }
 
 export function parseArgs(argv: string[]): Args {
-  const a: Args = { _: [], bind: [], human: false, all: false, where: [], vars: [], inner: [], links: [] };
+  const a: Args = { _: [], bind: [], human: false, all: false, where: [], vars: [], inner: [], links: [], diff: false };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     const value = () => {
@@ -95,6 +104,9 @@ export function parseArgs(argv: string[]): Args {
     else if (x === "--process") a.process = value();
     else if (x === "--status") a.status = value();
     else if (x === "--where") a.where.push(value());
+    else if (x === "--cards") a.cards = value();
+    else if (x === "--diff") a.diff = true;
+    else if (x === "--" && a.diff) { a.rest = argv.slice(i + 1); break; }
     else if (x.startsWith("--")) throw new CliError(`unknown option ${x}`);
     else a._.push(x);
   }
@@ -209,6 +221,15 @@ export async function main(argv: string[]): Promise<number> {
         if (a._.length !== 1 || !a._[0].trim()) throw new CliError('usage: flow say "text" [--file PATH] [--link URL]... [--run ID]');
         await call("POST", "/api/say", { session: a.run ? undefined : session, run: a.run, text: a._[0], file: a.file ? resolve(a.file) : undefined, ...(a.links.length ? { links: a.links } : {}) });
         out("sent");
+        return 0;
+      }
+      case "review": {
+        if (!a.note || (a.diff ? a._.length > 2 : a._.length !== 1)) {
+          throw new CliError('usage: flow review FILE --note "what you ask of them, in a line" [--cards CARDS.json]   (or: flow review --diff [REV [REV]] --note "…" [-- PATH …])');
+        }
+        const r = await call("POST", "/api/review", { session: a.run ? undefined : session, run: a.run, entry: a.step, note: a.note, cards: a.cards && resolve(a.cards),
+          ...(a.diff ? { diff: { cwd: process.cwd(), revs: a._, paths: a.rest ?? [] } } : { file: resolve(a._[0]) }) });
+        out(r.id);
         return 0;
       }
       case "ask": {

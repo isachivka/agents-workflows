@@ -163,6 +163,31 @@ an active adapter, which may refuse a page it cannot read answers from. Refused 
 nor the reports listener, with both `FILE` and `--link`, for a whole page, or outside an agent's current
 step. See [reports](reports.md#question-pages).
 
+### `flow review`
+
+```
+flow review FILE --note T [--cards CARDS.json] [--run ID --step ID]
+flow review --diff [REV [REV]] --note T [--cards CARDS.json] [--run ID --step ID] [-- PATH …]
+```
+
+Shows the person a document, or the changes `git diff` reports in the current directory, in agterm over the
+agent's own session (its own pane of a split), to annotate line by line. `T` is what you ask of them, in a
+line: the review's title and the note of the wait. `CARDS.json` pins questions, remarks and change notes to the
+text, in the format of `agtermctl review open --cards`. It puts the current step into `flow wait --human`, tells
+the run's conversation, and prints the review's id. End your turn after it. One review at a time per step.
+
+What arrives in the session:
+
+- `▶ flow: the person reviewed "T": {"notes": [...], "replies": [...]}`: their answer. Notes are feedback; only
+  what a card asked and they picked is an approval. Over 8 KB the line gives the counts and the command that
+  prints the answer.
+- `… was closed without an answer`, `… was submitted by …, not by the person`, `agterm no longer knows the review`:
+  not an answer. Nothing is approved.
+
+It survives a restart of flowd. When the run moves on while it is open, the review stays open and its answer is
+not typed; `agtermctl review result ID` prints it. Refused for a role in zmx and on a host without agterm: ask on
+a page with [`flow ask`](#flow-ask). The person has to be at the Mac.
+
 **Serving reports.** flowd serves them on a listener of their own, which answers nothing but
 `GET`/`HEAD /r/<token>/<name>` (404 for anything else): the UI and the API stay on their own port.
 Set, in flowd's environment (the launchd plist's `EnvironmentVariables`):

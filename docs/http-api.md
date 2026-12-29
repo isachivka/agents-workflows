@@ -68,7 +68,7 @@ asked for in the same request come in that list's order. `all` is ignored when `
 `flow ls --status` sends the same parameter.
 
 `RunSummary`: `{id, name, label, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
-waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, parent, child, heldBy, queue, resumable, created, updated, plan}`, where `created` and
+waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, queue, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
 `{id, kind, role, detour, waitFor, status, step, summary, do, startedAt, note, onFail, after, waitMs, sh, child}`
@@ -78,7 +78,8 @@ current entry's agent declared a wait (else `null`), `waitUntil` is when a pause
 `heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `queue`
 is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `resumable`
 lists the roles a `restore` can bring back, `card` is `{goal, now, done, made}` (`done` may be `null`, `made` is ms) and `said` the end
-of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `parent` is the run a nested run works in (else
+of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `review` the id of the
+open `flow review` the run waits on (else `null`), `parent` is the run a nested run works in (else
 `null`), `child` the nested run open on the current `inner` entry (also per entry in `plan`), (Claude and Codex agents in agterm), and `needsYou` is true for a `needs-human`
 run, one standing on an open human step, one whose agent waits with `human: true`, or one waiting
 on an `inner` entry with nothing nested and nothing chosen by `--inner`.
@@ -93,6 +94,7 @@ on an `inner` entry with nothing nested and nothing chosen by `--inner`.
 | POST | `/api/wait` | `{session? \| run+entry, note, human?}` | `{run}`. The agent ends its turn on purpose (`flow wait`); refused like `/api/report` for anything but the caller's active, delivered agent step, or without a `note`. |
 | POST | `/api/publish` | `{file}` | `{url}`. A copy of the file under an unguessable link on the reports listener (`flow publish`). 400 without `file`; 409 when reports are not served, the file is missing, not a file, or too big. |
 | POST | `/api/ask` | `{session? \| run? + entry?, file \| link, note}` | `{url, chat?}`; `flow ask`: publishes the fragment as a question page (the reports listener, or the pages adapter makes it), posts it, sets the step's human wait; `chat` says why the link was not posted. `link` is a page the agent made, read by the pages adapter. 400 without `file` or `link`, or `note`; 409 with neither a pages adapter nor the reports listener, `link` without an adapter, both `file` and `link`, the adapter's error, for a whole page, outside an agent's step |
+| POST | `/api/review` | `{session? \| run? + entry?, note, file \| diff: {cwd, revs, paths}, cards?}` | `{id, chat?}`; `flow review`: opens the review over the role's agterm session and sets the step's human wait; `chat` says why the conversation was not told. 400 without a note or with a malformed diff, 409 when refused |
 | POST | `/api/say` | `{session? \| run?, text, file?, links?}` | `{}`. Writes to the run's conversation in the messenger (`flow say`); an `.html` file goes as a link when reports are served; each of `links` on a line of its own after the text; the root run's conversation for a nested run, opened if needed. 400 without `text` or with `links` not a list of strings; 409 with no messenger set up, no such run, a missing file, a link that is not http(s) or that the pages adapter refuses, or the messenger's error. |
 | POST | `/api/events` | `{type, run?, entry?, outcome?, data?}` | `{}` or `{run}`. Without `run` the event is a broadcast. |
 

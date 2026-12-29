@@ -79,6 +79,14 @@ for them. Their answer arrives here as `▶ flow: the person answered your quest
 replaces an earlier one. It is refused when no pages are served (neither reports nor a pages plugin):
 then ask in the agterm overlay.
 
+When the user should comment on a text line by line (a plan, a spec, a diff) and is at the Mac, run
+`flow review /abs/plan.md --note "what you ask of them, in a line"`, or `flow review --diff [REV [REV]] --note "…"
+[-- PATH …]` for changes, and end your turn. Questions with options go into `--cards CARDS.json` (the format of
+`agtermctl review open --cards`). The answer arrives here as `▶ flow: the person reviewed "…":` and JSON
+`{"notes": [...], "replies": [...]}`. Notes are feedback, not permission: only what a card asked and they picked
+is an approval. A line saying the review was closed, lost, or submitted by someone else is no answer: approve
+nothing on it, and do as the line says. Never submit, answer or cancel a review for them.
+
 Where the setup has a pages plugin, you may instead build the page yourself, in the shape the decision
 needs (approve / decline on your report, a pick of A/B/C or decline, a form), as that setup's skills
 describe, and run `flow ask --link <its url> --note "…"`. The answer comes back the same way, as the JSON

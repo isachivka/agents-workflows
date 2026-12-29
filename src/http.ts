@@ -335,6 +335,16 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       if ("error" in r) throw new HttpError(409, r);
       return r;
     }],
+    ["POST", /^\/api\/review$/, async (_p, b) => {
+      const s = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+      const list = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string" && x);
+      if (typeof b.note !== "string" || !b.note.trim()) throw new HttpError(400, { error: "note is required: what is asked of the person, in a line" });
+      if (b.diff !== undefined && !(s(b.diff?.cwd) && list(b.diff.revs) && list(b.diff.paths))) throw new HttpError(400, { error: "diff must be {cwd, revs: […], paths: […]}" });
+      const r = await f.review({ session: s(b.session), run: s(b.run), entry: s(b.entry), file: s(b.file), cards: s(b.cards), note: b.note,
+        ...(b.diff ? { diff: { cwd: b.diff.cwd, revs: b.diff.revs, paths: b.diff.paths } } : {}) });
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
     ["POST", /^\/api\/say$/, async (_p, b) => {
       if (typeof b.text !== "string" || !b.text.trim()) throw new HttpError(400, { error: "text is required" });
       if (b.file !== undefined && typeof b.file !== "string") throw new HttpError(400, { error: "file must be a path" });

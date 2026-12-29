@@ -11,6 +11,9 @@ Both are part of flowd (`src/reports.ts`, `src/ask.ts`); nothing else has to be 
 already keeps documents somewhere else, behind that place's sign-in, can serve the question pages there
 instead and have its agents publish their reports there themselves: see [Pages from a plugin](#pages-from-a-plugin).
 
+To have a person at the Mac comment on a document or a diff line by line, no page is needed:
+[`flow review`](cli.md#flow-review) shows it in agterm.
+
 ## Turning it on
 
 The listener starts when flowd has `FLOWS_REPORTS_URL` in its environment (for the launchd agent: the

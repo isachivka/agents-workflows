@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { Cron } from "croner";
 import { linkedDirs, linkedState, loadDefs, type DefCtx } from "./defs.ts";
 import { formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
-import { expandHome, shq, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
+import { expandHome, shq, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
 import { shrankFromEnd, type DraftBox } from "./input.ts";
 import { findClaudeSession, findCodexSession } from "./transcripts.ts";
@@ -21,7 +21,7 @@ import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
 import { TERMINAL } from "./types.ts";
-import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, Input, Notify, OnFail, Process, RunState, RunStatus, SessionStatus, StepResult } from "./types.ts";
+import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, Input, Notify, OnFail, Process, Review, RunState, RunStatus, SessionStatus, StepResult } from "./types.ts";
 
 export interface FlowdOptions {
   home: string;
@@ -112,6 +112,8 @@ export interface RunSummary {
   /** what the run is about, for the UI (cards on, a Claude agent, and one written so far), and the agent's own last words */
   card: (Card & { made: number | null }) | null;
   said: string | null;
+  /** the open review the run waits on (`flow review`): its id */
+  review: string | null;
   /** a nested run: the run whose agent it works in; and the nested run working in this one's */
   parent: string | null;
   child: string | null;
@@ -219,6 +221,10 @@ export class Flowd {
   private queueing = false;
   private translator: Translator;
   private cards: CardKeeper;
+  /** by id: what stops the wait for a review's end */
+  private reviewWaits = new Map<string, AbortController>();
+  private reviewFaults = new Map<string, string>();
+  private openingReview = new Set<string>();
   reports: Reports | undefined;
   private closingQuestions = false;
   private notices: Promise<unknown> = Promise.resolve();
@@ -304,6 +310,7 @@ export class Flowd {
       this.subscribing = true;
       this.syncSubscriptions();
     });
+    this.watchReviews();
     const tickMs = this.o.tickMs ?? 5_000;
     const flushMs = this.o.flushMs ?? 1_000;
     if (tickMs > 0) this.timers.push(setInterval(() => { void this.tickNow(); }, tickMs));
@@ -346,6 +353,7 @@ export class Flowd {
     clearTimeout(this.warmTimer);
     this.translator.close();
     this.cards.close();
+    for (const w of this.reviewWaits.values()) w.abort(); // the reviews stay open: the next flowd waits for them
     for (const c of this.children) killGroup(c); // a restart fails what was cut off: see init
     for (const t of this.timers) clearInterval(t);
     for (const c of this.crons) c.stop();
@@ -1260,6 +1268,102 @@ export class Flowd {
     return { url: page.url, ...(said.error ? { chat: said.error } : {}) };
   }
 
+  /** `flow review`: the person annotates a file or a diff over the agent's own session; the run waits for them. */
+  async review(q: { session?: string; run?: string; entry?: string; file?: string; diff?: { cwd: string; revs: string[]; paths: string[] }; cards?: string; note: string }): Promise<{ id: string; chat?: string } | { error: string }> {
+    const note = q.note.replace(/\s+/g, " ").trim();
+    if (!note) return { error: "say what is asked of the person, in a line: --note" };
+    if (Boolean(q.file) === Boolean(q.diff)) return { error: "review a FILE or a --diff, one of them" };
+    if (q.file && !existsSync(q.file)) return { error: `no file ${q.file}` };
+    if (q.cards && !existsSync(q.cards)) return { error: `no file ${q.cards}` };
+    const flag = q.diff?.revs.find((r) => r.startsWith("-"));
+    if (flag) return { error: `${flag} is not a revision: name commits or branches, and paths after --` };
+    if (q.diff && q.diff.revs.length > 2) return { error: "a diff takes two revisions at most; paths go after --" };
+    const t = this.resolveTarget({ session: q.session, run: q.run, entry: q.entry });
+    if ("error" in t) return t;
+    const run = this.store.getRun(t.run)!;
+    const role = this.currentEntry(run)?.role;
+    const session = role && role !== "human" ? run.roles[role] : null;
+    if (!role || !session || run.current !== t.entry) return { error: `${t.run} is at ${t.entry}, which is not an agent's step: only an agent asks for a review` };
+    if (session.startsWith("zmx:") || !this.agterm.openReview) return { error: `${role} does not run in agterm, so there is nothing to show a review over: ask on a page with \`flow ask\`` };
+    const open = this.store.openReviews().find((r) => r.run === run.id && r.entry === t.entry && r.iteration === run.iteration);
+    if (open || this.openingReview.has(run.id)) return { error: `a review of this step is open already${open ? ` (${open.id})` : ""}: end your turn, its answer arrives here` };
+    this.openingReview.add(run.id);
+    try {
+      let id: string;
+      try {
+        id = await this.agterm.openReview(session, { title: note, ...(q.file ? { file: q.file } : { diff: q.diff }), ...(q.cards ? { cards: q.cards } : {}) });
+      } catch (e) {
+        return { error: /ENOENT/.test(msg(e)) ? "agterm is not on this host: ask on a page with `flow ask`" : msg(e) };
+      }
+      this.store.addReview({ id, run: run.id, entry: t.entry, iteration: run.iteration, role, note, created: this.now() });
+      const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note, human: true }, source: "cli" });
+      if (r.error) {
+        this.store.endReview(id, this.now()); // first: its end is not news for the agent
+        await this.agterm.cancelReview?.(id).catch((e) => this.log(`${run.id}: cancelling review ${id}: ${msg(e)}`));
+        return { error: r.error };
+      }
+      this.log(`${run.id} ${role}: a review at ${t.entry}: ${id}`);
+      this.watchReviews();
+      this.changed("runs");
+      const said = await this.say({ run: run.id, text: `${note}\nThe review is open in agterm, on the Mac.` });
+      return { id, ...(said.error ? { chat: said.error } : {}) };
+    } finally {
+      this.openingReview.delete(run.id);
+    }
+  }
+
+  /** One waiting `agtermctl` per open review; one that died is started again at the next tick, and after a restart. */
+  private watchReviews(): void {
+    if (this.closing || !this.agterm.reviewResult) return;
+    for (const r of this.store.openReviews()) {
+      if (this.reviewWaits.has(r.id)) continue;
+      const stop = new AbortController();
+      this.reviewWaits.set(r.id, stop);
+      this.agterm.reviewResult(r.id, stop.signal).then(
+        (res) => { if (!this.closing) this.reviewEnded(r, res); },
+        (e) => {
+          if (this.closing || this.reviewFaults.get(r.id) === msg(e)) return; // the same failure at every tick is one line
+          this.reviewFaults.set(r.id, msg(e));
+          this.log(`${r.run}: waiting for review ${r.id}: ${msg(e)}`);
+        },
+      ).catch((e) => this.log(`${r.run}: review ${r.id}: ${msg(e)}`)).finally(() => this.reviewWaits.delete(r.id));
+    }
+  }
+
+  /** Tells the agent how its review ended, once. Only what the person submitted is their answer. */
+  private reviewEnded(r: Review, res: ReviewResult): void {
+    this.reviewFaults.delete(r.id);
+    const result = `agtermctl review result ${r.id} --json`;
+    const again = "End your turn with `flow wait --human --note \"…\"`, or open the review again when they ask for it.";
+    let line: string;
+    let person = true;
+    if (res.outcome === "submitted" && res.by === "user") {
+      const answer = JSON.stringify({ notes: res.notes, replies: res.replies });
+      const big = Buffer.byteLength(answer) > 8 * 1024;
+      line = `▶ flow: the person reviewed "${r.note}": ${big ? `${res.notes.length} notes, ${res.replies.length} replies, too long to type here: read them with \`${result}\`` : answer}\n`
+        + "↳ Notes are feedback. Only what a card asked and they picked is an approval.";
+    } else if (res.outcome === "submitted") {
+      person = false;
+      line = `▶ flow: the review "${r.note}" was submitted by ${res.by || "someone"}, not by the person: this is not their answer and approves nothing. ${again}`;
+    } else if (res.outcome === "cancelled") {
+      line = `▶ flow: the review "${r.note}" was closed without an answer: nothing is approved. ${again}`;
+    } else {
+      person = false;
+      line = `▶ flow: agterm no longer knows the review "${r.note}": there is no answer, and nothing is approved. Open it again with \`flow review\`.`;
+    }
+    const run = this.store.getRun(r.run);
+    const here = Boolean(run && !TERMINAL.includes(run.status) && run.current === r.entry && run.iteration === r.iteration);
+    const told = this.store.tx(() => {
+      if (!this.store.endReview(r.id, this.now())) return false;
+      if (here) this.store.enqueue(r.run, r.role, line, null, this.now(), person);
+      return true;
+    });
+    if (!told) return;
+    this.log(`${r.run} ${r.role}: review ${r.id} ${res.outcome}${here ? "" : ` after the run moved on: not typed; \`${result}\` prints it`}`);
+    this.changed("runs");
+    void this.flush();
+  }
+
   /** Whether a question still takes answers: the run stands on the entry that asked, in that iteration. */
   private questionOpen(q: Question): boolean {
     const run = this.store.getRun(q.run);
@@ -1704,6 +1808,7 @@ export class Flowd {
     this.checkLinked();
     this.startUnannounced();
     await this.closeQuestions();
+    this.watchReviews();
     this.hibernate();
     return this.enqueue(async () => {
       for (const run of this.store.openRuns()) {
@@ -2241,6 +2346,7 @@ export class Flowd {
       agentWait: s?.wait ? { note: s.wait.note, human: s.wait.human, since: s.wait.since } : null,
       waitUntil: cur?.kind === "delay" && s?.status === "waiting" && s.startedAt !== undefined && !s.queued ? s.startedAt + cur.delayMs! : null,
       card: card && { goal: card.goal, now: card.now, done: card.done, made: card.made }, said: this.cards.said(run.id),
+      review: this.store.openReviews().find((r) => r.run === run.id && r.entry === run.current && r.iteration === run.iteration)?.id ?? null,
       parent: run.parent?.run ?? null, child: s?.child ?? null,
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
       queue: run.status === "queued" ? this.queueOf(run) : null,

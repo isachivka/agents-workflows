@@ -349,3 +349,23 @@ test("flow ask prints the question page's link and says when the messenger could
   assert.equal(s.f.store.getRun("p#1")!.entries.b.wait?.human, true);
   await s.close();
 });
+
+test("flow review sends the file or the diff and prints the review's id", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  await s.call("POST", "/api/runs", { process: "p" });
+  await settle(s.f);
+  const env = { FLOWD_URL: s.base, AGTERM_SESSION_ID: "S1" };
+  for (const args of [["review", "a.md"], ["review", "--note", "x"], ["review", "a", "b", "--note", "x"], ["review", "--diff", "a", "b", "c", "--note", "x"]]) {
+    const r = await flow(args, env);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /usage: flow review FILE --note/);
+  }
+  assert.match((await flow(["review", "--diff", "-x", "--note", "x"], env)).stderr, /-x is not a revision/);
+  assert.match((await flow(["done", "--", "x"], env)).stderr, /unknown option --/);
+  const r = await flow(["review", "--diff", "main", "--note", "Look", "--", "src", "--odd"], env);
+  assert.deepEqual([r.code, r.stdout], [0, "R1\n"], r.stderr);
+  const sent = JSON.parse(s.agterm.calls.at(-1)!.replace(/^review S1 /, ""));
+  assert.deepEqual([sent.title, sent.diff.revs, sent.diff.paths], ["Look", ["main"], ["src", "--odd"]]);
+  assert.equal(s.f.store.getRun("p#1")!.entries.b.wait?.human, true);
+  await s.close();
+});
