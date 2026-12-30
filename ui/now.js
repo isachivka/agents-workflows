@@ -128,7 +128,7 @@ export function Now({ arg, hidden, onHidden }) {
       <div class="listfoot"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} />
         ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}</p>`}</div>
     </aside><${Grip} edge="list" />
-    <div class="beside"><main class="detail">${writing
+    <div class="beside"><main class="detail" key=${writing ? NEW : sel ? sel.id : ""}>${writing
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Inbox} runs=${all} now=${now} />` : sel
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} key=${sel.id} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>

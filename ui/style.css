@@ -91,6 +91,15 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .beside { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; container-type: inline-size; }
 .beside > .detail { min-width: min(100%, 400px); }
 .side { flex: 0 0 var(--side-w, 320px); max-width: calc(100cqw - 400px); min-width: 0; padding: 24px 24px 32px; background: var(--list); border-left: 1px solid var(--line); }
+/* each column scrolls by itself under a header that stays; a phone has one column and scrolls the page */
+@media (min-width: 761px) {
+  #app:has(> .split) { height: 100vh; }
+  .split { flex: 1 1 0; min-height: 0; }
+  :is(.list, .detail, .side) { overflow-y: auto; overscroll-behavior: contain; }
+  .beside { overflow-y: auto; }
+  .beside > * { height: 100%; }
+  .detail > * { flex-shrink: 0; }
+}
 .side > .fold:first-child { border-top: 0; }
 .side .dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .side .dl dd { margin-bottom: 8px; white-space: pre-wrap; }
@@ -100,7 +109,8 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .side .halt { margin-top: 12px; }
 .agent-row .who { display: inline-flex; align-items: center; gap: 8px; }
 @container (max-width: 719px) {
-  .beside > :is(.detail, .side) { flex: 1 0 100%; max-width: none; }
+  /* one under the other they scroll together, in .beside */
+  .beside > :is(.detail, .side) { flex: 1 0 100%; max-width: none; height: auto; overflow: visible; }
   .beside > .grip { display: none; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -283,7 +293,7 @@ table.tech th { color: var(--muted); font-weight: 400; }
 .readl { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
 .pstep { text-decoration: none; border-radius: 4px; }
 .pstep:hover > :first-child, .pstep.on > :first-child { text-decoration: underline; text-underline-offset: 4px; }
-.panel { flex: 0 0 440px; position: sticky; top: 85px; max-height: calc(100vh - 105px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--ctl); border-radius: 8px; overflow: hidden; }
+.panel { flex: 0 0 440px; position: sticky; top: 0; max-height: calc(100vh - 105px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--ctl); border-radius: 8px; overflow: hidden; }
 .phead { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .phead h2 { margin: 2px 0 0; overflow-wrap: anywhere; }
 .prow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
