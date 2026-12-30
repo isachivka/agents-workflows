@@ -32,9 +32,11 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `src/translate.ts` | Translating a step's prompt and summary for the person reading it (a prompt on request too, and ahead of time while idle, driven by `src/daemon.ts`): a local command (Codex by default), cached under the state directory's `translations/`, two at a time. |
 | `src/command.ts` | Running a local model command, text in and text out: a few at a time, each in an empty directory, process groups killed on timeout and close. Behind the translator and the cards. |
 | `src/cards.ts`, `src/card-keeper.ts` | [Run cards](concepts.md#run-cards): reading what was added to an agent's Claude transcript and filtering it; when to ask the model, and keeping its answer. |
-| `src/agterm.ts` | The `Terminal` interface (spawn, type, press, text, tree, userInput, inputBox, focus) and agterm behind it: the only caller of `agtermctl`; shell quoting. |
+| `src/agterm.ts` | The `Terminal` interface (spawn, type, press, text, tree, userInput, inputBox, focus, notify) and agterm behind it: the only caller of `agtermctl`; shell quoting. |
 | `src/zmx.ts` | The zmx terminal: headless sessions through the `zmx` CLI in flows' own socket directory. The daemon picks a session's terminal by its id (`zmx:` or not). |
 | `src/transcripts.ts` | Finds a role's Claude Code conversation in `~/.claude/projects` by the step lines flowd typed into it, so a finished run's agent can be resumed. Read-only. |
+| `src/presence.ts` | Whether somebody is at this Mac: idle time and the lock screen, from `ioreg`. |
+| `src/calls.ts` | When a call for the person is a banner, its repeat, or a message in the messenger. Pure. |
 | `src/plugins.ts` | The plugin interface and host: loading, events, watches with backoff, actions, the active chat adapter. |
 | `src/daemon.ts` | `Flowd`: the event loop, routing, executing actions, the outbox flush, ticks, cron, definition reloads, restart recovery. |
 | `src/http.ts` | The JSON API, the SSE stream, the static UI, the hook endpoints, the Host/Origin/content-type guard. |
@@ -86,6 +88,12 @@ flushed every second. The tick also asks the terminals which split panes and zmx
 second asking starts while one is out, an answer that comes after `close()` is dropped, and a session
 bound after the question was asked is not taken as gone by that answer.
 
+**Calling the person.** With `away_after` set, a commit that makes a run wait for the person saves a row in `calls`.
+After that commit and at every tick flowd reads `src/presence.ts` (`ioreg`: idle time, lock screen) and
+`src/calls.ts` decides: a banner, its one repeat, the messenger, or nothing yet. The wait is checked again right before
+the message is posted; a failed post is tried again after a minute. A crash after the messenger took a message and before the row says so
+sends it twice. Files that go with a question are copied to `calls/` beside the database until the run stops waiting.
+
 ## Storage
 
 `~/.local/state/flows/flows.db` (`FLOWS_STATE` overrides), in WAL mode:
@@ -96,6 +104,7 @@ bound after the question was asked is not taken as gone by that answer.
 | `events` | Every event, with its run and entry, outcome, data, source, and whether it was processed. Past iterations are read back from here. Kept for good (no pruning); a run's events are found through two indexes, on `run_id` and on `data.run`, so reading them does not slow down as the table grows. |
 | `outbox` | Lines to type: run, role (not session: the session is resolved when the line goes out), text, the step it carries and the round and attempt of that step it was written for (`pass`), attempts, when it was sent, the newest event id just before it began to go out (`from_event`), and a zmx spawn's token. |
 | `sessions` | The last agterm status seen per session. |
+| `calls` | For a run that waits for the person, with `away_after` set: which wait it is about, the message, the banner's words, a copied file's path, and when the banner, its repeat, the last failed send and the message went out. Written in the transaction that saves the run; gone when it stops waiting. |
 | `zmx_close` | zmx agents flowd spawned for runs that ended done: the session, its spawn token, the event that ended the run, and where closing stands (`pending`, `closing`, `closed`, `skipped`, `failed`). |
 
 Definitions are never stored: they are read from `$FLOWS_HOME` at start and on every change.

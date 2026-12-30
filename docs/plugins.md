@@ -188,6 +188,11 @@ chat: {
 - **Failures.** A throw from `open` or `post` fails the `flow say` that caused it, with the error;
   for flowd's own messages it is logged and shown as the plugin's last error, never failing a run.
 - Only conversations flowd opened are routed; a message anywhere else is logged and dropped.
+- **`away_after`** in the active adapter's section is flowd's own setting: a duration of `1m` or more. A run that
+  needs the person then calls them with a banner at the computer, and the messenger gets the message once there was
+  no input for that long or the screen is locked ([concepts](concepts.md#a-runs-conversation)). Absent or `0`: everything
+  goes to the messenger at once. Any other value is an error in Settings → Plugins and counts as off. Read at
+  flowd's start.
 
 ### Telegram
 
@@ -208,6 +213,7 @@ Setup:
      token: "123456:ABC…"
      chat: -1001234567890   # the group
      users: [111111111]     # who may write to agents
+     away_after: 5m         # optional: call me at the computer first (see above)
    ```
 5. Restart flowd.
 

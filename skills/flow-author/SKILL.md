@@ -72,7 +72,7 @@ From the installed copy of this skill, the repo is
 | no messenger notices for a process (many small runs) | `notify: false` on the process: nothing goes to the messenger, an agent's `flow say` included |
 | a name a person reads (the UI, the Telegram topic) | `label: Frontend errors, daily` on the process, or `label: {en: Daily errors, ru: Ошибки за день}` for the UI in both languages (elsewhere the first one is used); a run is then called `<title> · <label>`, or `<label> · 20.10 06:00` without a title |
 | run the agents headless, without agterm | `terminal: zmx` on the process: each role runs in a zmx session `flows-<process>-<n>-<role>-<k>` (`workspace:` and a role's `name:` do not apply); the run's terminal button attaches it in agterm. Turn tracking needs `flow install`'s Claude hooks. The agent keeps running after the run ends unless the last step has it run `zmx kill "${FLOW_SESSION#zmx:}"` (docs/processes.md) |
-| the person decides on something an agent wrote (a plan, a report) | the prompt says: `flow say "<what you need from them>" --file <abs path>.html`, then `flow wait --human --note "…"` and end the turn; their answer arrives in the session. See "Talking to the person" below |
+| the person decides on something an agent wrote (a plan, a report) | the prompt says: `flow wait --human --note "<what you need from them>" --file <abs path>.html` (or `--link <url>`) and end the turn; their answer arrives in the session. See "Talking to the person" below |
 | tell the person a step is done, in your words | `notify: {done: true, done_text: "…{{note}}"}` in the step file's frontmatter or on the entry |
 | no "waits for you" for one step, or no "is done" for a process | `notify: {waits: false}` on the step or entry; `notify: {end: false}` on the process |
 | tell the person the result of a mechanical step | in the `sh`: `r=$(./do-it) && echo "$r" && flow say --run "$FLOW_RUN" "Done: $r"` |
@@ -185,6 +185,8 @@ a topic in one Telegram group, opened by the run's first message. A nested run u
   process `{end, done_text, stopped_text}`; texts take `{{run.*}}`, `{{vars.*}}`, `{{step.*}}`,
   `{{note}}`, `{{reason}}` (docs/processes.md, "Messages to the person").
 - **An agent writes** with `flow say "…" [--file …]`; an `sh` entry with `flow say --run "$FLOW_RUN" "…"`.
+  That is for news and answers and goes out at once. A question goes with `flow wait --human --note "…" [--link URL]
+  [--file PATH]`, never `flow say` first: with `away_after` set flowd calls the person at the computer before it writes.
   Write that into the prompt where it matters — a report, a decision, a result — not every step.
   An `.html` file arrives as a link when flowd serves reports (`FLOWS_REPORTS_URL`), else as a file.
 - **The person's replies** in the topic are typed into the agent of the run's current step once its

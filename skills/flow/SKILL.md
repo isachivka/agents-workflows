@@ -49,9 +49,11 @@ session and stops the run after the third silent turn end.
 ## Talking to the user in the messenger
 
 When a messenger is set up, your run has a conversation with the user (a Telegram topic).
-`flow say "text" [--file /abs/report.html]` writes there. When the user must decide on something you
-wrote (a plan, a report), send it with `flow say --file`, say in one line what you need from them,
-then `flow wait --human --note "…"` and end your turn. Some processes keep out of the messenger:
+`flow say "text" [--file /abs/report.html]` writes there: news, and answers to what they wrote. When the user must
+decide on something you wrote (a plan, a report), ask with one command and end your turn:
+`flow wait --human --note "<what you need from them, in a line>" [--file /abs/report.html] [--link URL]`. The note, the
+file and the links reach them as one message, or as a banner first while they are at the computer. Do not `flow say`
+the question too. Some processes keep out of the messenger:
 `flow say` then answers `… keeps out of telegram (notify: false): nothing was sent` — do not retry or
 look for another way; put what the user needs in your report note. With reports served, an HTML file arrives as
 a link; `flow publish FILE` gives you such a link for anything else (`flow set report=<url>`). A report
@@ -66,7 +68,7 @@ enough:
 - At most three short lines. No counts of what did not change, no health lines, ids, hashes or commit
   links in the text: details go into a report or your `flow done --note`.
 - A page they have to open (the report, the decision page, the question) always goes with the message,
-  as `--link <url>` (or `--file`): "the decision is on the page" without the page is a message they
+  as `--link <url>` (or `--file`), on `flow say` and `flow wait --human` alike: "the decision is on the page" without the page is a message they
   cannot act on. Check before sending that every page your text mentions is attached.
 - Nothing happened and nothing is needed from them: send nothing, unless the step says otherwise.
 

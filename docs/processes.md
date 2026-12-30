@@ -199,8 +199,12 @@ conversation three things. Each can be turned off and worded with a template:
 | end | a root run ends, if it has a conversation; the conversation is closed after it either way | `notify.end` of the process | on — `<run.id> is done`, `<run.id> was stopped[: <reason>]` |
 
 `notify: false` on a process turns all three off for its runs: flowd opens no conversation for them
-(a factory of many small runs). An agent's `flow say` is refused too (`<process> keeps out of
+(a factory of many small runs), and no banner calls the person. An agent's `flow say` is refused too (`<process> keeps out of
 <messenger> (notify: false): nothing was sent`): the process stays out of the messenger entirely.
+
+`notify.waits: false` silences a plain wait. One whose agent gave the person something to look at (`flow ask`,
+`flow review`, `flow wait --human` with `--link` or `--file`) still reaches them. Links a `waits_text` does not hold
+are put under it. With [`away_after`](plugins.md#chat-adapters) set, "waits" goes to the computer first, as a banner.
 
 ```yaml
 # steps/plan.md

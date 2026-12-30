@@ -70,7 +70,8 @@ A Slack thread link under any name but `slack_thread` gets the same kind of hint
 ### `flow wait`
 
 ```
-flow wait --note TEXT [--human] [--run ID --step ENTRY]
+flow wait --note TEXT [--run ID --step ENTRY]
+flow wait --human --note TEXT [--link URL …] [--file PATH] [--run ID --step ENTRY]
 ```
 
 Ends your turn on purpose: you are waiting for something (a background job, the user in a
@@ -78,7 +79,11 @@ viewer) and will come back to this step. Prints `waiting: <note>`. Without it, f
 agent that ends its turn without reporting and stops the run after the third such turn.
 
 - `--note` is required: what you are waiting for. It shows in the UI, `flow ls` and `flow show`.
-- `--human` says a person has to act; the run is then listed under "Waiting for you".
+- `--human` says a person has to act; the run is then listed under "Waiting for you", and the note goes to
+  them as the question.
+- `--link URL` (repeatable) and `--file PATH`, with `--human` only: what they need to look at, in the same message.
+  Checked and sent as by [`flow say`](#flow-say); the note in the UI and `flow show` lists them. Do not
+  `flow say` the question first: that part would go to the messenger at once, even when the person is at the computer.
 - The wait covers the end of the current turn. When your next turn begins it is used up: finish
   with `flow done` or `flow failed`, or run `flow wait` again with a fresh note.
 - Refused like `flow done`: only your own active agent step, after its line reached you.
@@ -149,7 +154,7 @@ flow ask --link URL --note T [--run ID --step ID]
 Asks the person on a page they can answer from anywhere. `FILE` is an HTML fragment with named inputs
 (`choice` radios or checkboxes, an optional `note` textarea), as for the agterm question overlay.
 flowd wraps it into a page with a Send button and a saved draft, publishes it like a report, posts `T` and
-the link in the run's conversation, puts the current step into `flow wait --human` with the link in its
+the link in the run's conversation (with [`away_after`](plugins.md#chat-adapters) set, a banner at the computer comes first), puts the current step into `flow wait --human` with the link in its
 note, and prints the link. End your turn after it. The answer arrives in the session as
 `▶ flow: the person answered your question (<link>):` and its JSON, `{"choice": [...], "note": "…"}`;
 sent again while the step is current, as `… changed their answer to …`. When the link could not be

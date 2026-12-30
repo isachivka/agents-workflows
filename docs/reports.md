@@ -52,7 +52,8 @@ For a choice the person makes away from the Mac: tick the topics to write up, pi
 2. `flow ask q.html --note "Which topics to write up?"` from the agent's session. flowd wraps the fragment
    into a page (a form, a Send button, the saved state), publishes it, posts the note and the link in the
    run's conversation, puts the step into `flow wait --human` with the link in its note (shown in the UI
-   too), and prints the link. The agent ends its turn.
+   too), and prints the link. The agent ends its turn. With [`away_after`](plugins.md#chat-adapters) set, a
+   banner at the computer comes first, and the link is posted once the person is away.
 3. The person opens the link, ticks, writes, presses Send. Ticks are saved as a draft while they go, so
    a page closed before Send comes back as it was left, on any device; the agent hears nothing of drafts.
 4. The answer is typed into the agent that asked, as JSON in the shape the agterm question overlay

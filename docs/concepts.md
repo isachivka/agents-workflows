@@ -178,8 +178,9 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
 With a messenger set up ([chat adapters](plugins.md#chat-adapters): a Telegram group with
 topics), each run can have a conversation with the person, opened by its first message:
 
-- **The agent writes** with `flow say "text" [--file report.html]` — when it needs a decision on
-  something it wrote, it sends it this way and then `flow wait --human`. When flowd serves reports,
+- **The agent writes** news with `flow say "text" [--file report.html]`. When it needs a decision on
+  something it wrote, the question, its links and its file go in one command: `flow wait --human --note "…"
+  [--link URL] [--file PATH]`. When flowd serves reports,
   an HTML file arrives as a link that opens in the browser ([`flow publish`](cli.md#flow-publish)). Only what it sends goes
   there, never its terminal output. For a choice it asks with `flow ask`: a page the person ticks
   and sends, whose answer comes back into its terminal ([question pages](reports.md#question-pages));
@@ -192,6 +193,12 @@ topics), each run can have a conversation with the person, opened by its first m
   when a step asks for it, when an entry is done. Each is switched and worded per step, entry and
   process: [Messages to the person](processes.md#messages-to-the-person). A run with nothing to say
   opens nothing.
+- **At the computer first**, when the messenger's section has [`away_after`](plugins.md#chat-adapters): a run that
+  comes to need the person posts a banner on its agent's agterm session instead, and a click opens it. The
+  messenger gets the message once there was no keyboard or mouse input for that long, the screen is locked, or no
+  banner can be shown (no agterm session, banners off, not a Mac). The banner comes once more, with a sound: shortly
+  before the messenger's turn, or after 15 minutes at the computer. Once the run stops waiting, what was not sent is
+  dropped. News (`flow say`, done, the run's end) is never held.
 - **The person writes** in the conversation. The message goes to the outbox of the agent the run
   is on and is typed into its session like a step line — once its turn has ended and nobody types
   in the terminal — as `<name> wrote in the run's <messenger> conversation (<run>):`, the text, and a

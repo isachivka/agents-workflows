@@ -197,6 +197,19 @@ The run is `needs-human` with `entry X no longer exists`. Use **goto** on the ru
   `… who is not in users, is ignored`), or you wrote outside the run's topic. A message waits in
   the outbox while the agent works and while you type in its terminal.
 
+## No banner at the computer, or the messenger stays silent
+
+Both are about [`away_after`](plugins.md#chat-adapters) in the messenger's section of `plugins.yaml`.
+
+- No banner, the message comes at once: `away_after` is missing or wrong (Settings → Plugins shows the error), flowd was
+  not restarted after it was added, the run has no agterm session, or agterm's Settings → Notifications → Show
+  notification banners is off.
+- No banner and no message: a macOS Focus mode hides banners and flowd cannot see it. The message comes once
+  there was no input for `away_after`. While you use the computer the messenger stays silent on purpose; the banner
+  repeats once, after 15 minutes.
+- A question reached the messenger although you were at the computer: its step sends it with `flow say` first. Put it
+  into `flow wait --human --note "…" [--link URL] [--file PATH]`.
+
 ## A report link does not open
 
 (Setting the listener up: [reports](reports.md).)

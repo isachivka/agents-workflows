@@ -42,8 +42,9 @@ watch and take over at any time.
   is built in: required checks, reviews, and per repo merged PRs, newly opened or labelled PRs
   and CI runs on a branch.
 - **A conversation per run in a messenger**: with Telegram set up, each run gets a topic in a
-  group. Agents send what needs your decision there (`flow say --file report.html`), flowd says
-  when a run waits for you and when it ends, and what you write in the topic reaches the agent.
+  group. Agents send news there (`flow say`) and what needs your decision (`flow wait --human --file report.html`),
+  flowd says when a run waits for you and when it ends, and what you write in the topic reaches the agent.
+  It can call you with a banner at the computer first, and write only once you are away (`away_after`).
   HTML reports arrive as links, served on a port of their own (`flow publish`), and an agent can ask
   you on a page you tick and send from the phone (`flow ask`), or have you annotate a document or a diff
   in agterm (`flow review`); a plugin can serve those pages elsewhere,
