@@ -186,7 +186,8 @@ What arrives in the session:
 
 It survives a restart of flowd. When the run moves on while it is open, the review stays open and its answer is
 not typed; `agtermctl review result ID` prints it. Refused for a role in zmx and on a host without agterm: ask on
-a page with [`flow ask`](#flow-ask). The person has to be at the Mac.
+a page with [`flow ask`](#flow-ask). The person has to be at the Mac. It needs agterm 0.50.0 or newer, restarted after
+the update.
 
 **Serving reports.** flowd serves them on a listener of their own, which answers nothing but
 `GET`/`HEAD /r/<token>/<name>` (404 for anything else): the UI and the API stay on their own port.

@@ -1,0 +1,11 @@
+label: {en: "Router", ru: "Роутер"}
+description: "Sample — takes what you write on the home screen and sends it on: a new task, a run under way, or an answer"
+cwd: ~/code   # set this to the folder that holds your projects: the router looks for them there
+workspace: Tasks
+inbox: true
+notify: false
+roles:
+  # it may look around and route, nothing else: what is not allowed here is refused, not asked
+  router: {spawn: 'claude --model opus --effort low --allowedTools "Bash(flow:*),Bash(ls:*),Read,Glob,Grep,Skill" --permission-mode dontAsk', name: Router}
+steps:
+  - {step: router, role: router}

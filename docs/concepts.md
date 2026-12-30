@@ -296,7 +296,8 @@ One process may declare [`inbox: true`](processes.md): it takes what the person 
 run. flowd keeps every such message and types it to the router's agent, which says with [`flow route`](cli.md#flow-route)
 where it goes: a new run, a run under way, a button the person presses, or an answer. The agent names a message by its
 number and flowd passes on the stored text, so the person's words are never retyped; what the router adds travels apart,
-marked as its own. The field shows under each message what became of it.
+marked as its own. The field shows under each message what became of it. The examples have such a process, `router`, and
+the `task` it starts.
 
 The router is an ordinary run that never ends. The first message starts it; closing its terminal or stopping the run loses
 nothing, as the next message brings it back into the same conversation. The home screen lists it only when it needs the

@@ -36,7 +36,8 @@ watch and take over at any time.
   changed in its files, not in the browser.
 - **One field for anything.** Write what you want without choosing a run: a router agent starts the right process,
   passes a remark to the run it is about, or answers. Your words arrive as you wrote them
-  ([the router](docs/concepts.md#the-router)).
+  ([the router](docs/concepts.md#the-router)). The examples have a router and the process it starts: Claude plans,
+  Codex argues, you approve, then the work and a check.
 - **Plugins** for event sources and actions, as waits or as triggers that start a process. `gh`
   is built in: required checks, reviews, and per repo merged PRs, newly opened or labelled PRs
   and CI runs on a branch.
@@ -52,10 +53,12 @@ watch and take over at any time.
 ## Requirements
 
 - macOS
-- [agterm](https://github.com/umputun/agterm) with `agtermctl` on `PATH`
+- [agterm](https://github.com/umputun/agterm) with `agtermctl` on `PATH`; `flow review` needs 0.50.0 or newer: restart agterm
+  after updating it, the running app is still the old one
 - Node.js 24 or newer
 - [Claude Code](https://claude.com/claude-code)
 - [GitHub CLI](https://cli.github.com) (`gh`), for the `gh` plugin
+- [Codex CLI](https://github.com/openai/codex), only for the example process `task`
 
 ## Install
 
@@ -65,6 +68,9 @@ npm install
 bin/flow install
 mkdir -p ~/.config/flows && cp -Rn examples/* ~/.config/flows/
 ```
+
+Then set `cwd` in `~/.config/flows/processes/router.yaml` to the folder that holds your projects: the router looks for
+them there.
 
 `flow install` changes these, and can be re-run at any time (it replaces its own entries):
 

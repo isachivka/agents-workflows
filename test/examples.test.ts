@@ -12,5 +12,7 @@ test("the shipped examples are valid against the built-in plugins", async () => 
   await host.load();
   const defs = loadDefs(join(ROOT, "examples"), host.eventTypes(), host.actionNames());
   assert.deepEqual(defs.invalid, {});
-  assert.deepEqual(Object.keys(defs.processes).sort(), ["demo", "merged-followup", "pr-loop"]);
+  assert.deepEqual(Object.keys(defs.processes).sort(), ["demo", "merged-followup", "pr-loop", "router", "task"]);
+  assert.equal(defs.processes.router.inbox, true);
+  assert.equal(defs.processes.task.talk, "dev");
 });

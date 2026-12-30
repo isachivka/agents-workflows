@@ -619,5 +619,8 @@ a look; a step can still end its own session as its last command: its session in
 `zmx kill …` with zmx on `PATH`).
 
 The shipped examples are in [`examples/`](../examples/): `demo` (an agent step, compact, clear, a signal wait
-and a human step, for a first run), `pr-loop` (two roles, CI, a human merge, a detour) and
-`merged-followup` (started by a merge into main).
+and a human step, for a first run), `pr-loop` (two roles, CI, a human merge, a detour),
+`merged-followup` (started by a merge into main), `router` ([the router](concepts.md#the-router); set its `cwd` to the
+folder that holds your projects) and `task`, which it starts: Claude works out the request and plans, Codex argues and
+trims, the person approves the plan in `flow review`, then the work, a check by Codex and the project's own ending. `task`
+needs the Codex CLI and agterm 0.50.0 or newer.

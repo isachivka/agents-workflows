@@ -1,0 +1,47 @@
+label: {en: "Task", ru: "Задача"}
+description: 'Sample — any request in your own words, to its end: Claude works out what is asked and plans, Codex argues and trims, you approve the plan, then work, a check and the project''s own ending. Start: flow start task --var project=/abs/path --var title="…" --var ask="…"'
+cwd: "~"
+workspace: Tasks
+max_working: 4
+# what the person writes goes to Claude, also while Codex argues
+talk: dev
+roles:
+  dev: {spawn: "claude --dangerously-skip-permissions", cwd: "{{vars.project}}", name: "{{vars.title}}"}
+  # a session of its own, not dev's split pane: the two take turns, and agterm reports one status per split.
+  # The pauses below let one's turn end before the other starts.
+  peer: {spawn: "codex --dangerously-bypass-approvals-and-sandbox", cwd: "{{vars.project}}", name: "{{vars.title}} · codex"}
+steps:
+  # a folder for the task, with the person's request in it word for word
+  - id: prepare
+    sh: |
+      set -eu
+      [[ -n ${FLOW_VAR_ASK:-} ]] || { echo "no request: flow start task --var ask=…" >&2; exit 1 }
+      [[ -n ${FLOW_VAR_TITLE:-} ]] || { echo "no title: --var title=…" >&2; exit 1 }
+      [[ ${FLOW_VAR_PROJECT:-} = /* && -d $FLOW_VAR_PROJECT ]] || { echo "project must be an existing folder, as an absolute path: --var project=…" >&2; exit 1 }
+      dir="$HOME/.local/state/flows-tasks/${FLOW_RUN//\#/-}"
+      mkdir -p "$dir"
+      printf '%s\n' "$FLOW_VAR_ASK" > "$dir/ask.md"
+      # what the router added; not the person's words
+      if [[ -n ${FLOW_VAR_NOTE:-} ]]; then printf '%s\n' "$FLOW_VAR_NOTE" > "$dir/note.md"; fi
+      flow set --run "$FLOW_RUN" task_dir="$dir" worktree="$FLOW_VAR_PROJECT" >/dev/null
+      echo "$dir"
+  - {step: task-grill, role: dev}
+  # a trifle goes straight to the work
+  - {id: full-path, sh: '[[ "${FLOW_VAR_SMALL:-}" != yes ]]', on_fail: {goto: task-work}}
+  - {step: task-plan, role: dev}
+  - {id: pause-argue, wait: 60s}
+  - {step: task-argue, role: peer, on_fail: {goto: pause-answer}}
+  - {id: pause-trim, wait: 60s}
+  - {step: task-trim, role: peer}
+  - {id: pause-show, wait: 60s}
+  - {step: task-show, role: dev}
+  - {step: task-work, role: dev}
+  - {id: pause-check, wait: 60s}
+  - {step: task-check, role: peer, on_fail: {goto: pause-fix}}
+  - {id: pause-handoff, wait: 60s}
+  - {step: task-handoff, role: dev}
+  - {step: task-report, role: dev}
+  - {id: pause-answer, wait: 60s, detour: true, after: {goto: task-answer}}
+  - {step: task-answer, role: dev, detour: true, after: {goto: pause-argue}}
+  - {id: pause-fix, wait: 60s, detour: true, after: {goto: task-fix}}
+  - {step: task-fix, role: dev, detour: true, after: {goto: pause-check}}
