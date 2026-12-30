@@ -600,6 +600,19 @@ export class Flowd {
   }
 
   /**
+   * Two agents in one split session share one status row, and agterm announces only its changes: a turn that
+   * ends while the other pane works, or anything while the other is blocked, comes with no event. The tree
+   * still says which panes work. A status newer than the question stands.
+   */
+  private catchUpTurn(session: string, pane: { working: boolean; blocked: boolean }, askedAt: number): void {
+    if ((this.store.sessionStatusAt(session) ?? -Infinity) >= askedAt) return;
+    const known = this.store.sessionStatus(session);
+    if (known === "closed" || (known === "blocked" && pane.blocked)) return;
+    const status = pane.working ? "active" : known === "active" || known === "blocked" ? "completed" : known;
+    if (status && status !== known) void this.submit({ type: "agterm.status", data: { session, status }, source: "flowd" });
+  }
+
+  /**
    * Sessions that send no closed event: a zmx session (missing from `zmx list`) and a split pane
    * (agterm reports a closed split as hidden; gone from the tree once its pane is destroyed).
    */
@@ -609,15 +622,18 @@ export class Flowd {
       if (!term || !ids.length) continue;
       // a list is only as new as its question: a session bound after it was asked is not missing from it
       const asked = this.store.lastEventId();
-      let live: Set<string>;
+      const askedAt = this.now();
+      let tree: SessionInfo[];
       try {
-        live = new Set((await term.tree()).map((s) => s.id));
+        tree = await term.tree();
       } catch (e) {
         this.log(`session list: ${msg(e)}`);
         continue;
       }
       if (this.closing) return; // a late answer after close(): the store may be gone
+      const live = new Set(tree.map((s) => s.id));
       const holding = this.heldSessions();
+      for (const s of tree) if (s.split && holding.has(s.id)) this.catchUpTurn(s.id, s.split, askedAt);
       const rebound = (session: string) => this.store.openRuns()
         .some((r) => Object.values(r.roles).includes(session) && (this.store.lastBindIn(r.id, session)?.id ?? 0) > asked);
       for (const session of ids) {

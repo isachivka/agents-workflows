@@ -7,6 +7,11 @@ export interface SessionInfo {
   id: string; name: string; cwd: string; workspace: string; status?: string; title?: string; overlay?: boolean; surface?: string;
   /** a split pane whose shell is at its prompt: a command typed now runs */
   atShell?: boolean;
+  /**
+   * A session with a split: whether this pane's agent works, and whether the session's one status row is blocked.
+   * agterm announces only changes of that row, so one pane's turn can start or end unannounced.
+   */
+  split?: { working: boolean; blocked: boolean };
   /** the pane's token when a zmx daemon backs it: its screen can be read with attributes (src/zmx.ts) */
   paneID?: string;
   /** a zmx session's labels (flows_spawn: the token of the spawn that made it) */
@@ -396,11 +401,12 @@ export function realAgterm(
           };
           // the status belongs to the pane that set it (agterm's statusPane)
           const right = s.statusPane === "right";
+          const split = (kind: string) => (s.hasSplit && Array.isArray(s.activePanes) ? { split: { working: s.activePanes.includes(kind), blocked: s.status === "blocked" } } : {});
           sessions.push({ id: s.id, name: s.name ?? "", cwd: s.cwd ?? "", workspace: ws.name ?? "", status: right ? undefined : s.status, title: s.title, overlay: s.overlay === true,
-            surface: surface("left"), ...pane("left") });
+            surface: surface("left"), ...pane("left"), ...split("left") });
           if (s.hasSplit) {
             sessions.push({ id: `${s.id}:right`, name: `${s.name ?? ""} (right)`, cwd: s.splitCwd ?? s.cwd ?? "", workspace: ws.name ?? "", status: right ? s.status : undefined,
-              title: undefined, overlay: s.overlay === true || (s.paneOverlays ?? []).includes("right"), surface: surface("right"), atShell: Boolean(s.splitForegroundShell), ...pane("right") });
+              title: undefined, overlay: s.overlay === true || (s.paneOverlays ?? []).includes("right"), surface: surface("right"), atShell: Boolean(s.splitForegroundShell), ...pane("right"), ...split("right") });
           }
         }
       }

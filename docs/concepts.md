@@ -128,7 +128,9 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   shell is interactive, and an alias of yours would otherwise change the command). When that role has no session yet, its agent is
   started first with no line. The split pane is the session `<agterm id>:right`: typing, reading the
   screen and keys go to `--pane right`, and agterm's status events say which pane set a status, so
-  the two agents' turns never mix (the hook reads the pane from the event on its stdin). A closed
+  the two agents' turns never mix (the hook reads the pane from the event on its stdin). agterm shows
+  one status per session and announces only its changes, so one agent's turn can end unannounced while
+  the other works; flowd takes such turns from the tree's `activePanes` on the tick. A closed
   session closes both panes; a split pane that is gone (agterm reports a closed split only as
   hidden) is found on the tick.
 - A process with `terminal: zmx` spawns into a headless [zmx](https://github.com/neurosnap/zmx)

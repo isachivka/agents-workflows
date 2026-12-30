@@ -1640,6 +1640,36 @@ test("a role beside another whose session is not up yet brings that agent up fir
   await f.close();
 });
 
+test("a turn agterm kept off a split session's row is taken from its tree on the tick", async () => {
+  const { f, agterm, clock } = await startFlowd(makeHome(PAIR("peer")), { tickMs: 0 });
+  await f.submit(start("p"));
+  await settle(f);
+  const status = (pane: string, s: string) => f.submit({ type: "agterm.status", data: { session: "S1", status: s, pane }, source: "agterm" });
+  const tick = async (left: boolean, right: boolean, blocked = false) => {
+    for (const s of agterm.sessions) s.split = { working: s.id === "S1" ? left : right, blocked };
+    clock.t += 1_000;
+    await f.tickNow();
+    await settle(f);
+    return [f.store.sessionStatus("S1"), f.store.sessionStatus("S1:right")];
+  };
+  await status("left", "active");
+  await status("right", "active");
+  assert.deepEqual(await tick(true, true), ["active", "active"]);
+  // the left one's completed never came: the row stayed on the right one's work
+  assert.deepEqual(await tick(false, true), ["completed", "active"]);
+  // a block holds the row: the right one's end and next start are not announced
+  await status("left", "blocked");
+  assert.deepEqual(await tick(false, false, true), ["blocked", "completed"]);
+  assert.deepEqual(await tick(false, true, true), ["blocked", "active"]);
+  // the block ended while the row went over to the right one
+  assert.deepEqual(await tick(false, true), ["completed", "active"]);
+  // a status newer than the tree's question stands
+  const tree = agterm.tree.bind(agterm);
+  agterm.tree = async () => { const t = await tree(); clock.t += 10; await status("left", "active"); return t; };
+  assert.deepEqual(await tick(false, true), ["active", "active"]);
+  await f.close();
+});
+
 test("a split pane that is gone closes its role on the next tick", async () => {
   const { f, agterm, clock } = await startFlowd(makeHome(PAIR("peer")), { tickMs: 0 });
   await f.submit(start("p"));

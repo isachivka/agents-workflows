@@ -132,6 +132,19 @@ test("tree flattens workspaces into sessions", async () => {
   ]);
 });
 
+test("a split session's panes say whether they work, by agterm's activePanes; an agterm without it says nothing", async () => {
+  const f = fakeAgtermctl();
+  const s = { id: "S3", name: "three", status: "active", statusPane: "right", hasSplit: true, activePanes: ["right"] };
+  const works = async (node: object) => {
+    f.set("tree", JSON.stringify({ result: { tree: { workspaces: [{ name: "W", sessions: [node] }] } } }));
+    return (await realAgterm(f.bin).tree()).map((x) => [x.id, x.split]);
+  };
+  assert.deepEqual(await works(s), [["S3", { working: false, blocked: false }], ["S3:right", { working: true, blocked: false }]]);
+  assert.deepEqual(await works({ ...s, status: "blocked", statusPane: "left" }), [["S3", { working: false, blocked: true }], ["S3:right", { working: true, blocked: true }]]);
+  assert.deepEqual(await works({ ...s, activePanes: undefined }), [["S3", undefined], ["S3:right", undefined]]);
+  assert.deepEqual(await works({ ...s, hasSplit: false }), [["S3", undefined]]);
+});
+
 test("a failing agtermctl rejects with its stderr", async () => {
   const f = fakeAgtermctl();
   process.env.FAKE_FAIL = "1";

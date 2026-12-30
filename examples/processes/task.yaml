@@ -7,9 +7,8 @@ max_working: 4
 talk: dev
 roles:
   dev: {spawn: "claude --dangerously-skip-permissions", cwd: "{{vars.project}}", name: "{{vars.title}}"}
-  # a session of its own, not dev's split pane: the two take turns, and agterm reports one status per split.
-  # The pauses below let one's turn end before the other starts.
-  peer: {spawn: "codex --dangerously-bypass-approvals-and-sandbox", cwd: "{{vars.project}}", name: "{{vars.title}} · codex"}
+  # in dev's split pane, so a task takes one row in agterm. The pauses below let one's turn end before the other starts.
+  peer: {spawn: "codex --dangerously-bypass-approvals-and-sandbox", cwd: "{{vars.project}}", beside: dev}
 steps:
   # a folder for the task, with the person's request in it word for word
   - id: prepare
