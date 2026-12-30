@@ -252,13 +252,14 @@ test("an error a running subscription reports later marks that subscription", as
   assert.equal(h.status()[0].watches[0].error, "poll failed");
 });
 
-test("ctx.error(null, w) clears a watch's error once it works again", async () => {
+test("ctx.error(null, w) clears a watch's error once it works again", () => {
   const { h } = host();
-  h.add({ name: "demo", watch: (x, ctx) => { setTimeout(() => ctx.error(new Error("blip"), x), 1); setTimeout(() => ctx.error(null, x), 5); } });
+  let report = (_e: Error | null) => {};
+  h.add({ name: "demo", watch: (x, ctx) => { report = (e) => ctx.error(e, x); } });
   h.watch(sub("demo.ping"));
-  await sleep(3);
+  report(new Error("blip"));
   assert.equal(h.status()[0].watches[0].error, "blip");
-  await sleep(10);
+  report(null);
   assert.equal(h.status()[0].watches[0].error, null);
 });
 
