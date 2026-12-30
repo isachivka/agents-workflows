@@ -386,7 +386,8 @@ test("icons, the manifest and fonts are served with their content types", async 
   assert.equal((await s.call("GET", "/icon.png")).type, "image/png");
   assert.equal((await s.call("GET", "/favicon.ico")).type, "image/x-icon");
   assert.equal((await s.call("GET", "/manifest.webmanifest")).type, "application/manifest+json");
-  assert.equal((await s.call("GET", "/font.woff2")).type, "font/woff2");
+  const font = await fetch(`${s.base}/font.woff2`);
+  assert.deepEqual([font.headers.get("content-type"), font.headers.get("cache-control")], ["font/woff2", "public, max-age=2592000"], "a font never changes: a phone need not fetch it on every visit");
   await s.close();
 });
 

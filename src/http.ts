@@ -224,7 +224,9 @@ function serveStatic(uiDir: string, pathname: string, res: ServerResponse): void
     send(res, 404, { error: "not found" });
     return;
   }
-  res.writeHead(200, { "content-type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "no-cache" });
+  const type = CONTENT_TYPES[extname(file)] ?? "application/octet-stream";
+  // fonts never change; the rest of the UI is served as it is on disk now
+  res.writeHead(200, { "content-type": type, "cache-control": type === "font/woff2" ? "public, max-age=2592000" : "no-cache" });
   res.end(readFileSync(file));
 }
 

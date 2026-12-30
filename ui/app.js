@@ -464,7 +464,7 @@ function App() {
   return html`
     <header class="top">
       <a class="logo" href="#/runs">flows</a>
-      <nav class="nav" aria-label=${t("nav.label")}>${NAV.map(([k, href]) => html`<a href=${href} aria-current=${tab === k ? "page" : undefined}>${t(`nav.${k}`)}${k === "now" && waiting > 0 ? html`<span class="count">${waiting}</span>` : ""}</a>`)}</nav>
+      <nav class="nav" aria-label=${t("nav.label")}>${NAV.map(([k, href]) => html`<a href=${href} aria-current=${tab === k ? "page" : undefined}><span class="tab" data-name=${t(`nav.${k}`)}>${t(`nav.${k}`)}</span>${k === "now" && waiting > 0 ? html`<span class="count">${waiting}</span>` : ""}</a>`)}</nav>
       <${ThemeSwitch} theme=${theme} onTheme=${onTheme} />
       <a class="btn startbtn" href="#/processes">${t("now.start")}</a>
     </header>
@@ -473,4 +473,7 @@ function App() {
     ${SPLIT.has(Page) ? page1 : html`<main class="page">${page1}</main>`}`;
 }
 
+// drawn once the fonts are here, or the header would move when they come; a slow network is not waited for
+const fonts = [400, 600].map((w) => document.fonts.load(`${w} 16px "IBM Plex Sans"`, "aя"));
+await Promise.race([Promise.allSettled(fonts), new Promise((r) => setTimeout(r, 1000))]);
 render(html`<${App} />`, document.getElementById("app"));
