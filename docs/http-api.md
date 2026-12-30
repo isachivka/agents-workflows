@@ -47,6 +47,10 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 | POST | `/api/runs/:id/pause` · `/resume` · `/stop` | | `{run}` |
 | POST | `/api/runs/:id/ping` | | `{run}`; types a request to nudge whoever the current step waits on (a review, a merge) into the step's agent, or any agent of the run with a session for a human step; the run does not change. Refused (409) unless the run is running and its current step waits for an event |
 | POST | `/api/runs/:id/message` | `{text}` | `{run}`; types what the person wrote on the run's page into its agent once its turn ends, like a reply in the run's messenger conversation: to the agent of the current step, else to the one that worked last. 409 when the run has ended or has no agent yet |
+| GET | `/api/inbox` | | `{on, messages}`: `on` is whether a process takes messages (`inbox: true`), `messages` the last 50, newest first: `{id, text, created, state, run, note, answer}`, `state` one of `new`, `started`, `passed`, `offered`, `answered` |
+| POST | `/api/inbox` | `{text}` | `{id}`; keeps what the person wrote without choosing a run and types it to the router ([The router](concepts.md#the-router)). 409 with no such process or while flows is off |
+| POST | `/api/inbox/:id/send` | | `{run}`; the person sends an `offered` message to its run |
+| POST | `/api/route` | `{session, ids, start? \| to? \| offer? \| reply?, vars?, note?}` | `{run?}`; `flow route`: exactly one of the four, from the router's session only |
 | POST | `/api/runs/:id/nest` | `{process}` | `{run}` of the nested run; starts `process` in the run's current `inner` entry, on that entry's agent. Refused (409) when the run is not waiting on a bare `inner`, or the process cannot run there (no matching role, invalid, repeating); the `inner` keeps waiting |
 | POST | `/api/runs/:id/vars` | `{vars: {k: v}}` | `{run}` |
 | POST | `/api/runs/:id/entries/:entry/done` · `/failed` | `{note?, evidence?, iteration?, attempt?}` | `{run}`; closes the entry as the human (`failed` needs a note). `iteration` and `attempt` (the run's `iteration` and `currentAttempt` the person saw) pin it: when the run has moved on to another round or attempt, it is refused instead of closing that one. The UI always sends them |
@@ -69,7 +73,7 @@ asked for in the same request come in that list's order. `all` is ignored when `
 `flow ls --status` sends the same parameter.
 
 `RunSummary`: `{id, name, label, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
-waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, queue, agents, resumable, created, updated, plan}`, where `created` and
+waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, queue, inbox, agents, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
 `{id, kind, role, detour, waitFor, status, step, summary, summaries, do, startedAt, note, onFail, after, waitMs, sh, child}`
@@ -77,7 +81,7 @@ waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, pare
 `"end"` or `{goto}`; `after`: `{goto}` or `null`), `agentWait` is `{note, human, since}` while the
 current entry's agent declared a wait (else `null`), `waitUntil` is when a pause entry ends (ms),
 `heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `queue`
-is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
+is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `inbox` is true for the router's run, `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
 lists the roles a `restore` can bring back, `card` is `{texts, made}` (`texts`: `{goal, now, done}` under `ru` and under `en`, `done` may be `null`; `made` is ms) and `said` the end
 of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `review` the id of the
 open `flow review` the run waits on (else `null`), `parent` is the run a nested run works in (else

@@ -33,6 +33,9 @@ watch and take over at any time.
   and whether any waits for you). Read each process as a story, with each step explained in a side
   panel and its prompt translated into Russian by a local Codex model, and start it. A process is
   changed in its files, not in the browser.
+- **One field for anything.** Write what you want without choosing a run: a router agent starts the right process,
+  passes a remark to the run it is about, or answers. Your words arrive as you wrote them
+  ([the router](docs/concepts.md#the-router)).
 - **Plugins** for event sources and actions, as waits or as triggers that start a process. `gh`
   is built in: required checks, reviews, and per repo merged PRs, newly opened or labelled PRs
   and CI runs on a branch.

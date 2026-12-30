@@ -3,6 +3,7 @@ import { html, useState, useEffect } from "./vendor/preact-htm.js";
 import { api, useData, useNow, enc, Icon, Loading } from "./lib.js";
 import { Grip } from "./grip.js";
 import { repoName } from "./pr.js";
+import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
@@ -74,7 +75,10 @@ function Finished({ rows, dayStart, sel }) {
 }
 
 export function Now({ arg, hidden, onHidden }) {
-  const { data, error } = useData("/api/runs?all=1");
+  const { data: all, error } = useData("/api/runs?all=1");
+  const { data: inbox } = useData("/api/inbox", false);
+  // the router works for the others: a line of its own only when it needs the person
+  const data = all && all.filter((r) => !r.inbox || r.needsYou);
   const now = useNow();
   const [older, setOlder] = useState(false);
   const [past, setPast] = useState(null);
@@ -98,13 +102,16 @@ export function Now({ arg, hidden, onHidden }) {
     .sort((a, b) => b.at - a.at);
   const endedToday = rows.filter((x) => x.at >= dayStart);
   const first = (waiting[0] || working[0] || { top: rows.map((x) => x.r).find(Boolean) }).top;
-  const sel = data.find((r) => r.id === arg) || first;
+  // nothing waits for the person: the field is what they came for
+  const writing = Boolean(inbox && inbox.on && (arg === NEW || (!arg && !waiting.length)));
+  const sel = writing ? null : all.find((r) => r.id === arg) || first;
   // what ended stays folded until asked for, or until there is nothing else to show
   const showPast = past ?? (piles.length === 0 || Boolean(sel && !isOpen(sel)));
   const under = ((allPiles.find((x) => sel && x.top.id === sel.id)) || { under: [] }).under;
   const on = (r) => Boolean(sel && sel.id === r.id);
   return html`<div class=${`split${arg ? " picked" : ""}`}>
     <aside class="list" aria-label=${t("now.runs")}>
+      ${inbox && inbox.on && html`<a class="item compose" href="#/runs/${NEW}" aria-current=${writing ? "true" : undefined}><${Icon} name="edit" size=${18} />${t("inbox.row")}</a>`}
       ${waiting.length > 0 && html`<section><h2 class="you-text">${t("now.waiting")} · ${waiting.length}</h2>
         ${waiting.map((x) => html`<${Waiting} r=${x.top} now=${now} on=${on(x.top)} key=${x.top.id} />`)}</section>`}
       ${working.length > 0 && html`<section class="works" aria-label=${t("now.working")}>
@@ -118,7 +125,8 @@ export function Now({ arg, hidden, onHidden }) {
       <div class="listfoot"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} />
         ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}</p>`}</div>
     </aside><${Grip} edge="list" />
-    <div class="beside"><main class="detail">${sel
+    <div class="beside"><main class="detail">${writing
+      ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Inbox} runs=${all} now=${now} />` : sel
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} key=${sel.id} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>
       ${sel && side && html`<${Grip} edge="side" /><${Side} id=${sel.id} now=${now} key=${sel.id} />`}</div>

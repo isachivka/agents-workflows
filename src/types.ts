@@ -70,6 +70,10 @@ export interface Process {
   window?: string;
   /** where its roles' agents run: agterm, or headless zmx sessions */
   terminal: "agterm" | "zmx";
+  /** `inbox: true` — its one run takes what the person writes without choosing a run, and routes it */
+  inbox?: boolean;
+  /** `talk:` — the role that gets what the person writes to a running run, whoever's step it is */
+  talk?: string;
   triggers: Trigger[];
   roles: Record<string, Role>;
   entries: Entry[];
@@ -178,6 +182,14 @@ export interface Question { token: string; run: string; entry: string; iteration
 
 /** A review an agent opened for the person in agterm (`flow review`). */
 export interface Review { id: string; run: string; entry: string; iteration: number; role: string; note: string; created: number }
+
+/** What the person wrote without choosing a run, and what the router did with it. */
+export interface InboxMessage {
+  id: number; text: string; created: number;
+  /** new: the router has it; offered: the person is to send it to `run` */
+  state: "new" | "started" | "passed" | "offered" | "answered";
+  run: string | null; note: string | null; answer: string | null;
+}
 
 export interface Asleep { agent: "claude" | "codex"; conversation: string; cwd: string; since: number }
 

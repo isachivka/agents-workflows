@@ -207,6 +207,25 @@ https://reports.example.net/r/3f9c0a…/plan.html
 
 ## For you
 
+### `flow route`
+
+```
+flow route ID… --start PROCESS [--var k=v …] [--note T]
+flow route ID… --to RUN [--note T]
+flow route ID… --offer RUN [--note T]
+flow route ID… --reply TEXT
+```
+
+For the router's agent (a process with [`inbox: true`](processes.md)): says where a message the person wrote goes. The text is
+taken from flowd by its number, word for word; several numbers are joined in that order. `--start` starts a run with the
+text as its var `ask` and the note as `note`; `--to` types it to that run's agent, the note marked as the router's;
+`--offer` only shows the person a button that sends it there; `--reply` shows them a text. It also ends the turn on purpose,
+like `flow wait`. Refused from any other session, for a message that has already gone to a run, and for a run that has ended.
+
+### `flow inbox`
+
+The last 50 messages written without choosing a run, newest first: number, what became of it, and the text.
+
 ### `flow done --human`
 
 ```
@@ -252,7 +271,7 @@ place changes. Stop it like any run to drop it from the line.
 ### `flow ls`
 
 ```
-flow ls [--all] [--status S[,S…]] [--process NAME] [--where key=value …]
+flow ls [--all] [--status S[,S…]] [--process NAME] [--where key=value …] [--names]
 ```
 
 One line per open run: id, iteration, status, current entry and its status, what it waits on, and
@@ -264,6 +283,8 @@ group. An older finished run is not shown. Prints `no runs` when there are none.
 `stopped`; comma-separated). It is passed to flowd as `GET /api/runs?status=` and filtered there, with
 flowd's rules: open statuses see every open run, `done`/`stopped` only the list `--all` sees, and an
 unknown status is refused with flowd's message (exit 1). `--all` adds nothing to `--status`.
+
+`--names` prints id, status and what a person calls the run instead.
 
 `--process` keeps one process's runs; `--where` keeps runs whose variable equals the value
 exactly (repeat it to require several). A filtered `ls` (`--status`, `--process` or `--where`)

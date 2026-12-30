@@ -21,7 +21,7 @@ import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
 import { TERMINAL } from "./types.ts";
-import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, Input, Notify, OnFail, Process, Review, RunState, RunStatus, SessionStatus, StepResult } from "./types.ts";
+import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, InboxMessage, Input, Notify, OnFail, Process, Review, RunState, RunStatus, SessionStatus, StepResult } from "./types.ts";
 
 export interface FlowdOptions {
   home: string;
@@ -121,6 +121,8 @@ export interface RunSummary {
   heldBy: { hold: string; run: string | null } | null;
   /** a queued run: its place in line and how full its process is */
   queue: { position: number; open: number; max: number } | null;
+  /** it takes the messages written without a run (`inbox: true`) */
+  inbox: boolean;
   /** which program each role runs, as its spawn command says */
   agents: Record<string, "claude" | "codex" | "other">;
   /** agent roles run by Claude in agterm: their conversation can be reopened once the session is gone */
@@ -528,7 +530,7 @@ export class Flowd {
     if (status !== "active") void this.flush();
     if (status !== "active" && status !== "closed") {
       const held = this.store.runBySession(session); // after the turn's end was applied: does it wait for the person now
-      if (held) this.cards.touch(held.run.id, session, this.needsYou(held.run));
+      if (held && !this.defs.processes[held.run.process]?.inbox) this.cards.touch(held.run.id, session, this.needsYou(held.run));
     }
     return {};
   }
@@ -540,6 +542,7 @@ export class Flowd {
 
   private cardsOfLongTurns(): void {
     for (const run of this.store.openRuns()) {
+      if (this.defs.processes[run.process]?.inbox) continue; // the router is about no work of its own
       for (const s of Object.values(run.roles)) {
         if (s && this.store.sessionStatus(s) === "active" && this.store.runBySession(s)?.run.id === run.id) this.cards.working(run.id, s);
       }
@@ -553,7 +556,7 @@ export class Flowd {
     if (typeof o.on !== "boolean") return { error: "on is true or false" };
     this.store.setSetting("cards", o.on ? "on" : null);
     if (o.on) {
-      for (const r of this.store.openRuns()) for (const s of Object.values(r.roles)) if (s && this.store.runBySession(s)?.run.id === r.id) this.cards.touch(r.id, s, true);
+      for (const r of this.store.openRuns()) if (!this.defs.processes[r.process]?.inbox) for (const s of Object.values(r.roles)) if (s && this.store.runBySession(s)?.run.id === r.id) this.cards.touch(r.id, s, true);
     }
     this.changed("runs");
     return this.cards.state();
@@ -1185,7 +1188,118 @@ export class Flowd {
     });
   }
 
-  /** Queues a person's message for the agent of the step the stack is on; returns why it could not. */
+  /** The process that takes the messages written without a run. */
+  private inboxProcess(): string | undefined {
+    return Object.values(this.defs.processes).find((p) => p.inbox)?.name;
+  }
+
+  inbox(): { on: boolean; messages: InboxMessage[] } {
+    return { on: this.inboxProcess() !== undefined, messages: this.store.messages() };
+  }
+
+  /** `POST /api/inbox`: the person wrote without choosing a run. Kept first, then typed to the router, which is started or brought back. */
+  write(text: string): Promise<{ id: number } | { error: string }> {
+    return this.enqueue(async () => {
+      if (this.off !== null) return { error: "flows is off: turn it on, then write" };
+      const name = this.inboxProcess();
+      if (!name) return { error: "no process takes messages: one needs `inbox: true` (docs/processes.md)" };
+      const at = await this.routerRun(name);
+      if ("error" in at) return at;
+      const id = this.store.tx(() => {
+        const n = this.store.addMessage(text, this.now());
+        this.store.enqueue(at.run, at.role, `▶ flow: message ${n} from the person:\n${text}\n↳ Send it on with \`flow route ${n} …\`; its text goes along by itself.`, null, this.now(), true);
+        return n;
+      });
+      this.changed("runs");
+      void this.flush();
+      return { id };
+    });
+  }
+
+  /** The router's run, able to take a line: a lost terminal or an ended run comes back at its step with the same conversation. */
+  private async routerRun(name: string): Promise<{ run: string; role: string } | { error: string }> {
+    const entry = this.defs.processes[name].entries[0];
+    const role = entry.role!;
+    const last = this.store.listRuns().filter((r) => r.process === name).sort((a, b) => (this.store.runTimes(b.id)?.created ?? 0) - (this.store.runTimes(a.id)?.created ?? 0));
+    const run = last.find((r) => !TERMINAL.includes(r.status)) ?? last[0];
+    if (!run) {
+      const r = await this.startRun(name, {});
+      return r.run ? { run: r.run, role } : { error: r.error ?? `${name} did not start` };
+    }
+    const lost = run.status === "needs-human" && !run.roles[role] && !run.asleep?.[role];
+    if (lost) await this.apply(run.id, { kind: "stop" });
+    if (lost || TERMINAL.includes(run.status)) {
+      const r = await this.reopen(run.id, entry.id, "a new message");
+      if (r.error) return { error: r.error };
+    }
+    return { run: run.id, role };
+  }
+
+  /** `flow route`: the router says where messages go. Their text is taken from the store, never from the router. */
+  routeMessages(q: { session?: string; ids: number[]; start?: string; to?: string; offer?: string; reply?: string; vars?: Record<string, string>; note?: string }): Promise<{ run?: string } | { error: string }> {
+    return this.enqueue(async () => {
+      const hit = q.session ? this.store.runBySession(q.session) : null;
+      if (!hit || !this.defs.processes[hit.run.process]?.inbox) return { error: "only the router's own session routes messages" };
+      if ([q.start, q.to, q.offer, q.reply].filter((x) => x !== undefined).length !== 1) return { error: "say one of --start PROCESS, --to RUN, --offer RUN, --reply TEXT" };
+      if (!q.ids.length) return { error: "say which message: flow route ID…" };
+      const texts: string[] = [];
+      for (const id of q.ids) {
+        const m = this.store.inboxMessage(id);
+        if (!m) return { error: `no message ${id}` };
+        if (m.state === "started" || m.state === "passed") return { error: `message ${id} already went to ${m.run}` };
+        texts.push(m.text);
+      }
+      const text = texts.join("\n\n");
+      const note = q.note?.trim() || null;
+      let to: Pick<InboxMessage, "state" | "run" | "note" | "answer">;
+      if (q.start !== undefined) {
+        if (this.defs.processes[q.start]?.inbox) return { error: `${q.start} takes the messages itself: start the process that does the work` };
+        if (q.vars?.ask !== undefined || q.vars?.note !== undefined) return { error: "ask is the person's text and note is --note: flowd sets both" };
+        const r = await this.startRun(q.start, {}, undefined, undefined, { ...q.vars, ask: text, ...(note ? { note } : {}) });
+        if (!r.run) return { error: r.error ?? `${q.start} did not start` };
+        to = { state: "started", run: r.run, note, answer: null };
+      } else if (q.reply !== undefined) {
+        if (!q.reply.trim()) return { error: "--reply needs a text" };
+        to = { state: "answered", run: null, note, answer: q.reply.trim() };
+      } else {
+        const run = this.store.getRun((q.to ?? q.offer)!);
+        if (!run) return { error: `no run ${q.to ?? q.offer}` };
+        if (this.defs.processes[run.process]?.inbox) return { error: `${run.id} is the router itself` };
+        if (TERMINAL.includes(this.rootOf(run).status)) return { error: `${run.id} has ended: start a new run and name ${run.id} in --note` };
+        const why = q.to !== undefined ? await this.fromInbox(run, text, note) : undefined;
+        if (why) return { error: why };
+        to = { state: q.to !== undefined ? "passed" : "offered", run: run.id, note, answer: null };
+      }
+      this.store.tx(() => { for (const id of q.ids) this.store.routeMessage(id, to); });
+      // the router's step never ends: having routed, it may end its turn without a reminder
+      const cur = this.currentEntry(this.store.getRun(hit.run.id)!);
+      const st = this.store.sessionStatus(q.session!);
+      if (cur) await this.apply(hit.run.id, { kind: "wait", entry: cur.id, note: "the next message", human: false, sessionActive: st !== "completed" && st !== "idle" });
+      this.changed("runs");
+      return to.run ? { run: to.run } : {};
+    });
+  }
+
+  /** The person pressed the button under an offered message. */
+  sendOffered(id: number): Promise<{ run: string } | { error: string }> {
+    return this.enqueue(async () => {
+      const m = this.store.inboxMessage(id);
+      if (!m || m.state !== "offered" || !m.run) return { error: `message ${id} is not waiting to be sent` };
+      const run = this.store.getRun(m.run);
+      const why = run ? await this.fromInbox(run, m.text, m.note) : `no run ${m.run}`;
+      if (why) return { error: why };
+      this.store.routeMessage(id, { ...m, state: "passed" });
+      this.changed("runs");
+      return { run: m.run };
+    });
+  }
+
+  private fromInbox(run: RunState, text: string, note: string | null): Promise<string | undefined> {
+    return this.toAgent(this.rootOf(run), text, "the person", (top) => `The person wrote in flows (${top}):`,
+      `Answer here as usual. A go-ahead needs no answer — just carry on.${note ? `\n↳ The router's note, not the person's words: ${note}` : ""}`);
+  }
+
+  /** Queues a person's message for the agent of the step the stack is on, or the process's `talk` role; returns why it could not. */
   private async toAgent(root: RunState, text: string, from: string, head: (run: string) => string, where: string): Promise<string | undefined> {
     if (TERMINAL.includes(root.status)) return `${root.id} has ended`;
     let top = root;
@@ -1197,7 +1311,8 @@ export class Flowd {
     const onStep = top.status === "running" && cur?.kind === "agent" && cur.role && has(cur.role) && st?.status !== "pending" ? cur.role : undefined;
     // the person writes whenever they like: between steps (theirs, a wait) the agent that worked last answers,
     // else any agent the run has
-    const role = onStep ?? this.lastAgent(top) ?? Object.keys(top.roles).find(has);
+    const talk = top.status === "running" ? this.defs.processes[top.process]?.talk : undefined;
+    const role = (talk && has(talk) ? talk : undefined) ?? onStep ?? this.lastAgent(top) ?? Object.keys(top.roles).find(has);
     if (!role) {
       const at = top.status !== "running" ? `it is ${top.status}` : `it is at ${cur?.id ?? "nothing"} (${cur?.kind ?? "no step"})`;
       return `${top.id} has no agent yet: ${at}. Write again once one has started`;
@@ -1205,7 +1320,7 @@ export class Flowd {
     // stopped for the person at an agent's step (it failed, it ran out of retries): what they write is their answer
     // to that, so the step opens again and the agent reads the message before the step's own line
     const reopens = top.status === "needs-human" && cur?.kind === "agent" && cur.role === role && Boolean(top.roles[role]) ? cur.id : undefined;
-    const off = onStep ? ""
+    const off = onStep === role ? ""
       : reopens ? `\n↳ The run had stopped at ${reopens} for ${from}; this message opens the step again: carry on with it as they say, and close it with flow done or flow failed.`
       : `\n↳ The run is ${top.status === "running" ? "" : `${top.status} `}at ${cur?.id ?? "no step"}${top.status === "running" ? ", not a step of yours" : ""}: answer, and do not run flow done or flow failed for it.`;
     // the agent is told plainly where the person is, or it answers in a terminal nobody reads; not that it
@@ -2403,6 +2518,7 @@ export class Flowd {
       parent: run.parent?.run ?? null, child: s?.child ?? null,
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
       queue: run.status === "queued" ? this.queueOf(run) : null,
+      inbox: p?.inbox ?? false,
       agents: p ? Object.fromEntries(Object.entries(p.roles).map(([n, r]) => [n, agentOf(r.spawn)])) : {},
       resumable: p && p.terminal !== "zmx" ? Object.keys(p.roles).filter((r) => agentOf(p.roles[r].spawn) !== "other") : [],
       created: times?.created ?? 0, updated: times?.updated ?? 0,

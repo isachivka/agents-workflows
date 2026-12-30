@@ -42,9 +42,12 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow skip [RUN] --note T               skip the current step of RUN, or of this session's run
   flow reopen RUN --at ENTRY [--note T]  put an ended run back to work at ENTRY; its agents resume their
                                          conversations when the run next needs them
-  flow ls [--all] [--status S[,S…]] [--process P] [--where k=v …]
+  flow route ID… --start PROCESS [--var key=value …] | --to RUN | --offer RUN | --reply TEXT  [--note T]
+                                         the router's: where the person's messages go; their text goes along by itself
+  flow inbox                             the last messages written without choosing a run, and what became of them
+  flow ls [--all] [--status S[,S…]] [--process P] [--where k=v …] [--names]
                                          open runs (--all: finished ones too; up to 200 runs total, open first); --status:
-                                         only those statuses, as flowd filters them; filtered, exit 1 when none match
+                                         only those statuses, as flowd filters them; --names: id, status and title; filtered, exit 1 when none match
   flow check [name]                      validate FLOWS_HOME offline (all, or one process or step)
   flow done|failed --human --run ID --step ID
                                          close a step from your own terminal
@@ -74,13 +77,18 @@ interface Args {
   links: string[];
   at?: string;
   cards?: string;
+  start?: string;
+  to?: string;
+  offer?: string;
+  reply?: string;
+  names: boolean;
   diff: boolean;
   /** what follows a bare -- */
   rest?: string[];
 }
 
 export function parseArgs(argv: string[]): Args {
-  const a: Args = { _: [], bind: [], human: false, all: false, where: [], vars: [], inner: [], links: [], diff: false };
+  const a: Args = { _: [], bind: [], human: false, all: false, where: [], vars: [], inner: [], links: [], names: false, diff: false };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     const value = () => {
@@ -105,6 +113,11 @@ export function parseArgs(argv: string[]): Args {
     else if (x === "--status") a.status = value();
     else if (x === "--where") a.where.push(value());
     else if (x === "--cards") a.cards = value();
+    else if (x === "--start") a.start = value();
+    else if (x === "--to") a.to = value();
+    else if (x === "--offer") a.offer = value();
+    else if (x === "--reply") a.reply = value();
+    else if (x === "--names") a.names = true;
     else if (x === "--diff") a.diff = true;
     else if (x === "--" && a.diff) { a.rest = argv.slice(i + 1); break; }
     else if (x.startsWith("--")) throw new CliError(`unknown option ${x}`);
@@ -242,6 +255,19 @@ export async function main(argv: string[]): Promise<number> {
         out(r.url);
         return 0;
       }
+      case "route": {
+        const ids = a._.map(Number);
+        if (!ids.length || !ids.every((n) => Number.isInteger(n) && n > 0)) throw new CliError("usage: flow route ID… --start PROCESS [--var k=v …] | --to RUN | --offer RUN | --reply TEXT   [--note T]");
+        const r = await call("POST", "/api/route", { session, ids, start: a.start, to: a.to, offer: a.offer, reply: a.reply, note: a.note, vars: pairs(a.vars) });
+        out(`${ids.join(" ")} ${a.reply !== undefined ? "answered" : a.offer !== undefined ? `offered for ${r.run}` : `→ ${r.run}`}`);
+        return 0;
+      }
+      case "inbox": {
+        const { messages } = await call("GET", "/api/inbox");
+        if (!messages.length) out("no messages");
+        for (const m of messages) out(`${m.id}  ${m.state}${m.run ? ` ${m.run}` : ""}${m.answer ? `: ${m.answer}` : ""}\n${m.text.split("\n").map((l: string) => `  ${l}`).join("\n")}`);
+        return 0;
+      }
       case "publish": {
         if (a._.length !== 1) throw new CliError("usage: flow publish FILE");
         out((await call("POST", "/api/publish", { file: resolve(a._[0]) })).url);
@@ -305,6 +331,7 @@ export async function main(argv: string[]): Promise<number> {
           (!a.process || r.process === a.process) && where.every(([k, v]) => r.vars?.[k] === v));
         if (!runs.length) out("no runs");
         for (const r of runs) {
+          if (a.names) { out(`${r.id}  ${r.status}  ${r.name}`); continue; }
           out([r.id, `it.${r.iteration}`, r.status, r.queue ? `${ordinal(r.queue.position)} in line` : "", r.current ? `${r.current} (${r.currentStatus}${r.agentWait ? `, waiting: ${r.agentWait.note}` : ""})` : r.queue ? "" : "-",
             r.waitingOn ? `waits ${r.waitingOn}` : "", r.heldBy ? `waits hold ${r.heldBy.hold}${r.heldBy.run ? ` (${r.heldBy.run})` : ""}` : "", r.reason ?? "", r.parent ? `↳ ${r.parent}` : ""].filter(Boolean).join("  "));
         }

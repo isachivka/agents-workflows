@@ -268,6 +268,27 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       if ("error" in r) throw new HttpError(409, r);
       return r;
     }],
+    ["GET", /^\/api\/inbox$/, () => f.inbox()],
+    ["POST", /^\/api\/inbox$/, async (_p, b) => {
+      if (typeof b.text !== "string" || !b.text.trim()) throw new HttpError(400, { error: "text is required" });
+      const r = await f.write(b.text.trim());
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
+    ["POST", /^\/api\/inbox\/(\d+)\/send$/, async ([id]) => {
+      const r = await f.sendOffered(Number(id));
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
+    ["POST", /^\/api\/route$/, async (_p, b) => {
+      const text = (k: string) => { if (b[k] !== undefined && typeof b[k] !== "string") throw new HttpError(400, { error: `${k} must be a text` }); return b[k] as string | undefined; };
+      if (!Array.isArray(b.ids) || !b.ids.every((x: unknown) => Number.isInteger(x))) throw new HttpError(400, { error: "ids must be a list of message numbers" });
+      const vars = b.vars ?? {};
+      if (typeof vars !== "object" || Array.isArray(vars) || !Object.values(vars).every((v) => typeof v === "string")) throw new HttpError(400, { error: "vars must be texts by name" });
+      const r = await f.routeMessages({ session: text("session"), ids: b.ids, start: text("start"), to: text("to"), offer: text("offer"), reply: text("reply"), note: text("note"), vars });
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
     ["POST", /^\/api\/skip$/, (_p, b) => submit({ type: "entry.skip", run: typeof b.run === "string" && b.run ? b.run : undefined, data: { session: b.session, note: b.note }, source: "cli" })],
     ["GET", /^\/api\/runs\/([^/]+)$/, ([id]) => {
       const d = f.runDetail(id);

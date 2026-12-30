@@ -288,6 +288,19 @@ the end of the agent's last message, verbatim.
   role's terminal. Codex agents and sessions outside flows have no card.
 - **A failure** keeps the old card and never holds the run; `GET /api/cards` says what went wrong.
 
+## The router
+
+One process may declare [`inbox: true`](processes.md): it takes what the person writes on the home screen without choosing a
+run. flowd keeps every such message and types it to the router's agent, which says with [`flow route`](cli.md#flow-route)
+where it goes: a new run, a run under way, a button the person presses, or an answer. The agent names a message by its
+number and flowd passes on the stored text, so the person's words are never retyped; what the router adds travels apart,
+marked as its own. The field shows under each message what became of it.
+
+The router is an ordinary run that never ends. The first message starts it; closing its terminal or stopping the run loses
+nothing, as the next message brings it back into the same conversation. The home screen lists it only when it needs the
+person, and it gets no run card. While flows is off a message is refused. With a run chosen on the home screen the box
+under it writes to that run directly, to its `talk` role or its step's agent.
+
 ## clear and compact
 
 - `{do: clear}` types `/clear` and is done at once. The next line waits for the session to be idle.

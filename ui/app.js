@@ -421,6 +421,7 @@ const TAB = { runs: "now", run: "now", processes: "processes", process: "process
 const NAV = [["now", "#/runs"], ["processes", "#/processes"], ["settings", "#/settings"]];
 
 function pageTitle(page, arg, runs) {
+  if (page === "runs" && arg === "new") return t("inbox.row");
   if ((page === "run" || page === "runs") && arg) {
     const r = (runs || []).find((x) => x.id === arg);
     return (r && runTitle(r)) || runLabel(arg);

@@ -107,7 +107,7 @@ export function splitStep(text: string): { summary: string; body: string; skills
   return { summary, body: m[2].trim(), skills };
 }
 
-export const PROCESS_KEYS = new Set(["label", "description", "cwd", "workspace", "window", "terminal", "repeat", "max_runs", "max_working", "hibernate", "respawn_lost", "pause_on", "triggers", "roles", "steps", "notify"]);
+export const PROCESS_KEYS = new Set(["label", "description", "cwd", "workspace", "window", "terminal", "repeat", "max_runs", "max_working", "hibernate", "respawn_lost", "pause_on", "triggers", "roles", "steps", "notify", "inbox", "talk"]);
 export const ENTRY_KEYS = new Set(["id", "step", "role", "do", "text", "with", "wait_for", "wait", "sh", "cwd", "on_fail", "retries", "after", "detour", "timeout", "hold", "inner", "notify", "hibernate"]);
 const SESSION_ACTIONS = new Set(["clear", "compact", "type"]);
 
@@ -370,8 +370,13 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
     }
   }
   const notify = parseNotify(raw.notify, "", err, true);
+  if (raw.inbox !== undefined && typeof raw.inbox !== "boolean") err("inbox must be true or false");
+  if (raw.inbox === true && (entries.length !== 1 || entries[0].kind !== "agent" || entries[0].waitFor || repeat || terminal === "zmx")) {
+    err("inbox: true takes the person's messages at one agent step that never ends: exactly one step with an agent role, no wait_for, no repeat, terminal: agterm");
+  }
+  if (raw.talk !== undefined && (typeof raw.talk !== "string" || !roles[raw.talk])) err("talk must name one of the process's roles");
   if (errors.length) throw new DefError(errors);
-  return { name, ...(typeof raw.label === "string" ? { label: raw.label.trim() } : {}), description, cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
+  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(typeof raw.label === "string" ? { label: raw.label.trim() } : {}), description, cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
     ...(maxWorking !== undefined ? { maxWorking: maxWorking as number } : {}),
     ...(hibernateMs !== undefined ? { hibernateMs } : {}),
     ...(raw.respawn_lost === true ? { respawnLost: true } : {}),

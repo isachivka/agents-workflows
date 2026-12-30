@@ -56,6 +56,22 @@ test("an agent session shows, sets, reports, and cannot report twice", async () 
   await s.close();
 });
 
+test("flow route sends a message on by its number, flow inbox lists them, ls --names names the runs", async () => {
+  const router = { "processes/router.yaml": "description: d\ncwd: /tmp\ninbox: true\nroles: {router: {spawn: claude}}\nsteps: [{step: b, role: router}]\n" };
+  const s = await serve({ ...STEP_FILES, ...TWO, ...router });
+  await s.call("POST", "/api/inbox", { text: "fix it" });
+  await s.call("POST", "/api/inbox", { text: "hello" });
+  await settle(s.f);
+  const env = { FLOWD_URL: s.base, AGTERM_SESSION_ID: "S1" };
+  assert.match((await flow(["route", "x", "--reply", "y"], env)).stderr, /usage: flow route ID/);
+  const started = await flow(["route", "1", "--start", "p", "--var", "title=A title", "--note", "n"], env);
+  assert.deepEqual([started.code, started.stdout], [0, "1 → p#1\n"], started.stderr);
+  assert.deepEqual((await flow(["route", "2", "--reply", "hi"], env)).stdout, "2 answered\n");
+  assert.equal((await flow(["inbox"], env)).stdout, "2  answered: hi\n  hello\n1  started p#1\n  fix it\n");
+  assert.match((await flow(["ls", "--process", "p", "--names"], env)).stdout, /^p#1 {2}running {2}A title · p\n$/);
+  await s.close();
+});
+
 test("from a plain terminal: start, ls, signal, human done", async () => {
   const s = await serve({ ...STEP_FILES, ...TWO, ...proc("  - {id: w, wait_for: signal.go}\n  - {step: c, role: human}\n", "", "q") });
   const env = { FLOWD_URL: s.base };

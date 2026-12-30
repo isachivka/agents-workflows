@@ -107,6 +107,13 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .topline > .runline { flex: 1 1 0; }
 .topline { display: flex; justify-content: space-between; align-items: center; gap: 0 14px; margin-top: -10px; }
 .topline .btn { flex: none; margin-right: -10px; color: var(--muted); font-size: 14px; font-weight: 400; }
+/* writing without choosing a run */
+.item.compose { display: flex; align-items: center; gap: 10px; min-height: 52px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.msgs { list-style: none; margin: 8px 0 0; padding: 0; max-width: 640px; }
+.msgs li { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px 0; border-top: 1px solid var(--line); }
+.msgs p { margin: 0; }
+.msg { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.msg.answer { padding-left: 14px; border-left: 2px solid var(--ctl); color: var(--body); }
 /* the list's right edge: a wide place to grab around a thin line */
 .grip { flex: 0 0 0; position: relative; z-index: 2; cursor: col-resize; touch-action: none; }
 .grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: -6px; width: 11px; }

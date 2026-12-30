@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { TERMINAL } from "./types.ts";
-import type { Answer, FlowEvent, Question, Review, RunState } from "./types.ts";
+import type { Answer, FlowEvent, InboxMessage, Question, Review, RunState } from "./types.ts";
 import type { Card, Seen } from "./cards.ts";
 
 /** A run's card in each language it was written in, the agent's last words, and when the card was made. */
@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS transcripts (
   session TEXT PRIMARY KEY, claude TEXT NOT NULL, ino INTEGER, offset INTEGER);
 CREATE TABLE IF NOT EXISTS cards (
   run_id TEXT PRIMARY KEY, texts TEXT NOT NULL, said TEXT, made REAL);
+-- what the person wrote without choosing a run, and where the router sent it
+CREATE TABLE IF NOT EXISTS inbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created REAL NOT NULL, state TEXT NOT NULL DEFAULT 'new',
+  run_id TEXT, note TEXT, answer TEXT);
 CREATE TABLE IF NOT EXISTS zmx_close (
   session TEXT PRIMARY KEY, run TEXT NOT NULL, token TEXT NOT NULL, end_event INTEGER NOT NULL,
   state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL);
@@ -65,6 +69,8 @@ export const RUN_EVENTS = "SELECT * FROM events WHERE run_id = ? OR json_extract
 // node:sqlite rows are untyped records
 type Row = Record<string, any>;
 const OPEN = `status NOT IN (${TERMINAL.map((s) => `'${s}'`).join(", ")})`;
+
+const toMessage = (r: Row): InboxMessage => ({ id: Number(r.id), text: r.text, created: Number(r.created), state: r.state, run: r.run_id, note: r.note, answer: r.answer });
 
 function toEvent(row: Row): StoredEvent {
   return {
@@ -378,6 +384,24 @@ export class Store {
 
   setDraft(token: string, draft: Answer): void {
     this.db.prepare("UPDATE questions SET draft = ? WHERE token = ?").run(JSON.stringify(draft), token);
+  }
+
+  addMessage(text: string, now: number): number {
+    return Number(this.db.prepare("INSERT INTO inbox (text, created) VALUES (?, ?)").run(text, now).lastInsertRowid);
+  }
+
+  /** The person's messages, newest first. */
+  messages(limit = 50): InboxMessage[] {
+    return (this.db.prepare("SELECT * FROM inbox ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map(toMessage);
+  }
+
+  inboxMessage(id: number): InboxMessage | null {
+    const row = this.db.prepare("SELECT * FROM inbox WHERE id = ?").get(id) as Row | undefined;
+    return row ? toMessage(row) : null;
+  }
+
+  routeMessage(id: number, to: Pick<InboxMessage, "state" | "run" | "note" | "answer">): void {
+    this.db.prepare("UPDATE inbox SET state = ?, run_id = ?, note = ?, answer = ? WHERE id = ?").run(to.state, to.run, to.note, to.answer, id);
   }
 
   addReview(r: Review): void {
