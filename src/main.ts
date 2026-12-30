@@ -8,6 +8,7 @@ import { makeServer } from "./http.ts";
 import { createServer } from "node:http";
 import { statePath } from "./store.ts";
 import { zmxTerminal } from "./zmx.ts";
+import { readPresence } from "./presence.ts";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -21,7 +22,7 @@ function zmxBin(): string {
 export async function startDaemon(): Promise<void> {
   const home = flowsHome();
   const zmx = zmxTerminal({ bin: zmxBin(), dir: process.env.FLOWS_ZMX_DIR || join(dirname(statePath()), "zmx") });
-  const f = new Flowd({ home, statePath: statePath(), agterm: realAgterm(), zmx, pluginDirs: [join(REPO, "plugins"), join(home, "plugins")],
+  const f = new Flowd({ home, statePath: statePath(), agterm: realAgterm(), zmx, presence: () => readPresence(), pluginDirs: [join(REPO, "plugins"), join(home, "plugins")],
     // step prompts are translated ahead of time into these (comma-separated; empty turns it off)
     // a line held by a person's draft untouched this long clears it (default 10 minutes; 0: never)
     ...(process.env.FLOWS_DRAFT_CLEAR_MS ? { draftClearMs: Number(process.env.FLOWS_DRAFT_CLEAR_MS) } : {}),

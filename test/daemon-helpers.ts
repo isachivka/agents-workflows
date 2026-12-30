@@ -94,6 +94,13 @@ export class FakeAgterm implements Terminal {
       signal.addEventListener("abort", () => fail(new Error("aborted")));
     });
   }
+  /** what a banner's call answers; throws when it is an Error */
+  banner: boolean | Error = true;
+  async notify(session: string, o: { title: string; body: string; sound: boolean }): Promise<boolean> {
+    if (this.banner instanceof Error) throw this.banner;
+    this.calls.push(`banner ${session} | ${o.title} | ${o.body}${o.sound ? " | sound" : ""}`);
+    return this.banner;
+  }
   async cancelReview(id: string): Promise<void> { this.calls.push(`cancel ${id}`); }
   async reloadHooks(): Promise<void> { this.calls.push("hooks reload"); }
   screens = new Map<string, string>();
@@ -209,6 +216,7 @@ export async function startFlowd(home: string, opts: Partial<FlowdOptions> = {})
     codexDir: join(home, "codex"), // nor ~/.codex
     translate: FAKE_TRANSLATE, // never the real codex
     cardCommand: [process.execPath, "-e", "process.exit(1)"], // nor the real claude
+    presence: async () => null, // nor this Mac's keyboard and lock screen
     ...opts,
   });
   // an event loop that feeds itself never lets idle() return and writes to the database until the

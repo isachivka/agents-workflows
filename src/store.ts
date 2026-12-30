@@ -14,8 +14,12 @@ export interface StoredEvent extends FlowEvent { id: number; ts: number; process
 /** `pass`: for a step's line, the round and attempt of the step it was written for (engine `passOf`) */
 /** `spawnToken`: the token a zmx session flowd spawns for this row carries in its labels (who made it) */
 export interface OutboxRow { id: number; run_id: string; role: string; text: string; entry_id: string | null; created: number; attempts: number; person: boolean; pass: string | null; spawnToken: string | null }
+/** `key`: which wait of the run it is about; `note`: the banner's words; `tried`: the last send that failed */
+export interface Call { run: string; key: string; text: string; note: string; file: string | null; created: number; bannered: number | null; repeated: number | null; tried: number | null; sent: number | null }
 /** A zmx session flowd made for a run that ended done, to close once its last turn is confirmed over. */
 export interface ZmxClose { session: string; run: string; token: string; endEvent: number; state: "pending" | "closing" | "closed" | "skipped" | "failed"; attempts: number }
+
+const toCall = (r: Row): Call => ({ run: r.run_id, key: r.key, text: r.text, note: r.note, file: r.file, created: r.created, bannered: r.bannered, repeated: r.repeated, tried: r.tried, sent: r.sent });
 
 export function statePath(): string {
   return process.env.FLOWS_STATE || join(homedir(), ".local", "state", "flows", "flows.db");
@@ -49,6 +53,10 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reviews (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, entry_id TEXT NOT NULL, iteration INTEGER NOT NULL, role TEXT NOT NULL,
   note TEXT NOT NULL, created REAL NOT NULL, ended REAL);
+-- what a waiting run still has to tell the person, or told (sent): one per run, for as long as it waits (src/calls.ts)
+CREATE TABLE IF NOT EXISTS calls (
+  run_id TEXT PRIMARY KEY, key TEXT NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL, file TEXT, created REAL NOT NULL,
+  bannered REAL, repeated REAL, tried REAL, sent REAL);
 -- where reading each terminal session's Claude transcript stopped (src/cards.ts)
 CREATE TABLE IF NOT EXISTS transcripts (
   session TEXT PRIMARY KEY, claude TEXT NOT NULL, ino INTEGER, offset INTEGER);
@@ -408,6 +416,28 @@ export class Store {
     this.db.prepare("INSERT INTO reviews (id, run_id, entry_id, iteration, role, note, created) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(r.id, r.run, r.entry, r.iteration, r.role, r.note, r.created);
   }
+
+  putCall(c: { run: string; key: string; text: string; note: string; file?: string }, now: number): void {
+    this.db.prepare("INSERT OR REPLACE INTO calls (run_id, key, text, note, file, created) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(c.run, c.key, c.text, c.note, c.file ?? null, now);
+  }
+
+  call(run: string): Call | null {
+    const r = this.db.prepare("SELECT * FROM calls WHERE run_id = ?").get(run) as Row | undefined;
+    return r ? toCall(r) : null;
+  }
+
+  /** Calls the messenger has not got, oldest first. */
+  openCalls(): Call[] {
+    return (this.db.prepare("SELECT * FROM calls WHERE sent IS NULL ORDER BY created, rowid").all() as Row[]).map(toCall);
+  }
+
+  /** Notes what happened to a call, unless the run has another one by now. */
+  markCall(run: string, key: string, what: "bannered" | "repeated" | "tried" | "sent", now: number): void {
+    this.db.prepare(`UPDATE calls SET ${what} = ? WHERE run_id = ? AND key = ?`).run(now, run, key);
+  }
+
+  dropCall(run: string): void { this.db.prepare("DELETE FROM calls WHERE run_id = ?").run(run); }
 
   /** Reviews whose end flowd has not seen yet, oldest first. */
   openReviews(): Review[] {

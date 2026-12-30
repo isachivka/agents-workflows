@@ -183,3 +183,20 @@ test("a run's events are read through indexes: an existing database gets the dat
   assert.deepEqual(s3.runEvents("p#1").map((e) => e.id), expected.p);
   s3.close();
 });
+
+test("a run has one call: a new one replaces it, a mark is for the call it was meant for, a rollback leaves none", () => {
+  const s = new Store(join(mkdtempSync(join(tmpdir(), "flows-calls-")), "s.db"));
+  s.putCall({ run: "p#1", key: "a", text: "t", note: "n", file: "/f" }, 5);
+  assert.deepEqual(s.call("p#1"), { run: "p#1", key: "a", text: "t", note: "n", file: "/f", created: 5, bannered: null, repeated: null, tried: null, sent: null });
+  s.markCall("p#1", "a", "bannered", 6);
+  s.putCall({ run: "p#1", key: "b", text: "t2", note: "n2" }, 7);
+  s.markCall("p#1", "a", "sent", 8);
+  assert.deepEqual(s.openCalls().map((c) => [c.key, c.bannered, c.sent]), [["b", null, null]]);
+  s.markCall("p#1", "b", "sent", 9);
+  assert.deepEqual([s.openCalls(), s.call("p#1")?.sent], [[], 9]);
+  assert.throws(() => s.tx(() => { s.putCall({ run: "p#2", key: "x", text: "", note: "" }, 1); throw new Error("no"); }));
+  assert.equal(s.call("p#2"), null);
+  s.dropCall("p#1");
+  assert.equal(s.call("p#1"), null);
+  s.close();
+});

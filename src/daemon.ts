@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Cron } from "croner";
@@ -12,7 +12,9 @@ import { shrankFromEnd, type DraftBox } from "./input.ts";
 import { findClaudeSession, findCodexSession } from "./transcripts.ts";
 import { agentOf, agentSpawn, lineSkills, resumeSpawn } from "./skills.ts";
 import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, type ChatMessage, type PageAnswer, type Watch } from "./plugins.ts";
-import { Store, type OutboxRow, type StoredEvent } from "./store.ts";
+import { Store, type Call, type OutboxRow, type StoredEvent } from "./store.ts";
+import { decide } from "./calls.ts";
+import type { Presence } from "./presence.ts";
 import { renderTemplate } from "./template.ts";
 import { CardKeeper } from "./card-keeper.ts";
 import { CARD_COMMAND, LANGS, type CardTexts } from "./cards.ts";
@@ -71,6 +73,8 @@ export interface FlowdOptions {
   draftClearMs?: number;
   /** between one Ctrl+U of that clearing and reading the box again (default 400 ms) */
   draftKeyMs?: number;
+  /** whether somebody is at this computer (src/presence.ts); null, or absent: it cannot be told */
+  presence?: () => Promise<Presence | null>;
   /** how often every open run's title is re-read from its PR (0: never on a timer) */
   titleMs?: number;
   /** agents' reports: where the copies live and the public base of their links (FLOWS_REPORTS_URL); none: not served */
@@ -231,6 +235,10 @@ export class Flowd {
   /** by id: what stops the wait for a review's end */
   private reviewWaits = new Map<string, AbortController>();
   private reviewFaults = new Map<string, string>();
+  /** callsNow: under way, asked for again meanwhile, and the runs whose call is being posted */
+  private calling = false;
+  private callAgain = false;
+  private sendingCalls = new Set<string>();
   private openingReview = new Set<string>();
   reports: Reports | undefined;
   private closingQuestions = false;
@@ -318,6 +326,7 @@ export class Flowd {
       this.syncSubscriptions();
     });
     this.watchReviews();
+    this.pruneCallFiles();
     const tickMs = this.o.tickMs ?? 5_000;
     const flushMs = this.o.flushMs ?? 1_000;
     if (tickMs > 0) this.timers.push(setInterval(() => { void this.tickNow(); }, tickMs));
@@ -1420,10 +1429,10 @@ export class Flowd {
       }
     } else page = this.reports!.publishText("ask.html", askPage(fragment!, q.note));
     this.store.addQuestion({ token: page.token, run: run.id, entry: t.entry, iteration: run.iteration, role, url: page.url, created: this.now(), ...(adapter ? { adapter: adapter.name } : {}) });
-    const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note: `${q.note} · ${page.url}`, human: true }, source: "cli" });
+    const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note: `${q.note} · ${page.url}`, human: true, ...(this.callsFirst(run) ? { say: { text: q.note, links: [page.url] } } : {}) }, source: "cli" });
     if (r.error) return { error: r.error };
     this.log(`${run.id} ${role}: asked at ${t.entry}: ${page.url}`);
-    const said = await this.say({ run: run.id, text: `${q.note}\n${page.url}` });
+    const said = this.callsFirst(run) ? {} : await this.say({ run: run.id, text: `${q.note}\n${page.url}` });
     return { url: page.url, ...(said.error ? { chat: said.error } : {}) };
   }
 
@@ -1455,7 +1464,8 @@ export class Flowd {
         return { error: /ENOENT/.test(msg(e)) ? "agterm is not on this host: ask on a page with `flow ask`" : msg(e) };
       }
       this.store.addReview({ id, run: run.id, entry: t.entry, iteration: run.iteration, role, note, created: this.now() });
-      const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note, human: true }, source: "cli" });
+      const text = `${note}\nThe review is open in agterm, on the Mac.`;
+      const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note, human: true, ...(this.callsFirst(run) ? { say: { text } } : {}) }, source: "cli" });
       if (r.error) {
         this.store.endReview(id, this.now()); // first: its end is not news for the agent
         await this.agterm.cancelReview?.(id).catch((e) => this.log(`${run.id}: cancelling review ${id}: ${msg(e)}`));
@@ -1464,7 +1474,7 @@ export class Flowd {
       this.log(`${run.id} ${role}: a review at ${t.entry}: ${id}`);
       this.watchReviews();
       this.changed("runs");
-      const said = await this.say({ run: run.id, text: `${note}\nThe review is open in agterm, on the Mac.` });
+      const said = this.callsFirst(run) ? {} : await this.say({ run: run.id, text });
       return { id, ...(said.error ? { chat: said.error } : {}) };
     } finally {
       this.openingReview.delete(run.id);
@@ -1515,6 +1525,7 @@ export class Flowd {
     const told = this.store.tx(() => {
       if (!this.store.endReview(r.id, this.now())) return false;
       if (here) this.store.enqueue(r.run, r.role, line, null, this.now(), person);
+      if (here && person) this.callAnswered(r.run);
       return true;
     });
     if (!told) return;
@@ -1561,6 +1572,7 @@ export class Flowd {
   /** Keeps the answer and types it into the role that asked. */
   private deliverAnswer(q: Question, answer: Answer): void {
     this.store.setAnswer(q.token, answer, this.now());
+    this.callAnswered(q.run);
     const a = this.plugins.chat();
     const chat = a && !("error" in a) && !this.defs.processes[this.rootOf(this.store.getRun(q.run)!).process]?.notify?.off ? a.name : undefined;
     this.store.enqueue(q.run, q.role,
@@ -1592,6 +1604,12 @@ export class Flowd {
     } finally {
       this.closingQuestions = false;
     }
+  }
+
+  /** Whether a question of this run goes out as a held call: `away_after` is set and the messenger is not off for it. */
+  private callsFirst(run: RunState): boolean {
+    const a = this.plugins.chat();
+    return Boolean(a && !("error" in a) && a.awayMs) && ![run, this.rootOf(run)].some((r) => this.defs.processes[r.process]?.notify?.off);
   }
 
   /** `flow say`: the agent writes to its run's conversation. */
@@ -1650,10 +1668,14 @@ export class Flowd {
       if (!q.human) return { error: "--link and --file go to the person: add --human" };
       const c = await this.content(q);
       if ("error" in c) return c;
+      const a = this.plugins.chat();
+      if (c.file && a && !("error" in a) && a.awayMs) c.file = this.keepCallFile(c.file);
       say = { text: q.note, ...c };
       note = [q.note, c.file, ...c.links].filter(Boolean).join(" · "); // the run's page and `flow show`
     }
-    return this.submit({ type: "entry.wait", data: { session: q.session, run: q.run, entry: q.entry, note, human: q.human, ...(say ? { say } : {}) }, source: "cli" });
+    const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: q.run, entry: q.entry, note, human: q.human, ...(say ? { say } : {}) }, source: "cli" });
+    if (r.error && say?.file) this.dropCallFile(say.file);
+    return r;
   }
 
   /** Re-reads every open run's title from its PR: a renamed PR renames the run. */
@@ -1743,7 +1765,10 @@ export class Flowd {
         if (a.kind === "emit") emitted.push(this.store.addEvent(a.event, this.now()));
       }
       if (res.run.status === "stopped") this.store.dropOutbox(runId);
+      this.saveCall(before, res.run);
     });
+    const asked = before && this.waitContent(before)?.file;
+    if (asked && asked !== this.waitContent(res.run)?.file) this.dropCallFile(asked);
     if (TERMINAL.includes(res.run.status)) {
       // a hibernating process does not keep agents of an ended run: they close once idle (hibernate())
       const p = this.defs.processes[res.run.process];
@@ -1765,6 +1790,7 @@ export class Flowd {
     for (const id of emitted) void this.enqueue(() => this.process(id));
     if (res.actions.some((a) => a.kind === "deliver")) void this.flush();
     this.announce(before, res.run);
+    if (this.store.call(runId)?.sent === null) this.background(this.callsNow());
   }
 
   /**
@@ -1809,7 +1835,7 @@ export class Flowd {
           await a.chat.close(had.address, { outcome: run.status as "done" | "stopped" }, a.ctx);
         });
       }
-    } else if (open(run) && this.needsYou(run) && !(before && open(before) && this.needsYou(before))) {
+    } else if (!a.awayMs && open(run) && this.needsYou(run) && !(before && open(before) && this.needsYou(before))) {
       const m = this.callOf(run);
       if (m) post(m.text, m.file);
     }
@@ -1826,14 +1852,134 @@ export class Flowd {
     if (this.defs.processes[run.process]?.notify?.off) return null;
     const cur = this.currentEntry(run);
     const n = cur ? this.notifyOf(cur) : {};
-    const wait = cur ? run.entries[cur.id]?.wait : undefined;
-    const say = run.status !== "needs-human" && wait?.human ? wait.say : undefined;
+    const say = run.status === "needs-human" ? undefined : this.waitContent(run);
     if (n.waits === false && !say) return null;
     const note = say?.text ?? this.waitsFor(run);
     // the person acts from the message (a phone): the PR is one tap away
     const text = n.waits === false ? note : this.notice(n.waitsText, run, cur, note, `${run.id} waits for you: ${note}${run.vars.pr ? `\n${run.vars.pr}` : ""}`);
     const links = (say?.links ?? []).filter((l) => !text.split(/\s+/).includes(l));
     return { text: [text, ...links].join("\n"), note, ...(say?.file ? { file: say.file } : {}) };
+  }
+
+  /** What the current step's agent gave the person with its wait. */
+  private waitContent(run: RunState): WaitContent | undefined {
+    const wait = run.current ? run.entries[run.current]?.wait : undefined;
+    return wait?.human ? wait.say : undefined;
+  }
+
+  /** Which wait for the person the run is in: a new question on the same step is another one. null: none. */
+  private callKey(run: RunState | null): string | null {
+    if (!run || TERMINAL.includes(run.status) || !this.needsYou(run)) return null;
+    const s = run.current ? run.entries[run.current] : undefined;
+    return [run.current, run.iteration, run.status === "needs-human" ? "stopped" : "waits", s?.wait?.since ?? s?.startedAt ?? ""].join("/");
+  }
+
+  /** Keeps the run's call in step with its state, in the same transaction: a crash loses neither. */
+  private saveCall(before: RunState | null, run: RunState): void {
+    const key = this.callKey(run);
+    if (key === this.callKey(before)) return; // still the same wait: called already, or it began before the setting
+    this.store.dropCall(run.id);
+    const a = this.plugins.chat();
+    if (!key || !a || "error" in a || !a.awayMs) return;
+    const c = this.callOf(run);
+    if (c) this.store.putCall({ run: run.id, key, ...c }, this.now());
+  }
+
+  /** The person reacted; the agent just has not started on it yet. */
+  private callAnswered(run: string): void {
+    const c = this.store.call(run);
+    if (c) this.store.markCall(run, c.key, "sent", this.now());
+  }
+
+  /**
+   * Calls the person: a banner at the computer first, the messenger once nobody is there or no banner can
+   * be shown (src/calls.ts). After each commit that made a call, and at every tick.
+   */
+  private async callsNow(): Promise<void> {
+    if (this.calling) { this.callAgain = true; return; }
+    this.calling = true;
+    try {
+      do {
+        this.callAgain = false;
+        const a = this.plugins.chat();
+        const due = this.store.openCalls().filter((c) => !this.sendingCalls.has(c.run) && (c.tried === null || this.now() - c.tried >= 60_000));
+        if (!due.length || !a || "error" in a) return;
+        const presence = await Promise.race([(this.o.presence?.() ?? Promise.resolve(null)).catch(() => null), this.stopping]) ?? null;
+        for (const c of due) {
+          if (this.closing) return;
+          if (!this.stillDue(c)) continue;
+          const what = decide(c, presence, this.now(), a.awayMs);
+          if (what === "wait") continue;
+          if (what === "send" || !(await this.banner(c, what === "repeat"))) this.sendCall(c, a);
+          else if (!this.closing) this.store.markCall(c.run, c.key, what === "repeat" ? "repeated" : "bannered", this.now());
+        }
+      } while (this.callAgain && !this.closing);
+    } finally {
+      this.calling = false;
+    }
+  }
+
+  /** The run still waits for what this call is about, and the messenger has not got it. */
+  private stillDue(c: Call): boolean {
+    const now = this.store.call(c.run);
+    return now?.key === c.key && now.sent === null && this.callKey(this.store.getRun(c.run)) === c.key;
+  }
+
+  /** A banner on the session of the step's agent, else of another role of the run or its root; false: none was shown. */
+  private async banner(c: Call, sound: boolean): Promise<boolean> {
+    const run = this.store.getRun(c.run)!;
+    const role = this.currentEntry(run)?.role;
+    const session = [role ? run.roles[role] : null, ...Object.values(run.roles), ...Object.values(this.rootOf(run).roles)].find((s) => s && !s.startsWith("zmx:"));
+    if (!session || !this.agterm.notify) return false;
+    try {
+      const shown = this.agterm.notify(session, { title: this.nameOf(this.rootOf(run)), body: c.note, sound });
+      return (await Promise.race([shown, this.stopping])) !== false;
+    } catch (e) {
+      this.log(`${c.run}: no banner (${msg(e)}): the messenger gets the call`);
+      return false;
+    }
+  }
+
+  /** Posts a call in its turn among the run's other notices; a failed one is tried again after a minute. */
+  private sendCall(c: Call, a: ActiveChat): void {
+    if (this.sendingCalls.has(c.run)) return;
+    this.sendingCalls.add(c.run);
+    this.notices = this.notices.then(async () => {
+      try {
+        if (!this.stillDue(c)) return; // answered while it stood in line
+        await a.chat.post(await this.chatFor(this.rootOf(this.store.getRun(c.run)!), a), { text: c.text, ...(c.file ? { file: c.file } : {}) }, a.ctx);
+        this.store.markCall(c.run, c.key, "sent", this.now());
+        this.plugins.works(a.name);
+      } catch (e) {
+        this.store.markCall(c.run, c.key, "tried", this.now());
+        this.plugins.fault(a.name, e);
+      } finally {
+        this.sendingCalls.delete(c.run);
+      }
+    });
+    this.background(this.notices);
+  }
+
+  /** Files that go with calls are kept as they were when the agent asked: a held call may be posted much later. */
+  private callFiles(): string { return join(dirname(this.o.statePath), "calls"); }
+
+  private keepCallFile(file: string): string {
+    const dir = join(this.callFiles(), randomBytes(8).toString("hex"));
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(file, join(dir, basename(file)));
+    return join(dir, basename(file));
+  }
+
+  private dropCallFile(file: string): void {
+    if (dirname(dirname(file)) === this.callFiles()) rmSync(dirname(file), { recursive: true, force: true });
+  }
+
+  /** At start: copies no waiting run shows any more. */
+  private pruneCallFiles(): void {
+    let names: string[] = [];
+    try { names = readdirSync(this.callFiles()); } catch { return; }
+    const asked = new Set(this.store.openRuns().map((r) => this.waitContent(r)?.file).filter(Boolean).map((f) => dirname(f!)));
+    for (const n of names) if (!asked.has(join(this.callFiles(), n))) rmSync(join(this.callFiles(), n), { recursive: true, force: true });
   }
 
   /** An entry's notify: its own keys over its step file's. */
@@ -2000,6 +2146,7 @@ export class Flowd {
     this.startUnannounced();
     await this.closeQuestions();
     this.watchReviews();
+    this.background(this.callsNow());
     this.hibernate();
     this.cardsOfLongTurns();
     return this.enqueue(async () => {

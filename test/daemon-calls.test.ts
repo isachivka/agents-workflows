@@ -1,0 +1,260 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import type { Presence } from "../src/presence.ts";
+import { CHAT_PLUGIN, FakeAgterm, STEP_FILES, chatLog, makeHome, proc, resetChat, settle, startFlowd } from "./daemon-helpers.ts";
+
+const MIN = 60_000;
+const ON = { "plugins/fakechat.ts": CHAT_PLUGIN, "plugins.yaml": "fakechat: {away_after: 5m}\n" };
+const TWO = proc("  - {step: b, role: pm}\n  - {step: c, role: pm}\n");
+const status = (s: string) => ({ type: "agterm.status", data: { session: "S1", status: s }, source: "agterm" });
+const byHuman = (entry: string) => ({ type: "entry.report", data: { run: "p#1", entry, outcome: "done", by: "human" }, source: "ui" });
+
+/** A run at b, its agent mid-turn, the person at the computer; `idle` is the time since their last input. */
+async function atB(files: Record<string, string> = TWO, opts: Record<string, unknown> = {}) {
+  resetChat();
+  const home = makeHome({ ...STEP_FILES, ...ON, ...files });
+  const at: { p: Presence | null } = { p: { idleMs: 0, locked: false } };
+  const presence = async () => at.p;
+  const t = await startFlowd(home, { presence, ...opts });
+  t.agterm.addSession("S1");
+  await t.f.submit({ type: "run.start", data: { process: "p", bind: { pm: "S1" }, vars: { title: "Fix it" } }, source: "test" });
+  await settle(t.f);
+  await t.f.submit(status("active"));
+  const tick = async (ms = 0, idleMs?: number) => {
+    t.clock.t += ms;
+    if (idleMs !== undefined) at.p = { idleMs, locked: false };
+    await t.f.tickNow();
+    await t.f.idle();
+  };
+  const ask = async (note = "the plan?", o: { links?: string[]; file?: string } = {}) => {
+    t.clock.t += 1_000;
+    assert.equal((await t.f.wait({ session: "S1", note, human: true, ...o })).error, undefined);
+    await t.f.idle();
+  };
+  const banners = (a: FakeAgterm = t.agterm) => a.calls.filter((c) => c.startsWith("banner "));
+  const posts = () => chatLog().filter((c) => c.startsWith("post "));
+  return { ...t, home, at, presence, tick, ask, banners, posts };
+}
+
+test("at the computer: a banner, one repeat after 15 minutes, never the messenger", async () => {
+  const t = await atB();
+  await t.ask();
+  assert.equal(t.banners().length, 1);
+  assert.match(t.banners()[0], /^banner S1 \| Fix it.* \| the plan\?$/);
+  await t.tick(14 * MIN);
+  assert.equal(t.banners().length, 1);
+  await t.tick(MIN);
+  assert.match(t.banners()[1], / \| the plan\? \| sound$/);
+  await t.tick(300 * MIN);
+  assert.equal(t.banners().length, 2);
+  assert.deepEqual(chatLog(), []);
+  await t.f.close();
+});
+
+test("the person leaves: the repeat, then one message in the messenger", async () => {
+  const t = await atB();
+  await t.ask("the plan?", { links: ["https://a.example/1"] });
+  await t.tick(4 * MIN, 4 * MIN);
+  assert.equal(t.banners().length, 2);
+  assert.deepEqual(t.posts(), []);
+  await t.tick(MIN, 5 * MIN);
+  await t.tick(MIN, 6 * MIN);
+  assert.deepEqual(t.posts(), ["post T1 p#1 waits for you: the plan?\nhttps://a.example/1"]);
+  assert.equal(t.banners().length, 2);
+  await t.f.close();
+});
+
+test("already away, a locked screen, or nobody can tell: the messenger at once, no banner", async () => {
+  for (const p of [{ idleMs: 5 * MIN, locked: false }, { idleMs: 0, locked: true }, null]) {
+    const t = await atB();
+    t.at.p = p;
+    await t.ask();
+    assert.deepEqual([t.posts().length, t.banners().length], [1, 0]);
+    await t.f.close();
+  }
+});
+
+test("no banner could be shown: the messenger at once", async () => {
+  for (const banner of [false, new Error("no agterm")]) {
+    const t = await atB();
+    t.agterm.banner = banner;
+    await t.ask();
+    assert.equal(t.posts().length, 1);
+    await t.f.close();
+  }
+  // no agterm session to click through to
+  const t = await atB(proc("  - {step: c, role: human}\n"));
+  await t.f.submit({ type: "run.stop", run: "p#1", data: {}, source: "ui" }); // max_runs is 1
+  await t.f.submit({ type: "run.start", data: { process: "p", bind: {} }, source: "test" });
+  await settle(t.f);
+  assert.deepEqual(t.posts(), ["post T1 p#2 waits for you: c"]);
+  await t.f.close();
+});
+
+test("answered in time: nothing reaches the messenger later", async () => {
+  const t = await atB();
+  await t.ask();
+  await t.f.submit(status("completed"));
+  await t.f.submit(status("active")); // the agent's next turn: it goes on
+  await t.tick(60 * MIN, 60 * MIN);
+  assert.deepEqual(chatLog(), []);
+  assert.equal(t.f.store.call("p#1"), null);
+  await t.f.close();
+});
+
+test("a new question on the same step, and a human step after another, are calls of their own", async () => {
+  const t = await atB();
+  await t.ask("one?");
+  await t.ask("two?");
+  assert.deepEqual(t.banners().map((b) => b.split(" | ").at(-1)), ["one?", "two?"]);
+  await t.tick(MIN, 9 * MIN);
+  assert.deepEqual(t.posts(), ["post T1 p#1 waits for you: two?"]);
+  await t.f.close();
+
+  const h = await atB(proc("  - {step: b, role: human}\n  - {step: c, role: human}\n"));
+  assert.equal(h.banners().length, 1);
+  await h.f.submit(byHuman("b"));
+  await h.f.idle();
+  assert.deepEqual(h.banners().map((b) => b.split(" | ").at(-1)), ["b", "c"]);
+  await h.f.close();
+});
+
+test("a slow post is sent once over two ticks; a failed one is tried again after a minute", async () => {
+  const t = await atB();
+  await t.ask();
+  t.clock.t += 9 * MIN;
+  t.at.p = { idleMs: 9 * MIN, locked: false };
+  await Promise.all([t.f.tickNow(), t.f.tickNow()]);
+  await t.f.idle();
+  assert.equal(t.posts().length, 1);
+  await t.f.close();
+
+  const u = await atB();
+  await u.ask();
+  (globalThis as any).__flowsChatFail = true;
+  await u.tick(9 * MIN, 9 * MIN);
+  assert.equal(u.f.plugins.status().find((p) => p.name === "fakechat")?.lastError, "no rights");
+  (globalThis as any).__flowsChatFail = false;
+  await u.tick(30_000);
+  assert.deepEqual(u.posts(), []);
+  await u.tick(30_000);
+  assert.equal(u.posts().length, 1);
+  await u.f.close();
+});
+
+test("a call survives a restart right after it was saved", async () => {
+  // the first flowd never got to it: its presence never answers
+  const t = await atB(TWO, { presence: () => new Promise(() => {}) });
+  t.clock.t += 1_000;
+  await t.f.wait({ session: "S1", note: "the plan?", human: true });
+  assert.equal(t.f.store.call("p#1")?.bannered, null);
+  await t.f.close();
+  const agterm = new FakeAgterm().addSession("S1");
+  const again = await startFlowd(t.home, { agterm, presence: t.presence, now: () => t.clock.t });
+  await again.f.tickNow();
+  await again.f.idle();
+  assert.equal(t.banners(agterm).length, 1);
+  t.at.p = { idleMs: 9 * MIN, locked: false };
+  await again.f.tickNow();
+  await again.f.idle();
+  assert.equal(t.posts().length, 1);
+  await again.f.close();
+});
+
+test("a plain file is posted as it was when asked, and its copy goes once the run stops waiting", async () => {
+  const t = await atB();
+  const file = join(t.home, "log.pdf");
+  writeFileSync(file, "first");
+  await t.ask("look?", { file });
+  writeFileSync(file, "second");
+  const copy = t.f.store.call("p#1")!.file!;
+  assert.equal(readFileSync(copy, "utf8"), "first");
+  await t.tick(9 * MIN, 9 * MIN);
+  assert.deepEqual(t.posts(), [`post T1 p#1 waits for you: look? +${copy}`]);
+  await t.f.submit(status("completed"));
+  await t.f.submit(status("active"));
+  await t.f.idle();
+  assert.equal(existsSync(copy), false);
+  // what a crash left behind goes at the next start
+  await t.ask("again?", { file });
+  const left = t.f.store.call("p#1")!.file!;
+  writeFileSync(join(t.home, "calls", "stray"), "x");
+  await t.f.close();
+  const again = await startFlowd(t.home, { presence: t.presence, now: () => t.clock.t });
+  assert.equal(existsSync(left), true); // still asked
+  assert.equal(readdirSync(join(t.home, "calls")).length, 1);
+  await again.f.close();
+});
+
+test("ask and review: one call with the link, none after the answer", async () => {
+  const home = makeHome({});
+  const t = await atB(TWO, { reports: { dir: join(home, "reports"), url: "https://reports.example.net" } });
+  const q = join(t.home, "q.html");
+  writeFileSync(q, '<input type="checkbox" name="choice" value="a">');
+  t.clock.t += 1_000;
+  const r = await t.f.ask({ session: "S1", file: q, note: "Which?" }) as { url: string };
+  await t.f.idle();
+  assert.equal(t.banners().length, 1);
+  await t.tick(9 * MIN, 9 * MIN);
+  assert.deepEqual(t.posts(), [`post T1 p#1 waits for you: Which?\n${r.url}`]);
+
+  t.at.p = { idleMs: 0, locked: false };
+  t.clock.t += 1_000;
+  assert.ok("id" in await t.f.review({ session: "S1", file: q, note: "Read it" }));
+  await t.f.idle();
+  assert.equal(t.banners().length, 2);
+  t.agterm.reviews.get("R1")!.end({ outcome: "submitted", by: "user", notes: [], replies: [] });
+  await new Promise((d) => setTimeout(d, 5));
+  await t.tick(60 * MIN, 60 * MIN); // the answer is on its way to the agent: nobody is called any more
+  assert.equal(t.posts().length, 1);
+  await t.f.close();
+});
+
+test("switched off: notify false calls nobody; waits false only when the agent has something to show", async () => {
+  const off = await atB(proc("  - {step: b, role: pm}\n", "notify: false\n"));
+  await off.ask("x?", { links: ["https://a.example/1"] });
+  await off.tick(9 * MIN, 9 * MIN);
+  assert.deepEqual([off.banners(), chatLog()], [[], []]);
+  await off.f.close();
+
+  const quiet = await atB(proc("  - {step: b, role: pm, notify: {waits: false}}\n"));
+  await quiet.ask("x?");
+  assert.deepEqual(quiet.banners(), []);
+  await quiet.ask("y?", { links: ["https://a.example/1"] });
+  assert.equal(quiet.banners().length, 1);
+  await quiet.tick(9 * MIN, 9 * MIN);
+  assert.deepEqual(quiet.posts(), ["post T1 y?\nhttps://a.example/1"]);
+  await quiet.f.close();
+});
+
+test("a nested run's call goes to its root's conversation", async () => {
+  resetChat();
+  const home = makeHome({ ...STEP_FILES, ...ON, ...proc("  - {inner: true, role: pm}\n", "", "outer"), ...proc("  - {step: b, role: pm}\n", "", "leaf") });
+  const t = await startFlowd(home, { presence: async () => null });
+  t.agterm.addSession("S1");
+  await t.f.submit({ type: "run.start", data: { process: "outer", bind: { pm: "S1" }, inner: ["leaf"] }, source: "test" });
+  await settle(t.f);
+  await t.f.submit(status("active"));
+  await t.f.wait({ session: "S1", note: "ok?", human: true });
+  await t.f.idle();
+  assert.deepEqual(chatLog(), ["open outer#1 ", "post T1 leaf#1 waits for you: ok?"]);
+  await t.f.close();
+});
+
+test("turned on while a run already waits: it does not call again; news still goes at once", async () => {
+  const t = await atB({ ...TWO, "plugins.yaml": "fakechat: {}\n" });
+  await t.ask();
+  assert.deepEqual([t.posts().length, t.banners().length], [1, 0]);
+  await t.f.close();
+  writeFileSync(join(t.home, "plugins.yaml"), "fakechat: {away_after: 5m}\n");
+  const agterm = new FakeAgterm().addSession("S1");
+  const again = await startFlowd(t.home, { agterm, presence: t.presence, now: () => t.clock.t });
+  await again.f.tickNow();
+  await again.f.idle();
+  assert.deepEqual([t.posts().length, t.banners(agterm).length], [1, 0]);
+  assert.deepEqual(await again.f.say({ session: "S1", text: "news" }), {});
+  assert.equal(chatLog().at(-1), "post T1 news");
+  await again.f.close();
+});
