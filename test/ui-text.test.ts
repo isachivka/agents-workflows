@@ -220,6 +220,25 @@ test("listTitle: no leading ticket key or tags; without a title, the process", (
   assert.equal(of(""), "Bugs");
 });
 
+test("a process named in two languages goes by the page's language, and so do the names of its runs", () => {
+  const labels = { ru: "Ошибки", en: "Errors" };
+  T.setLang("en");
+  assert.equal(T.labelOf({ name: "p", label: "Ошибки", labels }), "Errors");
+  assert.equal(T.labelOf({ name: "p", label: "Ошибки", labels: { ru: "Ошибки" } }), "Ошибки");
+  assert.equal(T.labelOf({ name: "p", label: null }), "p");
+  assert.equal(T.nameOf(run({ name: "T · Ошибки", label: "Ошибки", labels })), "T · Errors");
+  assert.equal(T.nameOf(run({ name: "Ошибки · 20.10 06:00", label: "Ошибки", labels })), "Errors · 20.10 06:00");
+  assert.equal(T.nameOf(run({ name: "Ошибки · Ошибки", label: "Ошибки", labels })), "Ошибки · Errors", "a title is nobody's to translate");
+  assert.equal(T.listTitle(run({ label: "Ошибки", labels })), "Errors");
+});
+
+test("a variable's name and a link, as a person reads them", () => {
+  assert.deepEqual(["slack_thread", "pr", "issue_url", "dev_session", "exp_id", "title"].map(T.varName), ["Slack thread", "PR", "Issue URL", "Dev session", "Exp ID", "Title"]);
+  assert.deepEqual(T.urlParts("https://github.com/o/r/pull/1"), ["github.com/o/r/pull", "/1"], "the end stays when the middle is cut: it is the number");
+  assert.deepEqual(T.urlParts("https://acme.slack.com/archives/C1/p1798595144000779"), ["acme.slack.com/archives/C1/p1798595144000779", ""]);
+  assert.deepEqual(T.urlParts("https://example.com"), ["example.com", ""]);
+});
+
 test("listProcess: the process under a run's name, unless it is the name", () => {
   assert.equal(T.listProcess(run({ label: "Bugs", vars: { title: "ABC-16 cursor" } })), "Bugs");
   assert.equal(T.listProcess(run({ label: "Bugs", vars: {} })), null);

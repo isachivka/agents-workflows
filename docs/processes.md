@@ -84,7 +84,7 @@ run has no `pr`, the UI falls back to the first variable holding a PR-shaped URL
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `label` | string | the process name | What a person calls it, in their language (`Frontend errors, daily`). The UI shows it for the process, and a run's name is built from it: `<title> · <label>`, or `<label> · DD.MM HH:MM` (when the run was created) for a run without a title. A messenger's conversation for the run carries that name. |
+| `label` | string or `{en, ru}` | the process name | What a person calls it, in their language (`Frontend errors, daily`), or in both of the UI's languages: `{en: Daily errors, ru: Ошибки за день}`. The UI shows the one in its own language; the first one written is the name everywhere else, and in the UI when its language is missing. The UI shows it for the process, and a run's name is built from it: `<title> · <label>`, or `<label> · DD.MM HH:MM` (when the run was created) for a run without a title. A messenger's conversation for the run carries that name. |
 | `description` | string | required | One line, shown in the UI. |
 | `cwd` | string | required | Working directory of spawned agents. `~` is expanded. |
 | `workspace` | string | the process name | The agterm workspace its roles spawn into, free text (`Log sync`). Several processes may share one. |

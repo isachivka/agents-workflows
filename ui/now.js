@@ -1,11 +1,11 @@
 // The home screen: the runs on the left, the chosen one beside them.
 import { html, useState, useEffect } from "./vendor/preact-htm.js";
-import { api, useData, useNow, enc, Icon, Loading } from "./lib.js";
+import { api, useData, useNow, enc, Icon, Loading, ProcessName } from "./lib.js";
 import { Grip } from "./grip.js";
 import { repoName } from "./pr.js";
 import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
-import { t, tn, getLang, listProcess, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
+import { t, tn, getLang, labelOf, nameOf, listProcess, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
 import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
@@ -36,19 +36,19 @@ function ProcessFilter({ hidden, onHidden }) {
     <summary class="btn">${t("filter.button")} · ${hidden.size ? t("filter.some", { n: hidden.size }) : t("filter.all")}</summary>
     <div class="box filter-list">
       ${(data || []).map((p) => html`<label class="check" key=${p.name}><input type="checkbox" checked=${!hidden.has(p.name)} onChange=${() => flip(p.name)} />
-        <span>${p.label || p.name}${p.label && html` <span class="muted small mono">${p.name}</span>`}</span></label>`)}
+        <span><${ProcessName}>${labelOf(p)}<//>${p.label && html` <span class="muted small mono">${p.name}</span>`}</span></label>`)}
       ${hidden.size > 0 && html`<button class="btn quiet" onClick=${() => onHidden(new Set())}>${t("filter.showAll")}</button>`}
     </div></details>`;
 }
 
 
-const ProcessLine = ({ r }) => listProcess(r) && html`<span class="process">${listProcess(r)}</span>`;
+const ProcessLine = ({ r }) => listProcess(r) && html`<span class="process"><${ProcessName}>${listProcess(r)}<//></span>`;
 
 /** A run that needs the person: what it is about, its process and what it needs. */
 function Waiting({ r, now, on }) {
   const h = headline(r);
   const p = progress(r);
-  return html`<a class="item" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
+  return html`<a class="item" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${on ? "true" : undefined}>
     <b>${listTitle(r)}</b><span class="age">${duration(now - waitingSince(r))}</span>
     <${ProcessLine} r=${r} />
     <span class="sub">${h.kind} · ${situation(r) === "agentAsks" ? h.title : h.step}</span><span class="cnt">${p.i}/${p.n}</span>
@@ -56,7 +56,7 @@ function Waiting({ r, now, on }) {
 }
 
 /** A run that works on its own: its name, its process and how far along it is. */
-const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
+const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${on ? "true" : undefined}>
   <span>${listTitle(r)}</span><${ProcessLine} r=${r} /><${Bar} r=${r} /></a>`;
 
 /** What ended, one quiet line each, under its day once it is not today's. */
@@ -65,14 +65,14 @@ function Finished({ rows, dayStart, sel }) {
   // one task often goes through several processes: then the process tells the lines apart
   const seen = {};
   for (const { r } of rows) if (r) (seen[listTitle(r)] ??= new Set()).add(r.process);
-  const name = (r) => (seen[listTitle(r)].size > 1 ? `${listTitle(r)} · ${r.label}` : listTitle(r));
+  const name = (r) => (seen[listTitle(r)].size > 1 ? html`${listTitle(r)} · <${ProcessName}>${labelOf(r)}<//>` : listTitle(r));
   return rows.map(({ at, r, round }) => {
     const d = at >= dayStart ? null : new Date(at).toLocaleDateString(getLang(), { day: "numeric", month: "long" });
     const head = d !== day && d ? html`<h3 class="day">${d}</h3>` : null;
     day = d;
     const time = html`<span class="age">${moment(at, at)}</span>`;
     return html`${head}${r
-      ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${r.status === "stopped" ? html`<span class="age">${t("st.stopped")} ${moment(at, at)}</span>` : time}</a>`
+      ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${r.status === "stopped" ? html`<span class="age">${t("st.stopped")} ${moment(at, at)}</span>` : time}</a>`
       : html`<a class="item past" href="#/run/${enc(round.run)}" title=${round.note || undefined} key=${`${round.run}/${round.iteration}`}><span>${runLabel(round.run)} · ${t("run.round", { n: round.iteration })}</span>${time}</a>`}`;
   });
 }

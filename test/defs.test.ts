@@ -226,7 +226,17 @@ test("workspace and label on the process and name on a role", () => {
   assert.equal(parseProcess("p", "description: d\ncwd: /tmp\nsteps:\n  - {step: pick, role: pm}\nroles: {pm: {spawn: c}}\n", ctx).label, undefined);
   assert.equal(p.roles.pm.name, "sync {{run.date}}");
   assert.deepEqual(errorsOf(() => parseProcess("p", "description: d\ncwd: /tmp\nlabel: 3\nworkspace: \"\"\nwindow: 4\nroles: {pm: {spawn: c, name: 3}}\nsteps:\n  - {step: pick, role: pm}\n", ctx)),
-    ["label must be a few words", "workspace must be a name", "window must be a name", "role pm: name must be a string"]);
+    ["label must be a few words, or a name in each language: {en: …, ru: …}", "workspace must be a name", "window must be a name", "role pm: name must be a string"]);
+});
+
+test("a label in two languages: the first one is the name outside the UI", () => {
+  const of = (label: string) => parseProcess("p", `description: d\ncwd: /tmp\nlabel: ${label}\nroles: {pm: {spawn: c}}\nsteps:\n  - {step: pick, role: pm}\n`, ctx);
+  const p = of('{ru: " Ошибки ", en: Errors}');
+  assert.deepEqual([p.label, p.labels], ["Ошибки", { ru: "Ошибки", en: "Errors" }]);
+  assert.deepEqual([of("{en: Errors}").label, of("Errors").labels], ["Errors", undefined]);
+  for (const bad of ["{}", "{de: Fehler}", '{en: ""}', "{en: 3}", "[Errors]"]) {
+    assert.deepEqual(errorsOf(() => of(bad)), ["label must be a few words, or a name in each language: {en: …, ru: …}"], bad);
+  }
 });
 
 test("terminal: agterm by default, zmx on request, nothing else", () => {

@@ -467,6 +467,16 @@ test("POST /api/runs/:id/nest starts a process in the run's inner; a refusal is 
   await s.close();
 });
 
+test("a process named in two languages carries both, and so do its runs", async () => {
+  const s = await serve({ ...STEP_FILES, "processes/p.yaml": "label: {ru: Ошибки, en: Errors}\ndescription: d\ncwd: /tmp\nroles: {pm: {spawn: claude}}\nsteps:\n  - {step: b, role: pm}\n" });
+  const [p] = (await s.call("GET", "/api/processes")).body;
+  assert.deepEqual([p.label, p.labels], ["Ошибки", { ru: "Ошибки", en: "Errors" }]);
+  await s.call("POST", "/api/runs", { process: "p", vars: { title: "T" } });
+  const [r] = (await s.call("GET", "/api/runs")).body;
+  assert.deepEqual([r.name, r.label, r.labels], ["T · Ошибки", "Ошибки", { ru: "Ошибки", en: "Errors" }]);
+  await s.close();
+});
+
 test("processes and steps carry what the reading view shows", async () => {
   const s = await serve({
     ...STEP_FILES,

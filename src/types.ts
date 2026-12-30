@@ -51,6 +51,8 @@ export interface Process {
   name: string;
   /** what a person calls it, in their language (`label:`); the UI and run names use it over `name` */
   label?: string;
+  /** the same in each language it was written in; `label` is the first of them */
+  labels?: Record<string, string>;
   description: string;
   cwd: string;
   repeat: boolean;

@@ -96,8 +96,8 @@ export interface PlanItem {
 }
 
 export interface RunSummary {
-  /** what a person calls it (runName), and its process (`label:`, else the name) */
-  id: string; name: string; label: string; process: string;
+  /** what a person calls it (runName), and its process (`label:`, else the name; `labels` in each language it has) */
+  id: string; name: string; label: string; labels: Record<string, string> | null; process: string;
   /** roles put to sleep by hibernate: the next line to one resumes its conversation */
   asleep: string[]; iteration: number; status: string; reason: string | null;
   /** who paused it: "off" (flows is off), "pause_on" (its process's switch), null (the person) */
@@ -2506,7 +2506,7 @@ export class Flowd {
     const s = cur ? run.entries[cur.id] : undefined;
     const times = this.store.runTimes(run.id);
     return {
-      id: run.id, name: this.nameOf(run), label: p?.label ?? run.process, process: run.process, asleep: Object.keys(run.asleep ?? {}), iteration: run.iteration, status: run.status, pausedBy: run.pausedBy ?? null, reason: run.reason ?? null,
+      id: run.id, name: this.nameOf(run), label: p?.label ?? run.process, labels: p?.labels ?? null, process: run.process, asleep: Object.keys(run.asleep ?? {}), iteration: run.iteration, status: run.status, pausedBy: run.pausedBy ?? null, reason: run.reason ?? null,
       current: run.current, currentStatus: s?.status ?? null, currentKind: cur?.kind ?? null, currentAttempt: s?.attempts ?? null,
       waitingOn: s?.status === "waiting" && !s.queued ? cur?.waitFor?.on ?? null : null,
       roles: run.roles, vars: run.vars,

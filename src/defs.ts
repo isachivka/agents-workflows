@@ -1,3 +1,4 @@
+import { LANGS } from "./cards.ts";
 import { agentOf } from "./skills.ts";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -155,7 +156,11 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
   const maxRuns = raw.max_runs ?? (maxWorking === undefined ? 1 : Infinity);
   if (raw.max_runs !== undefined && (!Number.isInteger(maxRuns) || (maxRuns as number) < 1)) err("max_runs must be an integer >= 1");
 
-  if (raw.label !== undefined && (typeof raw.label !== "string" || !raw.label.trim())) err("label must be a few words");
+  const words = (v: unknown): v is string => typeof v === "string" && Boolean(v.trim());
+  const byLang = isObj(raw.label) ? Object.entries(raw.label) : [];
+  if (raw.label !== undefined && !words(raw.label) && !(byLang.length && byLang.every(([lang, v]) => LANGS.includes(lang) && words(v)))) {
+    err("label must be a few words, or a name in each language: {en: …, ru: …}");
+  }
   if (raw.workspace !== undefined && (typeof raw.workspace !== "string" || !raw.workspace.trim())) err("workspace must be a name");
   if (raw.window !== undefined && (typeof raw.window !== "string" || !raw.window.trim())) err("window must be a name");
   const terminal = raw.terminal ?? "agterm";
@@ -376,7 +381,8 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
   }
   if (raw.talk !== undefined && (typeof raw.talk !== "string" || !roles[raw.talk])) err("talk must name one of the process's roles");
   if (errors.length) throw new DefError(errors);
-  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(typeof raw.label === "string" ? { label: raw.label.trim() } : {}), description, cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
+  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(words(raw.label) ? { label: raw.label.trim() } : {}),
+    ...(byLang.length ? { label: String(byLang[0][1]).trim(), labels: Object.fromEntries(byLang.map(([lang, v]) => [lang, String(v).trim()])) } : {}), description, cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
     ...(maxWorking !== undefined ? { maxWorking: maxWorking as number } : {}),
     ...(hibernateMs !== undefined ? { hibernateMs } : {}),
     ...(raw.respawn_lost === true ? { respawnLost: true } : {}),

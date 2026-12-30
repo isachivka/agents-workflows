@@ -1,14 +1,14 @@
 // What a run shows wherever it is shown: its card, what it needs from the person with the buttons for it, the
 // box to write to its agent, and how far along its steps it is.
 import { html, useState } from "./vendor/preact-htm.js";
-import { api, useData, attempt, focus, enc, AgentIcon, Icon, Err } from "./lib.js";
-import { issueUrl, prUrl, repoName, slackUrl } from "./pr.js";
-import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, agentRole } from "./text.js";
+import { api, useData, attempt, focus, enc, AgentIcon, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
+import { issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
+import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, labelOf, nameOf, agentRole } from "./text.js";
 
 export const isOpen = (r) => r.status !== "done" && r.status !== "stopped";
 
 /** A run without a title: "Daily errors · 20.10 06:00" (flowd's name), plus "· round 2" once a repeating run is past its first round. */
-export const runName = (r) => `${r.name || runLabel(r.id)}${r.iteration > 1 ? ` · ${t("run.round", { n: r.iteration })}` : ""}`;
+export const runName = (r) => `${nameOf(r) || runLabel(r.id)}${r.iteration > 1 ? ` · ${t("run.round", { n: r.iteration })}` : ""}`;
 
 /** The session of the agent on the current step. */
 export const stepSession = (r) => { const cur = currentEntry(r); return cur && cur.role && cur.role !== "human" ? r.roles[cur.role] : null; };
@@ -43,8 +43,11 @@ export function Said({ r }) {
 
 /** Links to the work itself: the PR, the thread, the issue. */
 export function WorkLinks({ r, cls = "tl-link" }) {
-  const link = (url, text) => url && html`<a class=${cls} href=${url} target="_blank" rel="noreferrer">${text}<${Icon} name="external" size=${16} /></a>`;
-  return html`${link(prUrl(r.vars), t("link.pr"))}${link(slackUrl(r.vars), t("act.openSlack"))}${link(issueUrl(r.vars), r.vars.issue || t("act.openIssue"))}`;
+  const link = (url, text) => {
+    const product = url && productOf(url);
+    return url && html`<a class=${cls} href=${url} target="_blank" rel="noreferrer">${product ? html`<${ProductIcon} product=${product} />${text}` : html`${text}<${Icon} name="external" size=${16} />`}</a>`;
+  };
+  return html`${link(prUrl(r.vars), t("link.pr"))}${link(issueUrl(r.vars), r.vars.issue || t("act.openIssue"))}${link(slackUrl(r.vars), t("act.openSlack"))}`;
 }
 
 // a run waits for someone (a review, a merge) and has an agent that can nudge them
@@ -152,7 +155,7 @@ function NestPicker({ r, cur, setErr }) {
   const start = attempt(() => api("POST", `/api/runs/${enc(r.id)}/nest`, { process: chosen }), setErr);
   const skip = attempt(() => api("POST", `/api/runs/${enc(r.id)}/entries/${enc(cur.id)}/skip`, { note: t("nest.skipNote") }), setErr);
   return html`<label class="field small">${t("nest.pick")}
-      <select onChange=${(e) => setPick(e.target.value)}>${list.map((p) => html`<option value=${p.name} selected=${p.name === chosen}>${p.name}${p.description ? ` — ${shortText(p.description)}` : ""}</option>`)}</select></label>
+      <select onChange=${(e) => setPick(e.target.value)}>${list.map((p) => html`<option value=${p.name} selected=${p.name === chosen}>${labelOf(p)}${p.description ? ` — ${shortText(p.description)}` : ""}</option>`)}</select></label>
     <button class="btn primary" disabled=${!chosen} onClick=${start}>${t("nest.start", { role: cur.role })}</button>
     <button class="btn quiet" onClick=${skip}>${t("nest.skip")}</button>`;
 }
@@ -164,6 +167,6 @@ export function RunLine({ r, now, named }) {
   const cur = currentEntry(r);
   const since = r.needsYou ? waitingSince(r) : r.agentWait ? r.agentWait.since : cur && cur.startedAt;
   return html`<p class="runline"><strong class=${r.needsYou ? "you-text" : isOpen(r) ? "" : "ok-text"}>${h.kind}</strong>
-    ${named && runTitle(r) && html`<span title=${r.vars.title}>${runTitle(r)}</span>`}<span>${[r.label, repoName(r.vars)].filter(Boolean).join(" · ")}</span>
+    ${named && runTitle(r) && html`<span title=${r.vars.title}>${runTitle(r)}</span>`}<span><${ProcessName}>${labelOf(r)}<//>${repoName(r.vars) ? ` · ${repoName(r.vars)}` : ""}</span>
     ${isOpen(r) && since ? html`<span>${r.needsYou ? t("now.waitedFor", { d: duration(now - since) }) : duration(now - since)}</span>` : ""}</p>`;
 }

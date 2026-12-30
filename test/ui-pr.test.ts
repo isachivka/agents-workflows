@@ -29,3 +29,13 @@ test("issueUrl: the issue_url var first, else a tracker-issue-shaped var; nothin
   assert.equal(P.issueUrl({ ticket: "https://acme.example.net/browse/AB-12?focus=1" }), "https://acme.example.net/browse/AB-12?focus=1");
   assert.equal(P.issueUrl({ issue: "AB-1", pr: "https://github.com/o/r/pull/1" }), null);
 });
+
+test("productOf: whose page a link opens, null when it cannot be told", () => {
+  assert.equal(P.productOf("https://github.com/o/r/pull/1"), "github");
+  assert.equal(P.productOf("https://acme.slack.com/archives/C1/p2"), "slack");
+  assert.equal(P.productOf("https://acme.atlassian.net/browse/AB-1"), "jira");
+  assert.equal(P.productOf("https://jira.example.net/browse/AB-1"), "jira");
+  assert.equal(P.productOf("https://gitlab.example/g/p/-/merge_requests/3"), null);
+  assert.equal(P.productOf("https://notgithub.com/o/r"), null);
+  assert.equal(P.productOf("nonsense"), null);
+});

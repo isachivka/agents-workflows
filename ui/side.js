@@ -1,9 +1,9 @@
 // What is behind a run: stepping in by hand, its data, what happened. The panel at the right of the home screen, and the
 // same blocks on the run's own page, which also has its agents.
 import { html, useState } from "./vendor/preact-htm.js";
-import { api, useData, attempt, focus, isUrl, enc, sessionLabel, AgentIcon, Icon, Err, Loading } from "./lib.js";
+import { api, useData, attempt, focus, isUrl, enc, sessionLabel, AgentIcon, CopyButton, Icon, Err, Loading } from "./lib.js";
 import { issueUrl } from "./pr.js";
-import { t, getLang, currentEntry, entryPhrase, eventSentence, moment, runLabel } from "./text.js";
+import { t, getLang, currentEntry, entryPhrase, eventSentence, moment, runLabel, varName, urlParts } from "./text.js";
 import { goneAgents, isOpen, pinned } from "./ask.js";
 
 const KEY = "flows.side";
@@ -97,8 +97,8 @@ export function Details({ vars, open = false }) {
   const rows = Object.entries(vars);
   return html`<${Fold} id="data" usual=${open} title=${t("run.details")}>
     ${rows.length === 0 ? html`<p class="muted small">${t("run.noDetails")}</p>`
-      : html`<dl class="dl">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${isUrl(v) ? html`<a href=${v} target="_blank" rel="noreferrer">${v}</a>`
-        : k === "issue" && issueUrl(vars) ? html`<a href=${issueUrl(vars)} target="_blank" rel="noreferrer">${v}</a>` : v}</dd>`)}</dl>`}
+      : html`<dl class="dl">${rows.map(([k, v]) => html`<dt>${varName(k)}</dt><dd class="val" key=${k}>${isUrl(v) ? html`<a class="url" href=${v} title=${v} target="_blank" rel="noreferrer"><span>${urlParts(v)[0]}</span>${urlParts(v)[1]}</a>`
+        : k === "issue" && issueUrl(vars) ? html`<a href=${issueUrl(vars)} target="_blank" rel="noreferrer">${v}</a>` : v}<${CopyButton} text=${v} label=${varName(k)} /></dd>`)}</dl>`}
   <//>`;
 }
 

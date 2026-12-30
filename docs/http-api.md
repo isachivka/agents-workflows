@@ -24,7 +24,7 @@ pages out. The web UI and the
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/api/processes` | | `[{name, label, valid, errors, description, repeat, maxRuns, cwd, triggers, roles, path, workspace, terminal, roleDefs, entries, openRuns, triggerErrors}]`, every file in `processes/`, each entry `{id, kind, role, waitFor, detour, step, summary, summaries, do, onFail, after, waitMs, sh, timeoutMs, retries, hold, with, waitWith, waitWhere, text, cwd, skills}`; `roleDefs`: `[{name, agent: claude|codex|other, beside, cwd}]`; paths under the home directory start with `~`; `with` is a plugin action's arguments, `waitWith`/`waitWhere` the wait's conditions; `triggerErrors` lists `"<type>: <error>"` for each of its trigger subscriptions that fails |
+| GET | `/api/processes` | | `[{name, label, labels, valid, errors, description, repeat, maxRuns, cwd, triggers, roles, path, workspace, terminal, roleDefs, entries, openRuns, triggerErrors}]`, every file in `processes/`, each entry `{id, kind, role, waitFor, detour, step, summary, summaries, do, onFail, after, waitMs, sh, timeoutMs, retries, hold, with, waitWith, waitWhere, text, cwd, skills}`; `roleDefs`: `[{name, agent: claude|codex|other, beside, cwd}]`; paths under the home directory start with `~`; `with` is a plugin action's arguments, `waitWith`/`waitWhere` the wait's conditions; `triggerErrors` lists `"<type>: <error>"` for each of its trigger subscriptions that fails |
 | GET | `/api/processes/:name` | | `{name, path, text, mtime, errors, object}` (`object`: the parsed YAML, or `null`) |
 | PUT | `/api/processes/:name` | `{text, mtime}` or `{object, mtime}` | `{mtime}`. `mtime` is the one the edit was based on, `null` for a new file. `object` is re-serialised (comments lost). |
 | DELETE | `/api/processes/:name` | `?mtime=` | `{}` |
@@ -72,10 +72,10 @@ asked for in the same request come in that list's order. `all` is ignored when `
 `400 {"error": "unknown run status \"x\": use queued, running, paused, needs-human, done or stopped"}`.
 `flow ls --status` sends the same parameter.
 
-`RunSummary`: `{id, name, label, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
+`RunSummary`: `{id, name, label, labels, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
 waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, queue, inbox, agents, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
-(`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
+(`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `labels` that name in each language it was written in (`{en, ru}`, `null` when there is only one), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
 `{id, kind, role, detour, waitFor, status, step, summary, summaries, do, startedAt, note, onFail, after, waitMs, sh, child}`
 (`summary`: the step's summary, `null` for actions and waits; `summaries`: its translations so far, under `ru` and `en`; `onFail`: `"human"`, `"retry"`,
 `"end"` or `{goto}`; `after`: `{goto}` or `null`), `agentWait` is `{note, human, since}` while the

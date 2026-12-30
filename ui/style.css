@@ -26,7 +26,7 @@
 /* graphite, day and night; orange only says "this needs you" */
 :root {
   --list: #f3f3f2; --panel: #fff; --line: #dededc; --ctl: #a3a3a0; --fg: #171717; --body: #333332; --muted: #5f5f5c; --sel: #e1e1df;
-  --pri: #171717; --pri-ink: #fff; --wait: #b23a12; --wait-dot: #e4572e; --past: #171717; --empty: #a3a3a0;
+  --pri: #171717; --pri-ink: #fff; --wait: #b23a12; --wait-dot: #e4572e; --past: #171717; --dim: #8e8e8a; --empty: #a3a3a0;
   --ok: #2f6b3f; --bad: #a3261c; --bad-soft: #f8dcd8;
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font: 16px/1.5 "IBM Plex Sans", system-ui, sans-serif;
@@ -35,13 +35,13 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --list: #141414; --panel: #1c1c1c; --line: #323232; --ctl: #666664; --fg: #f1f1ef; --body: #d2d2cf; --muted: #a2a29e; --sel: #303030;
-    --pri: #f1f1ef; --pri-ink: #171717; --wait: #ff8a66; --wait-dot: #ff6b40; --past: #c9c9c6; --empty: #6e6e6b;
+    --pri: #f1f1ef; --pri-ink: #171717; --wait: #ff8a66; --wait-dot: #ff6b40; --past: #c9c9c6; --dim: #7c7c79; --empty: #6e6e6b;
     --ok: #8ccb9b; --bad: #ff9a8f; --bad-soft: #3a1d1a;
   }
 }
 :root[data-theme="dark"] {
     --list: #141414; --panel: #1c1c1c; --line: #323232; --ctl: #666664; --fg: #f1f1ef; --body: #d2d2cf; --muted: #a2a29e; --sel: #303030;
-    --pri: #f1f1ef; --pri-ink: #171717; --wait: #ff8a66; --wait-dot: #ff6b40; --past: #c9c9c6; --empty: #6e6e6b;
+    --pri: #f1f1ef; --pri-ink: #171717; --wait: #ff8a66; --wait-dot: #ff6b40; --past: #c9c9c6; --dim: #7c7c79; --empty: #6e6e6b;
     --ok: #8ccb9b; --bad: #ff9a8f; --bad-soft: #3a1d1a;
   color-scheme: dark;
 }
@@ -62,6 +62,8 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .small { font-size: 14px; }
 .grow { flex: 1 1 auto; min-width: 0; }
 .who { font-weight: 600; }
+.flow > .ic { vertical-align: -2px; margin-right: 6px; color: var(--dim); }
+h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .you-text { color: var(--wait); }
 .ok-text { color: var(--ok); }
 .mono { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
@@ -247,6 +249,13 @@ table.tech th { color: var(--muted); font-weight: 400; }
 .dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 0; }
 .dl dt { color: var(--muted); }
 .dl dd { margin: 0; overflow-wrap: anywhere; }
+.val { position: relative; padding-right: 36px; min-width: 0; }
+.url { display: flex; white-space: nowrap; }
+.url span { overflow: hidden; text-overflow: ellipsis; }
+.copy { position: absolute; top: -4px; right: 0; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; opacity: 0; }
+.copy:hover { background: var(--sel); }
+.val:hover .copy, .copy:focus-visible, .copy.on { opacity: 1; }
+@media (hover: none) { .copy { opacity: 1; } }
 .agent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .feed li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }

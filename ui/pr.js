@@ -30,3 +30,12 @@ export const slackUrl = (vars) => {
   if (vars && vars.slack_thread && /^https?:\/\//.test(vars.slack_thread)) return vars.slack_thread;
   return Object.values(vars || {}).find(isSlackUrl) || null;
 };
+
+/** Whose page a link opens: "github", "slack", "jira", or null when its address does not say. */
+export function productOf(url) {
+  let host;
+  try { host = new URL(url).hostname; } catch { return null; }
+  if (host === "github.com") return "github";
+  if (host.endsWith(".slack.com")) return "slack";
+  return host.endsWith(".atlassian.net") || isIssueUrl(url) ? "jira" : null;
+}

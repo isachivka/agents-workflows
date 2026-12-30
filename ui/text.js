@@ -112,7 +112,7 @@ const EN = {
   "kind.review": "Review",
   "kind.question": "Question",
   "ask.bare": "The agent waits for you: “{note}”",
-  "link.pr": "PR on GitHub",
+  "link.pr": "PR",
   "act.openTerminal": "Open the terminal",
   "why.openTerminal": "{role}'s session in the terminal",
   "act.openPrShort": "Open the PR",
@@ -279,7 +279,7 @@ const RU = {
   "kind.review": "Ревью",
   "kind.question": "Вопрос",
   "ask.bare": "Агент ждёт тебя: «{note}»",
-  "link.pr": "PR на GitHub",
+  "link.pr": "PR",
   "act.openTerminal": "Открыть терминал",
   "why.openTerminal": "Сессия {role} в терминале",
   "act.openPrShort": "Открыть PR",
@@ -512,15 +512,40 @@ export function describeRun(r) {
   return { tone: "work", tag: t("tag.working"), title: what, detail: null };
 }
 
+/** What a process is called in the page's language; takes a process or a run of it. */
+export const labelOf = (x) => (x.labels && x.labels[lang]) || x.label || x.process || x.name;
+
+/** flowd's name of a run ("title · process", or "process · date"), its process in the page's language. */
+export function nameOf(r) {
+  const own = labelOf(r);
+  if (!r.name || !r.label || own === r.label) return r.name;
+  if (r.name.endsWith(` · ${r.label}`)) return r.name.slice(0, -r.label.length) + own;
+  return r.name.startsWith(`${r.label} · `) ? own + r.name.slice(r.label.length) : r.name;
+}
+
+const CAPITALS = new Set(["pr", "url", "id"]);
+/** A run's variable as words: slack_thread → "Slack thread". */
+export function varName(key) {
+  const words = key.split("_").filter(Boolean).map((w) => (CAPITALS.has(w) ? w.toUpperCase() : w)).join(" ");
+  return words ? words[0].toUpperCase() + words.slice(1) : key;
+}
+
+/** A link for one narrow line, without its scheme: what may be cut, and a short last part (a PR's number, an issue's key) that stays. */
+export function urlParts(url) {
+  const bare = url.replace(/^https?:\/\//, "");
+  const at = bare.lastIndexOf("/");
+  return at > 0 && bare.length - at <= 13 ? [bare.slice(0, at), bare.slice(at)] : [bare, ""];
+}
+
 /** A run's name in a narrow list: its title without the leading ticket key and tags, else its process. */
 export function listTitle(r) {
   const full = runTitle(r);
   const plain = full && full.replace(/^(?:[A-Z][A-Z0-9]*-\d+[\s:.–—-]*|\[[^\]]*\]\s*)+/, "").trim();
-  return plain ? plain[0].toUpperCase() + plain.slice(1) : full || r.label || runLabel(r.id);
+  return plain ? plain[0].toUpperCase() + plain.slice(1) : full || (r.label && labelOf(r)) || runLabel(r.id);
 }
 
 /** The process under that name; nothing when the run has no title and goes by its process already. */
-export const listProcess = (r) => (r.label && r.label !== listTitle(r) ? r.label : null);
+export const listProcess = (r) => (r.label && labelOf(r) !== listTitle(r) ? labelOf(r) : null);
 
 /** The agent whose words a run shows: the one on the current step, or the only one it has. */
 export function agentRole(r) {
@@ -547,7 +572,7 @@ export function headline(r) {
       title: !note ? d.title : /\s/.test(note) ? note : t("ask.bare", { note }) };
   }
   if (s) return { kind: d.tag, title: d.title, link: null, step: cur ? entryPhrase(cur) : step };
-  return { kind: d.tag, title: runTitle(r) || r.name || runLabel(r.id), link: null, step };
+  return { kind: d.tag, title: runTitle(r) || nameOf(r) || runLabel(r.id), link: null, step };
 }
 
 /**

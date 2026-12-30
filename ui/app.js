@@ -1,7 +1,7 @@
 import { html, render, useState, useEffect, useRef } from "./vendor/preact-htm.js";
-import { api, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, Icon, Err, Loading } from "./lib.js";
+import { api, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, Icon, Err, Loading, ProcessName } from "./lib.js";
 import { repoName } from "./pr.js";
-import { t, setLang, getLang, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
+import { t, setLang, getLang, labelOf, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
   entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
 import { CardLines, Choices, isOpen, runName, Said, WorkLinks, WriteBox } from "./ask.js";
 import { Grip } from "./grip.js";
@@ -41,7 +41,7 @@ function Run({ arg: id }) {
     <a class="back" href="#/runs/${enc(r.id)}">← ${t("now.all")}</a>
     <section class="head">
       <div><h1 title=${runTitle(r) ? r.vars.title : undefined}>${runTitle(r) || runName(r)}</h1>
-        <p class="muted small"><a href="#/process/${enc(r.process)}">${r.label}</a>${repoName(r.vars) ? ` · ${repoName(r.vars)}` : ""} · ${r.id} · ${t("run.round", { n: r.iteration })} · ${t("run.started", { when: moment(r.created, now) })}</p></div>
+        <p class="muted small"><${ProcessName}><a href="#/process/${enc(r.process)}">${labelOf(r)}</a><//>${repoName(r.vars) ? ` · ${repoName(r.vars)}` : ""} · ${r.id} · ${t("run.round", { n: r.iteration })} · ${t("run.started", { when: moment(r.created, now) })}</p></div>
       ${live && html`<div class="acts">
         ${r.status === "paused" && html`<button class="btn" onClick=${post("/resume")}>${t("act.resume")}</button>`}
         ${r.status === "running" && html`<button class="btn" onClick=${post("/pause")}>${t("act.pause")}</button>`}
@@ -198,7 +198,7 @@ function Processes({ arg: name, sub, rest }) {
   return html`<div class=${`split${name ? " picked" : ""}`}>
     <aside class="list" aria-label=${t("nav.processes")}>
       ${list.map((x) => html`<a class="item proc" href="#/process/${enc(x.name)}" aria-current=${p && p.name === x.name ? "true" : undefined} key=${x.name}>
-        <b>${x.label || x.name}</b><span class="cnt">${x.openRuns.length || ""}</span><span class=${`sub${x.valid ? "" : " you-text"}`}>${x.valid ? x.description : t("proc.invalid")}</span></a>`)}
+        <b><${ProcessName}>${labelOf(x)}<//></b><span class="cnt">${x.openRuns.length || ""}</span><span class=${`sub${x.valid ? "" : " you-text"}`}>${x.valid ? x.description : t("proc.invalid")}</span></a>`)}
     </aside><${Grip} edge="list" />
     <main class="detail"><a class="back" href="#/processes">← ${t("proc.all")}</a>
       ${p ? html`<${ProcessView} p=${p} sub=${sub} rest=${rest} runs=${runs} steps=${steps} key=${p.name} />`
@@ -213,7 +213,7 @@ function ProcessView({ p, sub, rest, runs, steps }) {
   const at = sub === "step" ? p.entries.findIndex((e) => e.id === rest) : -1;
   return html`
     <section class="head">
-      <div><h1>${p.label || p.name}</h1></div>
+      <div><h1><${ProcessName} size=${28}>${labelOf(p)}<//></h1></div>
       ${p.valid && html`<button class="btn primary" onClick=${() => go("start", p.name)}>${t("act.start")}</button>`}
     </section>
     ${p.description && html`<p class="body">${p.description}</p>`}
@@ -338,8 +338,8 @@ function StartForm({ arg: name }) {
     go("run", r.run);
   }, setErr);
   return html`
-    <a class="back small" href="#/process/${enc(name)}">← ${name}</a>
-    <section class="head"><div><h1>${t("start.title", { name })}</h1>${p.description && html`<p class="lead">${p.description}</p>`}</div></section>
+    <a class="back small" href="#/process/${enc(name)}">← <${ProcessName}>${labelOf(p)}<//></a>
+    <section class="head"><div><h1>${t("start.title", { name: labelOf(p) })}</h1>${p.description && html`<p class="lead">${p.description}</p>`}</div></section>
     ${p.roles.length > 0 && html`<div class="box form">${p.roles.map((role) => html`<label class="field">${t("start.who", { role })}
       <select value=${bind[role] || ""} onChange=${(e) => setBind({ ...bind, [role]: e.target.value })}>
         <option value="">${t("start.newTerminal")}</option>
@@ -388,7 +388,7 @@ function Settings({ lang, onLang, theme, onTheme, off, onOff }) {
               <td>${p.events.map((e) => `${p.name}.${e}`).join(", ")}</td>
               <td>${p.actions.join(", ") || "—"}</td>
               <td>${p.watches.length === 0 ? "—" : p.watches.map((w) => html`<div>${w.run === null
-                ? html`${t("set.trigger")} · ${(w.processes || []).map((n, i) => html`${i ? ", " : ""}<a href="#/process/${enc(n)}">${n}</a>`)} <span class="muted">${w.type}</span>`
+                ? html`${t("set.trigger")} · ${(w.processes || []).map((n, i) => html`${i ? ", " : ""}<a href="#/process/${enc(n)}"><${ProcessName}>${n}<//></a>`)} <span class="muted">${w.type}</span>`
                 : html`<a href="#/run/${enc(w.run)}">${runLabel(w.run)}</a> · ${w.entry}`} ${w.error && html`<span class="err">${w.error}</span>`}</div>`)}</td>
             </tr>`)}</tbody>
           </table></div></div></details>`}
