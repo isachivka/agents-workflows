@@ -519,6 +519,9 @@ export function listTitle(r) {
   return plain ? plain[0].toUpperCase() + plain.slice(1) : full || r.label || runLabel(r.id);
 }
 
+/** The process under that name; nothing when the run has no title and goes by its process already. */
+export const listProcess = (r) => (r.label && r.label !== listTitle(r) ? r.label : null);
+
 /** The agent whose words a run shows: the one on the current step, or the only one it has. */
 export function agentRole(r) {
   const cur = currentEntry(r);

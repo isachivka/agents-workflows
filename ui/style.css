@@ -125,10 +125,12 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .list h2 { font-size: 14px; margin: 0; padding: 28px 16px 10px; }
 .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 16px; border-top: 1px solid var(--line); text-decoration: none; font-size: 15px; line-height: 1.4; }
 .item:hover, .item[aria-current] { background: var(--sel); }
-.item b, .item .sub, .item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item b, .item .sub, .item .process, .item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item b { font-weight: 600; }
 .item .sub { font-size: 14px; color: var(--muted); }
 .item.proc .sub { grid-column: 1 / -1; }
+.item .process { grid-column: 1 / -1; font-size: 14px; color: var(--muted); }
+.item.line .process { margin-top: -4px; }
 .item .age, .item .cnt { font-size: 13px; line-height: 21px; color: var(--muted); text-align: right; white-space: nowrap; }
 .item .cnt { font-family: var(--mono); }
 .item.line, .item.past { border-top: 0; align-items: center; min-height: 38px; padding: 6px 16px; }

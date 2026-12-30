@@ -5,7 +5,7 @@ import { Grip } from "./grip.js";
 import { repoName } from "./pr.js";
 import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
-import { t, tn, getLang, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
+import { t, tn, getLang, listProcess, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
 import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
@@ -42,19 +42,22 @@ function ProcessFilter({ hidden, onHidden }) {
 }
 
 
-/** A run that needs the person: two lines, what it is about and what it needs. */
+const ProcessLine = ({ r }) => listProcess(r) && html`<span class="process">${listProcess(r)}</span>`;
+
+/** A run that needs the person: what it is about, its process and what it needs. */
 function Waiting({ r, now, on }) {
   const h = headline(r);
   const p = progress(r);
   return html`<a class="item" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
     <b>${listTitle(r)}</b><span class="age">${duration(now - waitingSince(r))}</span>
+    <${ProcessLine} r=${r} />
     <span class="sub">${h.kind} · ${situation(r) === "agentAsks" ? h.title : h.step}</span><span class="cnt">${p.i}/${p.n}</span>
   </a>`;
 }
 
-/** A run that works on its own: its name and, under it, how far along it is. */
+/** A run that works on its own: its name, its process and how far along it is. */
 const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
-  <span>${listTitle(r)}</span><${Bar} r=${r} /></a>`;
+  <span>${listTitle(r)}</span><${ProcessLine} r=${r} /><${Bar} r=${r} /></a>`;
 
 /** What ended, one quiet line each, under its day once it is not today's. */
 function Finished({ rows, dayStart, sel }) {

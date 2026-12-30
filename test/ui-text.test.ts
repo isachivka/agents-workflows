@@ -220,6 +220,11 @@ test("listTitle: no leading ticket key or tags; without a title, the process", (
   assert.equal(of(""), "Bugs");
 });
 
+test("listProcess: the process under a run's name, unless it is the name", () => {
+  assert.equal(T.listProcess(run({ label: "Bugs", vars: { title: "ABC-16 cursor" } })), "Bugs");
+  assert.equal(T.listProcess(run({ label: "Bugs", vars: {} })), null);
+});
+
 test("stacks: a run with an open nested run sits under it; tabs say what the run under does next", () => {
   T.setLang("en");
   const a = run({ id: "a#1", current: "in", child: "b#1" }, [entry("x", { status: "done" }), entry("in", { kind: "inner", status: "waiting", child: "b#1" }), entry("close", { summary: "dev closes the issue" })]);
