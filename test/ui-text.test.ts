@@ -121,6 +121,14 @@ test("waitingSince is the moment a person was first needed", () => {
   assert.equal(T.waitingSince(run({}, [entry("b", { kind: "human", role: "human", status: "active", startedAt: 5_000 })])), 5_000);
 });
 
+test("the bar is filled to the middle of the step the run is on, and full once the run is done", () => {
+  assert.equal(T.filled(run()), 0.5); // the second step of three
+  assert.equal(T.filled(run({ current: "bye" }, [entry("a", { status: "done" }), entry("b", { status: "done" }), entry("bye", { kind: "action", sh: "x" })])), 1);
+  assert.equal(T.filled(run({ status: "done", current: null }, [entry("a", { status: "done" }), entry("b")])), 1, "a run can end before its last step");
+  assert.equal(T.filled(run({ status: "stopped", current: null }, [entry("a", { status: "done" }), entry("b")])), 0.75);
+  assert.equal(T.filled(run({ current: null }, [])), 0);
+});
+
 test("progress counts main entries and places a detour after the last finished one", () => {
   assert.deepEqual(T.progress(run()), { i: 2, n: 3, segs: ["done", "cur", "todo"] });
   const detour = run({ current: "fix" }, [entry("a", { status: "done" }), entry("ci", { status: "failed" }), entry("m"), entry("fix", { detour: true, status: "active" })]);

@@ -1,9 +1,9 @@
 // What a run shows wherever it is shown: its card, what it needs from the person with the buttons for it, the
-// box to write to its agent, and its steps as dots.
+// box to write to its agent, and how far along its steps it is.
 import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, enc, AgentIcon, Icon, Err } from "./lib.js";
 import { issueUrl, prUrl, repoName, slackUrl } from "./pr.js";
-import { t, getLang, describeRun, situation, currentEntry, headline, progress, waitingSince, duration, runTitle, runLabel, agentRole } from "./text.js";
+import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, agentRole } from "./text.js";
 
 export const isOpen = (r) => r.status !== "done" && r.status !== "stopped";
 
@@ -17,11 +17,10 @@ export const stepSession = (r) => { const cur = currentEntry(r); return cur && c
 export const pinned = (r) => ({ iteration: r.iteration, attempt: r.currentAttempt ?? undefined });
 
 
-/** The steps as dots on a line: behind, here, ahead. */
-export function Dots({ r, big }) {
+/** How far along its steps the run is. */
+export function Bar({ r, big }) {
   const p = progress(r);
-  const you = r.needsYou ? " you" : "";
-  return html`<span class=${`dots${big ? " big" : ""}`} role="img" aria-label=${t("now.stepOf", { i: p.i, n: p.n })}>${p.segs.map((s) => html`<i class=${s === "cur" ? `cur${you}` : s}></i>`)}</span>`;
+  return html`<span class=${`bar${big ? " big" : ""}`} role="img" aria-label=${t("now.stepOf", { i: p.i, n: p.n })}><i style=${`width: ${Math.round(filled(r) * 100)}%`}></i></span>`;
 }
 
 /** The goal and where the work stands, as the model put them, in the page's language; nothing while there is no card. */
@@ -43,8 +42,8 @@ export function Said({ r }) {
 }
 
 /** Links to the work itself: the PR, the thread, the issue. */
-export function WorkLinks({ r }) {
-  const link = (url, text) => url && html`<a class="tl-link" href=${url} target="_blank" rel="noreferrer">${text}<${Icon} name="external" size=${16} /></a>`;
+export function WorkLinks({ r, cls = "tl-link" }) {
+  const link = (url, text) => url && html`<a class=${cls} href=${url} target="_blank" rel="noreferrer">${text}<${Icon} name="external" size=${16} /></a>`;
   return html`${link(prUrl(r.vars), t("link.pr"))}${link(slackUrl(r.vars), t("act.openSlack"))}${link(issueUrl(r.vars), r.vars.issue || t("act.openIssue"))}`;
 }
 
@@ -88,13 +87,12 @@ export function choices(r, sessions, post) {
 export const terminals = (r, sessions) => Object.entries(r.roles)
   .filter(([, sid]) => sid && (isOpen(r) || (sessions || []).some((x) => x.id === sid)));
 
-/** A button to each agent's terminal. */
-export function Terminals({ r }) {
+/** One row of buttons: each agent's terminal, then the PR, the thread and the issue, whichever the run has. */
+export function Places({ r }) {
   const [err, setErr] = useState(null);
   const { data: sessions } = useData(isOpen(r) ? null : "/api/sessions", false);
   const list = terminals(r, sessions);
-  if (list.length === 0) return null;
-  return html`<div class="terms">${list.map(([role, sid]) => html`<button type="button" class="btn" key=${role} onClick=${focus(sid, setErr)}><${AgentIcon} agent=${r.agents[role]} />${t("act.terminalOf", { role })}</button>`)}</div>
+  return html`<div class="places">${list.map(([role, sid]) => html`<button type="button" class="btn" key=${role} onClick=${focus(sid, setErr)}><${AgentIcon} agent=${r.agents[role]} />${t("act.terminalOf", { role })}</button>`)}<${WorkLinks} r=${r} cls="btn" /></div>
     <${Err} msg=${err} />`;
 }
 

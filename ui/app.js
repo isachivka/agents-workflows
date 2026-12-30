@@ -405,13 +405,11 @@ function Settings({ lang, onLang, theme, onTheme, off, onOff }) {
     </section>`;
 }
 
-/** Day and night on a wide screen, one button on a phone (style.css shows one of them). */
+/** One button: the moon by day, the sun by night. */
 function ThemeSwitch({ theme, onTheme }) {
-  const shown = theme || systemTheme();
-  const other = shown === "dark" ? "light" : "dark";
-  return html`<div class="seg theme" role="group" aria-label=${t("theme.label")}>${["light", "dark"].map((x) => html`<button type="button" class=${x === shown ? "on" : ""}
-      aria-pressed=${x === shown} onClick=${() => onTheme(x)}><${Icon} name=${x === "light" ? "sun" : "moon"} size=${18} />${t(`theme.${x}`)}</button>`)}</div>
-    <button type="button" class="theme1" aria-label=${t(other === "dark" ? "theme.toDark" : "theme.toLight")} onClick=${() => onTheme(other)}><${Icon} name=${other === "dark" ? "moon" : "sun"} /></button>`;
+  const other = (theme || systemTheme()) === "dark" ? "light" : "dark";
+  return html`<button type="button" class="theme" aria-label=${t(other === "dark" ? "theme.toDark" : "theme.toLight")} title=${t(other === "dark" ? "theme.toDark" : "theme.toLight")}
+    onClick=${() => onTheme(other)}><${Icon} name=${other === "dark" ? "moon" : "sun"} /></button>`;
 }
 
 // runs and processes lay their own list beside the page; the rest is one column

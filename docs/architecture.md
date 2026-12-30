@@ -45,9 +45,9 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `plugins/gh.ts` | The built-in GitHub plugin. |
 | `plugins/telegram.ts` | The built-in Telegram chat adapter: a topic per run in a group, on grammY. |
 | `ui/index.html`, `ui/app.js`, `ui/style.css` | The web UI: plain browser JavaScript, no build. `app.js` holds the shell and the run, process, start and settings pages. |
-| `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, the steps as dots. |
+| `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, buttons to the terminals and the links of the work, how far along its steps it is. |
 | `ui/inbox.js` | Writing without choosing a run: the field, and what the router did with each message. |
-| `ui/side.js` | What is behind a run: stepping in by hand, its data, its agents, what happened. The panel at the right of the home screen, with pausing and stopping the run, and the same blocks on the run's page. |
+| `ui/side.js` | What is behind a run: stepping in by hand (with pausing and stopping it), its data, what happened, as the panel at the right of the home screen; the run's page has the same data and history, and its agents. Remembers in the browser which blocks are open. |
 | `ui/grip.js` | The edge between a list and the page beside it: dragged, moved with the arrow keys; the width is kept in the browser. |
 | `ui/theme.js` | Day, night, or as the system; the choice stays in the browser. |
 | `ui/text.js` | Every UI string in English and Russian, and the rules that turn a run into words. Tested by `test/ui-text.test.ts`. |

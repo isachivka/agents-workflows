@@ -37,7 +37,7 @@ const EN = {
   "outcome.done": "ok", "outcome.failed": "failed",
  "now.lead.calm": "Everything is calm.",
 
-  "now.start": "Start a process…", "now.waiting": "Waiting for you", "now.working": "Working on their own",
+  "now.start": "Start a process…", "now.waiting": "Waiting for you", "now.working": "Working",
   "filter.button": "Show processes", "filter.all": "all", "filter.some": "{n} hidden", "filter.showAll": "Show all",
   "filter.hidden.one": "One run hidden", "filter.hidden.other": "{n} runs hidden", "filter.hiddenWait": "{n} of them wait for you",
  "now.older": "Show older", "now.noneToday": "Nothing finished today",
@@ -45,7 +45,7 @@ const EN = {
   "now.waitedFor": "waiting {d}", "now.stepOf": "Step {i} of {n}",
  "act.terminal": "Agent terminal", "act.openTerminalOf": "Open {role}'s terminal",
   "agent.asleep": "asleep", "act.wake": "Wake", "why.wake": "Opens its conversation again in a new session; it also wakes by itself with its next step",
- "act.openSlack": "Slack thread", "act.openIssue": "Issue",
+ "act.openSlack": "Slack", "act.openIssue": "Issue",
   "act.retry": "Try again", "act.skip": "Skip this step", "act.done": "Done", "act.markDone": "Mark the step finished",
   "act.goto": "Jump to step…", "act.go": "Apply", "act.rebind": "Hand to another terminal…", "act.respawn": "Restart the agent",
   "act.restore": "Restore session", "act.restoreOf": "Restore {role}", "why.restore": "Open the agent's Claude conversation again in a new agterm session",
@@ -200,7 +200,7 @@ const RU = {
   "outcome.done": "успешно", "outcome.failed": "не прошло",
  "now.lead.calm": "Всё спокойно.",
 
-  "now.start": "Запустить процесс…", "now.waiting": "Ждут тебя", "now.working": "Работают сами",
+  "now.start": "Запустить процесс…", "now.waiting": "Ждут тебя", "now.working": "Работают",
   "filter.button": "Показывать процессы", "filter.all": "все", "filter.some": "скрыто {n}", "filter.showAll": "Показать все",
   "filter.hidden.one": "Скрыт {n} запуск", "filter.hidden.few": "Скрыто {n} запуска", "filter.hidden.many": "Скрыто {n} запусков", "filter.hidden.other": "Скрыто {n} запуска",
   "filter.hiddenWait": "из них {n} ждут тебя",
@@ -209,7 +209,7 @@ const RU = {
   "now.empty": "Пока ничего не запускалось.", "now.waitedFor": "ждёт {d}", "now.stepOf": "Шаг {i} из {n}",
  "act.terminal": "Терминал агента", "act.openTerminalOf": "Открыть терминал {role}",
   "agent.asleep": "спит", "act.wake": "Разбудить", "why.wake": "Откроет его разговор в новой сессии; со следующим шагом он проснётся и сам",
- "act.openSlack": "Slack-тред", "act.openIssue": "Задача",
+ "act.openSlack": "Slack", "act.openIssue": "Задача",
   "act.retry": "Попробовать снова", "act.skip": "Пропустить шаг", "act.done": "Готово", "act.markDone": "Считать шаг сделанным",
   "act.goto": "Перейти к шагу…", "act.go": "Применить", "act.rebind": "Поручить другому терминалу…", "act.respawn": "Перезапустить агента",
   "act.restore": "Восстановить сессию", "act.restoreOf": "Восстановить {role}", "why.restore": "Открыть разговор агента с Claude заново в новой сессии agterm",
@@ -600,6 +600,13 @@ export function progress(r) {
   // between two steps: at the one that comes next; on a detour, or finished: right after the last finished one
   const at = here >= 0 ? main.filter((e) => line.indexOf(e) < here).length : main.filter((e) => e.status === "done" || e.status === "skipped").length;
   return { i: Math.min(at + 1, main.length), n: main.length, segs: main.map((_, i) => (i < at ? "done" : i === at ? "cur" : "todo")) };
+}
+
+/** How much of the bar is filled, 0 to 1: up to the middle of the step the run is on. */
+export function filled(r) {
+  if (r.status === "done") return 1;
+  const { n, segs } = progress(r);
+  return n ? segs.reduce((sum, s) => sum + (s === "done" ? 1 : s === "cur" ? 0.5 : 0), 0) / n : 0;
 }
 
 /** One line for the short "What happened" list, or null for events it leaves out. */

@@ -1,5 +1,5 @@
-// What is behind a run: stepping in by hand, its agents, its data, what happened. The panel at the right of the home
-// screen, and the same blocks on the run's own page.
+// What is behind a run: stepping in by hand, its data, what happened. The panel at the right of the home screen, and the
+// same blocks on the run's own page, which also has its agents.
 import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, isUrl, enc, sessionLabel, AgentIcon, Icon, Err, Loading } from "./lib.js";
 import { issueUrl } from "./pr.js";
@@ -14,15 +14,29 @@ export function saveSide(on) {
   try { localStorage.setItem(KEY, on ? "on" : "off"); } catch { /* private window: the choice lasts this visit */ }
 }
 
+// each block is open or folded the same way in every run, as the person last left it in this browser
+const foldKey = (id) => `flows.fold.${id}`;
+export function savedFold(id, usual) {
+  try { const v = localStorage.getItem(foldKey(id)); return v ? v === "open" : usual; } catch { return usual; }
+}
+export function saveFold(id, open) {
+  try { localStorage.setItem(foldKey(id), open ? "open" : "folded"); } catch { /* private window: the choice lasts until the page is left */ }
+}
+
+function Fold({ id, title, usual = false, children }) {
+  const [open, setOpen] = useState(() => savedFold(id, usual));
+  // the browser also reports the first opening, which nobody asked for
+  const flip = (e) => { const next = e.currentTarget.open; if (next !== open) { setOpen(next); saveFold(id, next); } };
+  return html`<details class="fold" open=${open} onToggle=${flip}><summary>${title}</summary><div>${children}</div></details>`;
+}
+
 /** The panel. It reads the run itself: the list knows neither its sessions nor its events. */
 export function Side({ id, now }) {
   const { data: r, error } = useData(`/api/runs/${enc(id)}`);
-  const post = (path, body, onError) => attempt(() => api("POST", `/api/runs/${enc(id)}${path}`, body), onError);
   return html`<aside class="side" id="side" aria-label=${t("side.title")}>${r ? html`
     <${Details} vars=${r.vars} open />
-    <${Agents} r=${r} post=${post} live=${isOpen(r)} />
     <${History} r=${r} now=${now} />
-    ${isOpen(r) && html`<details class="fold" open><summary>${t("run.stepIn")}</summary><div><${ByHand} r=${r} /><${Halt} r=${r} /></div></details>`}` : html`<${Loading} error=${error} />`}</aside>`;
+    ${isOpen(r) && html`<${Fold} id="stepIn" title=${t("run.stepIn")}><${ByHand} r=${r} /><${Halt} r=${r} /><//>`}` : html`<${Loading} error=${error} />`}</aside>`;
 }
 
 /** Moving the run past its current step, whatever its agent does. */
@@ -81,11 +95,11 @@ function RestoreButton({ r, role, many, setErr, cls = "btn quiet" }) {
 
 export function Details({ vars, open = false }) {
   const rows = Object.entries(vars);
-  return html`<details class="fold" open=${open}><summary>${t("run.details")}</summary><div>
+  return html`<${Fold} id="data" usual=${open} title=${t("run.details")}>
     ${rows.length === 0 ? html`<p class="muted small">${t("run.noDetails")}</p>`
       : html`<dl class="dl">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${isUrl(v) ? html`<a href=${v} target="_blank" rel="noreferrer">${v}</a>`
         : k === "issue" && issueUrl(vars) ? html`<a href=${issueUrl(vars)} target="_blank" rel="noreferrer">${v}</a>` : v}</dd>`)}</dl>`}
-  </div></details>`;
+  <//>`;
 }
 
 /** A zmx agent (kept after its run, or on a host without agterm): the command that attaches a terminal to it. */
@@ -137,7 +151,7 @@ export function Agents({ r, post, live }) {
 
 export function History({ r, now }) {
   const lines = r.events.map((e) => [e, eventSentence(e, r.plan)]).filter(([, s]) => s).slice(0, 5);
-  return html`<details class="fold"><summary>${t("run.happened")}</summary><div>
+  return html`<${Fold} id="happened" title=${t("run.happened")}>
     ${lines.length === 0 ? html`<p class="muted small">${t("run.nothingYet")}</p>`
       : html`<ul class="feed">${lines.map(([e, s]) => html`<li><span class="muted tm">${moment(e.ts, now)}</span><span>${s}</span></li>`)}</ul>`}
     <details class="more small"><summary>${t("run.fullHistory")}</summary><div class="scroll"><table class="tech">
@@ -145,5 +159,5 @@ export function History({ r, now }) {
       <tbody>${r.events.map((e) => html`<tr><td class="muted">${new Date(e.ts).toLocaleString(getLang())}</td><td>${e.type}</td>
         <td>${e.entry || e.data.entry || ""}</td><td>${e.outcome || ""}</td><td class="muted"><code>${JSON.stringify(e.data).slice(0, 160)}</code></td></tr>`)}</tbody>
     </table></div></details>
-  </div></details>`;
+  <//>`;
 }

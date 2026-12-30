@@ -7,7 +7,7 @@ import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
-import { CardLines, Choices, Dots, isOpen, runName, RunLine, Said, Terminals, WorkLinks, WriteBox } from "./ask.js";
+import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
 /** Rounds that ended since `since` in the given open runs. The run list only carries the current
  * round, so this reads each repeating run's events; few runs repeat, so a fetch each is fine. */
@@ -52,9 +52,9 @@ function Waiting({ r, now, on }) {
   </a>`;
 }
 
-/** A run that works on its own: its name and, under it, its steps as dots. */
+/** A run that works on its own: its name and, under it, how far along it is. */
 const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
-  <span>${listTitle(r)}</span><${Dots} r=${r} /></a>`;
+  <span>${listTitle(r)}</span><${Bar} r=${r} /></a>`;
 
 /** What ended, one quiet line each, under its day once it is not today's. */
 function Finished({ rows, dayStart, sel }) {
@@ -114,7 +114,7 @@ export function Now({ arg, hidden, onHidden }) {
       ${inbox && inbox.on && html`<a class="item compose" href="#/runs/${NEW}" aria-current=${writing ? "true" : undefined}><${Icon} name="edit" size=${18} />${t("inbox.row")}</a>`}
       ${waiting.length > 0 && html`<section><h2 class="you-text">${t("now.waiting")} · ${waiting.length}</h2>
         ${waiting.map((x) => html`<${Waiting} r=${x.top} now=${now} on=${on(x.top)} key=${x.top.id} />`)}</section>`}
-      ${working.length > 0 && html`<section class="works" aria-label=${t("now.working")}>
+      ${working.length > 0 && html`<section class="works"><h2>${t("now.working")} · ${working.length}</h2>
         ${working.map((x) => html`<${Working} r=${x.top} on=${on(x.top)} key=${x.top.id} />`)}</section>`}
       ${(finished.length > 0 || rounds.length > 0) && html`<section class="ended">
         <button type="button" class="endline" aria-expanded=${showPast} onClick=${() => setPast(!showPast)}>${endedToday.length
@@ -143,15 +143,15 @@ function Detail({ r, under, now, side, onSide }) {
       <button type="button" class="btn quiet" aria-expanded=${side} aria-controls="side" onClick=${onSide}>${t(side ? "side.hide" : "side.show")}</button></div>
     <h1>${h.title}</h1>
     <${CardLines} card=${r.card} />
+    <${Places} r=${r} />
     ${r.needsYou ? html`<${Said} r=${r} />`
       : html`<p class="body">${live ? [h.step, d.detail, t("now.nothingNeeded")].filter(Boolean).join(". ") + "." : t(`now.ended.${r.status}`)}</p>`}
     ${situation(r) === "human" && d.detail && html`<p class="body">${d.detail}</p>`}
     <${Choices} r=${r} />
     <${WriteBox} r=${r} />
     <section class="where"><h2>${live ? `${t("now.stepOf", { i: p.i, n: p.n })}: ${h.step}` : t("now.stepsOver")}</h2>
-      <${Dots} r=${r} big />
+      <${Bar} r=${r} big />
       ${under.map((u) => html`<p class="small muted" key=${u.id}>${t("stack.under")}: <a href="#/run/${enc(u.id)}">${runLabel(u.id)}</a>${thenPhrase(u) ? `, ${thenPhrase(u)}` : ""}</p>`)}
-      <${Terminals} r=${r} />
-      <div class="links"><a class="tl-link" href="#/run/${enc(r.id)}">${t("now.wholeRun")}</a>        <${WorkLinks} r=${r} /></div>
+      <div class="links"><a class="tl-link" href="#/run/${enc(r.id)}">${t("now.wholeRun")}</a></div>
     </section>`;
 }
