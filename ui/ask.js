@@ -24,9 +24,10 @@ export function Dots({ r, big }) {
   return html`<span class=${`dots${big ? " big" : ""}`} role="img" aria-label=${t("now.stepOf", { i: p.i, n: p.n })}>${p.segs.map((s) => html`<i class=${s === "cur" ? `cur${you}` : s}></i>`)}</span>`;
 }
 
-/** The goal and where the work stands, as the model put them; nothing while there is no card. */
-export function CardLines({ card, done }) {
-  if (!card) return null;
+/** The goal and where the work stands, as the model put them, in the page's language; nothing while there is no card. */
+export function CardLines({ card: made, done }) {
+  if (!made) return null;
+  const card = made.texts[getLang()] || Object.values(made.texts)[0];
   return html`<dl class="goal"><dt>${t("card.goal")}</dt><dd>${card.goal}</dd><dt>${t("card.now")}</dt><dd>${card.now}</dd>
     ${done && card.done && html`<dt>${t("card.done")}</dt><dd>${card.done}</dd>`}</dl>`;
 }

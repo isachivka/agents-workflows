@@ -24,11 +24,13 @@ test("flowd translates the steps ahead of time, skips one already in Russian, an
   const home = makeHome({ ...STEP_FILES, ...TWO, ...RU });
   const log = join(home, "calls.log");
   const { f } = await startFlowd(home, { translate: translator(log), pretranslate: ["ru"], pretranslateDelayMs: 5 });
-  await until(() => cached(home).length === 2, "two cached translations");
+  await until(() => cached(home).length === 5, "three summaries and two prompts");
   await new Promise((r) => setTimeout(r, 50));
-  assert.equal(calls(log), 2); // b and c; the Russian step is not sent
+  assert.equal(calls(log), 5); // the Russian prompt is not sent
+  assert.deepEqual(f.summariesOf("b"), { ru: `[ru] ${f.defs.steps.b.summary}` });
+  assert.deepEqual(f.summariesOf(null), {});
   assert.deepEqual(await f.translateStep("b", "ru"), { text: "[ru] Do B for {{run.id}}" });
-  assert.equal(calls(log), 2);
+  assert.equal(calls(log), 5);
   await f.close();
 });
 
@@ -36,13 +38,14 @@ test("an edited step is translated anew once the edits settle, and its old trans
   const home = makeHome({ ...STEP_FILES, ...TWO });
   const log = join(home, "calls.log");
   const { f } = await startFlowd(home, { translate: translator(log), pretranslate: ["ru"], pretranslateDelayMs: 5 });
-  await until(() => cached(home).length === 2, "the first pass");
-  writeFileSync(join(home, "steps/c.md"), "---\nsummary: c\n---\nDo C, then D\n");
+  await until(() => cached(home).length === 4, "the first pass");
+  const summary = f.defs.steps.c.summary;
+  writeFileSync(join(home, "steps/c.md"), `---\nsummary: ${summary}\n---\nDo C, then D\n`);
   f.reloadDefs();
-  await until(() => calls(log) === 3, "the edited step's translation");
-  await until(() => cached(home).length === 2, "the old translation removed");
+  await until(() => calls(log) === 5, "the edited step's translation");
+  await until(() => cached(home).length === 4, "the old translation removed");
   assert.deepEqual(await f.translateStep("c", "ru"), { text: "[ru] Do C, then D" });
-  assert.equal(calls(log), 3);
+  assert.equal(calls(log), 5);
   await f.close();
 });
 

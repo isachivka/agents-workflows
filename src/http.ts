@@ -89,7 +89,7 @@ function listProcesses(f: Flowd) {
       roleDefs: p ? Object.entries(p.roles).map(([n, r]) => ({ name: n, agent: agentOf(r.spawn), beside: r.beside ?? null, cwd: r.cwd ?? null })) : [],
       entries: (p?.entries ?? []).map((e) => ({
         id: e.id, kind: e.kind, role: e.role ?? null, waitFor: e.waitFor?.on ?? null, detour: e.detour,
-        step: e.step ?? null, summary: e.step ? f.defs.steps[e.step]?.summary ?? null : null,
+        step: e.step ?? null, summary: e.step ? f.defs.steps[e.step]?.summary ?? null : null, summaries: f.summariesOf(e.step),
         do: e.do ?? null, onFail: e.onFail, after: e.after ?? null, waitMs: e.delayMs ?? null, sh: e.sh ?? null,
         timeoutMs: e.timeoutMs ?? null, retries: e.retries, hold: e.hold ?? null, with: e.with,
         waitWith: e.waitFor?.with ?? null, waitWhere: e.waitFor?.where ?? null, text: e.text ?? null, cwd: e.cwd ?? null,
@@ -314,7 +314,7 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
     }))],
     ["GET", /^\/api\/cards$/, () => f.cardState()],
     ["POST", /^\/api\/cards$/, (_p, b) => {
-      const r = f.setCards({ on: b.on, lang: b.lang });
+      const r = f.setCards({ on: b.on });
       if (r.error && typeof r.error === "string") throw new HttpError(400, { error: r.error });
       return r;
     }],

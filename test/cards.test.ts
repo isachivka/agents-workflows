@@ -83,19 +83,22 @@ test("a transcript is found by its id; an id that is a path is not looked for", 
 });
 
 test("an answer without a goal or not JSON is refused", () => {
-  assert.deepEqual(parseCard('{"structured_output":{"goal":" G ","now":"N","done":null}}'), { goal: "G", now: "N", done: null });
+  const answer = (en: object) => JSON.stringify({ structured_output: { ru: { goal: " Ц ", now: "С", done: "" }, en } });
+  assert.deepEqual(parseCard(answer({ goal: "G", now: "N", done: "D" })), { ru: { goal: "Ц", now: "С", done: null }, en: { goal: "G", now: "N", done: "D" } });
+  assert.throws(() => parseCard(answer({ goal: "G" })), /no goal or now/); // one language is not enough
   assert.throws(() => parseCard('{"result":"Not logged in"}'), /no goal or now: Not logged in/);
   assert.throws(() => parseCard("oops"), /not JSON/);
 });
 
 const ID = "0b1c2d3e-0000-4000-8000-000000000002";
-/** A card writer that logs each request and answers with it: the goal is the language, now the last message. */
+/** A card writer that logs each request and answers with it: the goal is the language, now the last message, in both. */
 const writer = (log: string) => [process.execPath, "-e", `
   let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
     require("fs").appendFileSync(${JSON.stringify(log)}, s + "\\n");
     if (require("fs").existsSync(${JSON.stringify(`${log}.fail`)})) { process.stderr.write("no credit"); process.exit(1); }
     const r = JSON.parse(s);
-    process.stdout.write(JSON.stringify({ structured_output: { goal: r.language, now: r.messages.split("\\n\\n").at(-1) || "translated " + r.previous.now, done: null } }));
+    const card = (goal) => ({ goal, now: r.messages.split("\\n\\n").at(-1), done: null });
+    process.stdout.write(JSON.stringify({ structured_output: { ru: card("Russian"), en: card("English") } }));
   });`];
 const requests = (log: string): any[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
 
@@ -106,7 +109,7 @@ async function withRun(on = true) {
   const path = join(dir, `${ID}.jsonl`);
   writeFileSync(path, `${user("Fix the menu")}\n${said("Looking")}\n`);
   const s = await startFlowd(home, { cardCommand: writer(log), cardDelayMs: 30, cardSoonMs: 5 });
-  if (on) s.f.setCards({ on: true, lang: "en" });
+  if (on) s.f.setCards({ on: true });
   await s.f.submit({ type: "run.start", data: { process: "p", bind: { pm: "S9" } }, source: "ui" });
   await settle(s.f);
   s.f.heardClaude("S9", ID);
@@ -123,16 +126,16 @@ test("the end of a turn makes a card from the transcript; the next one gets only
   await r.turn();
   await r.turn(); // within the delay: one card
   await until(() => r.run().card !== null, "a card");
-  assert.deepEqual([r.run().card!.goal, r.run().card!.now, r.run().said], ["English", "AGENT: Looking", "Looking"]);
+  assert.deepEqual([r.run().card!.texts.en.goal, r.run().card!.texts.en.now, r.run().said], ["English", "AGENT: Looking", "Looking"]);
   await r.turn(); // nothing new was written: no request
   await new Promise((d) => setTimeout(d, 80));
   assert.equal(requests(r.log).length, 1);
   appendFileSync(r.path, `${said("Fixed")}\n`);
   await r.turn();
-  await until(() => r.run().card!.now === "AGENT: Fixed", "the second card");
+  await until(() => r.run().card!.texts.en.now === "AGENT: Fixed", "the second card");
   const [first, second] = requests(r.log);
   assert.match(first.messages, /Fix the menu/);
-  assert.deepEqual([second.messages, second.previous.now, second.step], ["AGENT: Fixed", "AGENT: Looking", "b"]);
+  assert.deepEqual([second.messages, second.previous.ru.now, second.step], ["AGENT: Fixed", "AGENT: Looking", "b"]);
   await r.f.close();
 });
 
@@ -147,7 +150,7 @@ test("a long turn gets a card before it ends, and another only after a while", a
   assert.equal(requests(r.log).length, 1);
   r.clock.t += 120_000;
   await r.f.tickNow();
-  await until(() => r.run().card!.now === "AGENT: Found it", "the next card of the same turn");
+  await until(() => r.run().card!.texts.en.now === "AGENT: Found it", "the next card of the same turn");
   await r.f.close();
 });
 
@@ -160,27 +163,24 @@ test("a failed card keeps the old one, says why, and its messages are read again
   await r.turn();
   await until(() => r.f.cardState().error !== null, "an error");
   assert.match(r.f.cardState().error!.text, /no credit/);
-  assert.deepEqual([r.run().card!.now, r.run().said], ["AGENT: Looking", "Fixed"]);
+  assert.deepEqual([r.run().card!.texts.en.now, r.run().said], ["AGENT: Looking", "Fixed"]);
   rmSync(`${r.log}.fail`);
   appendFileSync(r.path, `${said("Checked")}\n`);
   await r.turn();
-  await until(() => r.run().card!.now === "AGENT: Checked", "a card again");
+  await until(() => r.run().card!.texts.en.now === "AGENT: Checked", "a card again");
   assert.match(requests(r.log).at(-1).messages, /Fixed[\s\S]*Checked/);
   assert.equal(r.f.cardState().error, null);
   await r.f.close();
 });
 
-test("another language translates the card without reading the transcript, and back costs nothing", async () => {
+test("one call writes the card in both languages; a card from before keeps the language it has", async () => {
   const r = await withRun();
+  r.f.store.setCard("p#1", { texts: { ru: { goal: "Меню", now: "Чиню", done: null } }, said: null, made: 1 });
+  assert.deepEqual(Object.keys(r.run().card!.texts), ["ru"]);
   await r.turn();
-  await until(() => r.run().card !== null, "a card");
-  rmSync(r.path);
-  r.f.setCards({ lang: "ru" });
-  await until(() => r.run().card!.goal === "Russian", "a translated card");
-  assert.deepEqual([requests(r.log).length, requests(r.log)[1].messages], [2, ""]);
-  r.f.setCards({ lang: "en" });
-  assert.equal(r.run().card!.goal, "English");
-  assert.equal(requests(r.log).length, 2);
+  await until(() => Boolean(r.run().card!.texts.en), "a card in both languages");
+  assert.deepEqual([r.run().card!.texts.ru.goal, r.run().card!.texts.en.goal, requests(r.log).length], ["Russian", "English", 1]);
+  assert.equal(requests(r.log)[0].previous.ru.goal, "Меню");
   await r.f.close();
 });
 
@@ -195,15 +195,15 @@ test("cards are off until switched on; another Claude session in the terminal st
   writeFileSync(r.path.replace(ID, next), `${said("After clear")}\n`);
   r.f.heardClaude("S9", next);
   await r.turn();
-  await until(() => r.run().card!.now === "AGENT: After clear", "the new conversation's card");
+  await until(() => r.run().card!.texts.en.now === "AGENT: After clear", "the new conversation's card");
   await r.f.close();
 });
 
-test("HTTP: the cards' state, the switch, the language; flow show names the Claude session", async () => {
+test("HTTP: the cards' state and the switch; flow show names the Claude session", async () => {
   const s = await serve({ ...STEP_FILES, ...proc("  - {step: b, role: pm}\n") });
-  assert.deepEqual((await s.call("GET", "/api/cards")).body, { on: false, lang: "en", error: null });
-  assert.deepEqual((await s.call("POST", "/api/cards", { on: true, lang: "ru" })).body, { on: true, lang: "ru", error: null });
-  assert.equal((await s.call("POST", "/api/cards", { lang: "de" })).status, 400);
+  assert.deepEqual((await s.call("GET", "/api/cards")).body, { on: false, error: null });
+  assert.deepEqual((await s.call("POST", "/api/cards", { on: true })).body, { on: true, error: null });
+  assert.equal((await s.call("POST", "/api/cards", {})).status, 400);
   assert.equal((await s.call("POST", "/api/cards", { on: "yes" })).status, 400);
   await s.call("POST", "/api/runs", { process: "p", bind: { pm: "S9" } });
   await settle(s.f);

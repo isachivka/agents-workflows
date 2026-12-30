@@ -383,7 +383,7 @@ export function entryPhrase(e) {
   if (e.kind === "inner") return e.child ? t("inner.child", { run: runLabel(e.child) }) : t("inner.wait");
   if (e.kind === "action" && e.sh) return t("do.sh", { cmd: e.sh.length > 60 ? `${e.sh.slice(0, 57)}…` : e.sh });
   if (e.kind === "action") return ["clear", "compact", "type"].includes(e.do) ? t(`do.${e.do}`, { role: e.role }) : t("do.plugin", { name: e.do });
-  return e.summary || e.step || e.id;
+  return (e.summaries && e.summaries[getLang()]) || e.summary || e.step || e.id;
 }
 
 /** Where an entry leads besides "next": its failure route and its explicit jump. */
@@ -583,12 +583,14 @@ export function waitingSince(r) {
   return r.updated;
 }
 
-/** The bar on a run card: non-detour entries, and where the run stands among them. */
+/** The bar on a run card: the steps on the main line, and where the run stands among them. Pauses, commands and session actions are not steps. */
 export function progress(r) {
-  const main = r.plan.filter((e) => !e.detour);
-  let at = main.findIndex((e) => e.id === r.current);
-  // on a detour, or finished: right after the last finished main entry
-  if (at < 0) at = main.filter((e) => e.status === "done" || e.status === "skipped").length;
+  const line = r.plan.filter((e) => !e.detour);
+  const steps = line.filter((e) => e.kind !== "delay" && e.kind !== "action");
+  const main = steps.length ? steps : line;
+  const here = line.findIndex((e) => e.id === r.current);
+  // between two steps: at the one that comes next; on a detour, or finished: right after the last finished one
+  const at = here >= 0 ? main.filter((e) => line.indexOf(e) < here).length : main.filter((e) => e.status === "done" || e.status === "skipped").length;
   return { i: Math.min(at + 1, main.length), n: main.length, segs: main.map((_, i) => (i < at ? "done" : i === at ? "cur" : "todo")) };
 }
 

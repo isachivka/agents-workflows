@@ -29,7 +29,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `src/store.ts` | SQLite: runs, events, outbox, session statuses, each run's conversation address. |
 | `src/reports.ts` | Agents' reports: a copy under an unguessable link, the handler of the reports listener (files read-only, a question page's answer and draft), expiry after 30 days. |
 | `src/ask.ts` | `flow ask`: the question page around an agent's fragment, and the answer's shape. |
-| `src/translate.ts` | Translating a step's prompt for the person reading it (on request, and ahead of time while idle, driven by `src/daemon.ts`): a local command (Codex by default), cached under the state directory's `translations/`, two at a time. |
+| `src/translate.ts` | Translating a step's prompt and summary for the person reading it (a prompt on request too, and ahead of time while idle, driven by `src/daemon.ts`): a local command (Codex by default), cached under the state directory's `translations/`, two at a time. |
 | `src/command.ts` | Running a local model command, text in and text out: a few at a time, each in an empty directory, process groups killed on timeout and close. Behind the translator and the cards. |
 | `src/cards.ts`, `src/card-keeper.ts` | [Run cards](concepts.md#run-cards): reading what was added to an agent's Claude transcript and filtering it; when to ask the model, and keeping its answer. |
 | `src/agterm.ts` | The `Terminal` interface (spawn, type, press, text, tree, userInput, inputBox, focus) and agterm behind it: the only caller of `agtermctl`; shell quoting. |

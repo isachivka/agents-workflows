@@ -24,7 +24,7 @@ pages out. The web UI and the
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/api/processes` | | `[{name, label, valid, errors, description, repeat, maxRuns, cwd, triggers, roles, path, workspace, terminal, roleDefs, entries, openRuns, triggerErrors}]`, every file in `processes/`, each entry `{id, kind, role, waitFor, detour, step, summary, do, onFail, after, waitMs, sh, timeoutMs, retries, hold, with, waitWith, waitWhere, text, cwd, skills}`; `roleDefs`: `[{name, agent: claude|codex|other, beside, cwd}]`; paths under the home directory start with `~`; `with` is a plugin action's arguments, `waitWith`/`waitWhere` the wait's conditions; `triggerErrors` lists `"<type>: <error>"` for each of its trigger subscriptions that fails |
+| GET | `/api/processes` | | `[{name, label, valid, errors, description, repeat, maxRuns, cwd, triggers, roles, path, workspace, terminal, roleDefs, entries, openRuns, triggerErrors}]`, every file in `processes/`, each entry `{id, kind, role, waitFor, detour, step, summary, summaries, do, onFail, after, waitMs, sh, timeoutMs, retries, hold, with, waitWith, waitWhere, text, cwd, skills}`; `roleDefs`: `[{name, agent: claude|codex|other, beside, cwd}]`; paths under the home directory start with `~`; `with` is a plugin action's arguments, `waitWith`/`waitWhere` the wait's conditions; `triggerErrors` lists `"<type>: <error>"` for each of its trigger subscriptions that fails |
 | GET | `/api/processes/:name` | | `{name, path, text, mtime, errors, object}` (`object`: the parsed YAML, or `null`) |
 | PUT | `/api/processes/:name` | `{text, mtime}` or `{object, mtime}` | `{mtime}`. `mtime` is the one the edit was based on, `null` for a new file. `object` is re-serialised (comments lost). |
 | DELETE | `/api/processes/:name` | `?mtime=` | `{}` |
@@ -72,13 +72,13 @@ asked for in the same request come in that list's order. `all` is ignored when `
 waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, queue, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
-`{id, kind, role, detour, waitFor, status, step, summary, do, startedAt, note, onFail, after, waitMs, sh, child}`
-(`summary`: the step's summary, `null` for actions and waits; `onFail`: `"human"`, `"retry"`,
+`{id, kind, role, detour, waitFor, status, step, summary, summaries, do, startedAt, note, onFail, after, waitMs, sh, child}`
+(`summary`: the step's summary, `null` for actions and waits; `summaries`: its translations so far, under `ru` and `en`; `onFail`: `"human"`, `"retry"`,
 `"end"` or `{goto}`; `after`: `{goto}` or `null`), `agentWait` is `{note, human, since}` while the
 current entry's agent declared a wait (else `null`), `waitUntil` is when a pause entry ends (ms),
 `heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `queue`
 is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `resumable`
-lists the roles a `restore` can bring back, `card` is `{goal, now, done, made}` (`done` may be `null`, `made` is ms) and `said` the end
+lists the roles a `restore` can bring back, `card` is `{texts, made}` (`texts`: `{goal, now, done}` under `ru` and under `en`, `done` may be `null`; `made` is ms) and `said` the end
 of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `review` the id of the
 open `flow review` the run waits on (else `null`), `parent` is the run a nested run works in (else
 `null`), `child` the nested run open on the current `inner` entry (also per entry in `plan`), (Claude and Codex agents in agterm), and `needsYou` is true for a `needs-human`
@@ -107,8 +107,8 @@ on an `inner` entry with nothing nested and nothing chosen by `--inner`.
 | POST | `/api/sessions/:id/focus` | | `{}`; selects that session in agterm and brings agterm to the front in macOS (`open -a agterm`) |
 | GET | `/api/switch` | | `{off}`: when flows was switched off (ms), or `null` while it is on ([Flows off](concepts.md#flows-off)) |
 | POST | `/api/switch` | `{on: true\|false}` | `{off}` after the switch; anything but a boolean is 400 |
-| GET | `/api/cards` | | `{on, lang, error}`: whether [run cards](concepts.md#run-cards) are written, in which language (`ru` or `en`), and the last failure still standing, `{text, at}` or `null` |
-| POST | `/api/cards` | `{on?: true\|false, lang?: "ru" \| "en"}` | the same after the change; 400 for anything else |
+| GET | `/api/cards` | | `{on, error}`: whether [run cards](concepts.md#run-cards) are written, and the last failure still standing, `{text, at}` or `null` |
+| POST | `/api/cards` | `{on: true\|false}` | the same after the change; 400 for anything else |
 | GET | `/api/plugins` | | `{core: [core event types], plugins: [{name, source, events, actions, lastError, lastErrorAt, watches}]}`; `lastError` is the newest error still standing (`null` once what failed works again), `lastErrorAt` when it happened (ms); each watch is `{run, entry, type, processes, error}`, with `run` and `entry` null and `processes` set for a trigger subscription |
 | POST | `/api/restart` | | `{}`, then flowd exits; launchd starts it again |
 | GET | `/api/stream` | | Server-sent events: `data: runs` when any run changed, `data: defs` when definitions were reloaded. The web UI re-fetches its live lists on them at most once a second (the first at once), so a busy run does not make an open page download the whole runs list per event |

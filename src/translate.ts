@@ -24,6 +24,7 @@ export class Translator {
   private o: TranslatorOptions;
   private pool: CommandPool;
   private pending = new Map<string, Promise<string>>();
+  private read = new Map<string, string>();
 
   constructor(o: TranslatorOptions) {
     this.o = o;
@@ -37,6 +38,18 @@ export class Translator {
 
   isCached(body: string, lang: string): boolean {
     return existsSync(join(this.o.dir, `${this.keyOf(body, lang)}.txt`));
+  }
+
+  /** The translation when it is there already; reading it starts nothing. */
+  cached(body: string, lang: string): string | null {
+    const key = this.keyOf(body, lang);
+    const was = this.read.get(key);
+    if (was !== undefined) return was;
+    try {
+      const text = readFileSync(join(this.o.dir, `${key}.txt`), "utf8");
+      this.read.set(key, text);
+      return text;
+    } catch { return null; }
   }
 
   /** A translation runs or waits for its turn: work done ahead of time stays out of the way. */

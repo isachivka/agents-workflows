@@ -1,8 +1,6 @@
-import { cardRequest, digest, lastWords, parseCard, readNew, transcriptOf, type Card, type CardInput } from "./cards.ts";
+import { digest, lastWords, parseCard, readNew, transcriptOf, type CardInput, type CardTexts } from "./cards.ts";
 import { CommandPool } from "./command.ts";
 import type { Store } from "./store.ts";
-
-export const LANGS = ["ru", "en"];
 
 export interface KeeperOptions {
   store: Store;
@@ -41,10 +39,9 @@ export class CardKeeper {
   }
 
   get on(): boolean { return this.o.store.setting("cards") === "on"; }
-  get lang(): string { return this.o.store.setting("lang") ?? "en"; }
 
-  state(): { on: boolean; lang: string; error: { text: string; at: number } | null } {
-    return { on: this.on, lang: this.lang, error: this.on ? this.error : null };
+  state(): { on: boolean; error: { text: string; at: number } | null } {
+    return { on: this.on, error: this.on ? this.error : null };
   }
 
   /** `flow`, run by an agent, says which Claude session the terminal session is. */
@@ -71,32 +68,14 @@ export class CardKeeper {
     if (this.o.now() - (this.readAt.get(session) ?? -Infinity) >= this.o.midMs) this.touch(run, session, false);
   }
 
-  /** The card as the UI shows it: in its language, else in the one it has. */
-  card(run: string): (Card & { made: number | null }) | null {
+  /** The card, in the languages it has: both, or the one it was written in before cards had two. */
+  card(run: string): { texts: CardTexts; made: number | null } | null {
     const c = this.on ? this.o.store.card(run) : null;
-    const text = c && (c.texts[this.lang] ?? Object.values(c.texts)[0]);
-    return text ? { ...text, made: c.made } : null;
+    return c && Object.keys(c.texts).length ? { texts: c.texts, made: c.made } : null;
   }
 
   /** The agent's last words, kept even when no card could be written. */
   said(run: string): string | null { return this.on ? this.o.store.card(run)?.said ?? null : null; }
-
-  /** Another language: the open runs' cards are translated from themselves, no transcript is read. */
-  translate(runs: string[]): void {
-    if (this.closed || !this.on) return;
-    const lang = this.lang;
-    for (const run of runs) {
-      const c = this.o.store.card(run);
-      const from = c && !c.texts[lang] ? Object.values(c.texts)[0] : undefined;
-      if (!c || !from) continue;
-      void this.ask(run, lang, from, "").then((card) => {
-        const latest = this.o.store.card(run);
-        if (!card || latest?.made !== c.made) return; // a newer card came meanwhile, already in this language
-        this.o.store.setCard(run, { ...latest, texts: { ...latest.texts, [lang]: card } });
-        this.o.changed();
-      });
-    }
-  }
 
   close(): void {
     this.closed = true;
@@ -134,24 +113,22 @@ export class CardKeeper {
       store.setCard(run, { texts: old?.texts ?? {}, made: old?.made ?? null, said });
       this.o.changed();
     }
-    const lang = this.lang;
-    const card = await this.ask(run, lang, old ? old.texts[lang] ?? Object.values(old.texts)[0] ?? null : null, messages);
-    if (!card) return; // what was read is read again with the next turn
+    const texts = await this.ask(run, old && Object.keys(old.texts).length ? old.texts : null, messages);
+    if (!texts) return; // what was read is read again with the next turn
     store.tx(() => {
-      store.setCard(run, { texts: { [lang]: card }, said, made: this.o.now() });
+      store.setCard(run, { texts, said, made: this.o.now() });
       store.setSeen(session, t.claude, read.seen);
     });
     this.o.changed();
-    if (this.lang !== lang) this.translate([run]);
   }
 
-  private async ask(run: string, lang: string, previous: Card | null, messages: string): Promise<Card | null> {
+  private async ask(run: string, previous: CardTexts | null, messages: string): Promise<CardTexts | null> {
     const about = this.o.about(run);
     if (!about) return null;
     try {
-      const card = parseCard(await this.pool.run(this.o.argv, cardRequest({ lang, ...about, previous, messages })));
+      const texts = parseCard(await this.pool.run(this.o.argv, JSON.stringify({ ...about, previous, messages } satisfies CardInput)));
       this.error = null;
-      return this.closed ? null : card;
+      return this.closed ? null : texts;
     } catch (e) {
       if (this.closed) return null;
       this.error = { text: (e as Error).message, at: this.o.now() };

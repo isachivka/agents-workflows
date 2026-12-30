@@ -14,8 +14,8 @@ import { agentOf, agentSpawn, lineSkills, resumeSpawn } from "./skills.ts";
 import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, type ChatMessage, type PageAnswer, type Watch } from "./plugins.ts";
 import { Store, type OutboxRow, type StoredEvent } from "./store.ts";
 import { renderTemplate } from "./template.ts";
-import { CardKeeper, LANGS } from "./card-keeper.ts";
-import { CARD_COMMAND, type Card } from "./cards.ts";
+import { CardKeeper } from "./card-keeper.ts";
+import { CARD_COMMAND, LANGS, type CardTexts } from "./cards.ts";
 import { killGroup } from "./command.ts";
 import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
@@ -87,7 +87,7 @@ export interface Result {
 
 export interface PlanItem {
   id: string; kind: string; role: string | null; detour: boolean; waitFor: string | null; status: string;
-  step: string | null; summary: string | null; do: string | null; startedAt: number | null; note: string | null;
+  step: string | null; summary: string | null; summaries: Record<string, string>; do: string | null; startedAt: number | null; note: string | null;
   onFail: OnFail; after: { goto: string } | null;
   /** a pause entry's length (ms) */
   waitMs: number | null;
@@ -110,7 +110,7 @@ export interface RunSummary {
   /** the current entry is a pause: when it ends (ms) */
   waitUntil: number | null;
   /** what the run is about, for the UI (cards on, a Claude agent, and one written so far), and the agent's own last words */
-  card: (Card & { made: number | null }) | null;
+  card: { texts: CardTexts; made: number | null } | null;
   said: string | null;
   /** the open review the run waits on (`flow review`): its id */
   review: string | null;
@@ -143,7 +143,7 @@ export function runName(run: RunState, label: string | undefined, created: numbe
 
 const AGTERM_STATUSES = new Set(["active", "completed", "idle", "blocked"]);
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-const stepBodies = (d: Defs) => JSON.stringify(Object.values(d.steps).map((s) => [s.id, s.body]));
+const stepBodies = (d: Defs) => JSON.stringify(Object.values(d.steps).map((s) => [s.id, s.summary, s.body]));
 /** Text already mostly in a language's script needs no translation into it. */
 const SCRIPTS: Record<string, RegExp> = { ru: /\p{Script=Cyrillic}/gu, en: /\p{Script=Latin}/gu };
 const writtenIn = (text: string, lang: string): boolean => {
@@ -543,17 +543,13 @@ export class Flowd {
 
   cardState() { return this.cards.state(); }
 
-  /** Turns the cards on or off, or sets the language they are written in (the UI's). */
-  setCards(o: { on?: unknown; lang?: unknown }): ReturnType<CardKeeper["state"]> | { error: string } {
-    if (o.on !== undefined && typeof o.on !== "boolean") return { error: "on is true or false" };
-    if (o.lang !== undefined && !LANGS.includes(o.lang as string)) return { error: `lang is one of ${LANGS.join(", ")}` };
-    if (o.lang !== undefined) this.store.setSetting("lang", o.lang as string);
-    if (o.on !== undefined) this.store.setSetting("cards", o.on ? "on" : null);
-    const open = this.store.openRuns();
+  /** Turns the cards on or off. */
+  setCards(o: { on?: unknown }): ReturnType<CardKeeper["state"]> | { error: string } {
+    if (typeof o.on !== "boolean") return { error: "on is true or false" };
+    this.store.setSetting("cards", o.on ? "on" : null);
     if (o.on) {
-      for (const r of open) for (const s of Object.values(r.roles)) if (s && this.store.runBySession(s)?.run.id === r.id) this.cards.touch(r.id, s, true);
+      for (const r of this.store.openRuns()) for (const s of Object.values(r.roles)) if (s && this.store.runBySession(s)?.run.id === r.id) this.cards.touch(r.id, s, true);
     }
-    this.cards.translate(open.map((r) => r.id));
     this.changed("runs");
     return this.cards.state();
   }
@@ -2273,7 +2269,7 @@ export class Flowd {
   }
 
   /**
-   * Translates every step's prompt not yet cached, one at a time and only while no requested
+   * Translates every step's summary, then every prompt, not yet cached, one at a time and only while no requested
    * translation runs or waits, then drops the cached ones no prompt uses any more. Stops at the
    * first failure (not logged in, a model gone): the next change or restart tries again.
    */
@@ -2282,7 +2278,9 @@ export class Flowd {
     this.warming = true;
     const idle = Math.max(1, Math.round((this.o.pretranslateDelayMs ?? 60_000) / 12));
     try {
-      const all = Object.values(this.defs.steps).flatMap((s) => (this.o.pretranslate ?? []).map((lang) => ({ body: s.body, lang })));
+      const steps = Object.values(this.defs.steps);
+      const summaries = steps.flatMap((s) => LANGS.map((lang) => ({ body: s.summary, lang })));
+      const all = [...summaries, ...steps.flatMap((s) => (this.o.pretranslate ?? []).map((lang) => ({ body: s.body, lang })))];
       for (const t of all) {
         if (writtenIn(t.body, t.lang)) continue;
         while (this.translator.busy && !this.closing) await new Promise((r) => setTimeout(r, idle));
@@ -2290,17 +2288,28 @@ export class Flowd {
         if (this.translator.isCached(t.body, t.lang)) continue;
         try {
           await this.translator.translate(t.body, t.lang);
+          if (summaries.includes(t)) this.changed("runs");
         } catch (e) {
           if (!this.closing) this.log(`translating steps ahead stopped: ${msg(e)}`);
           return;
         }
       }
       // a button may have asked for another language: those stay while their prompt is unchanged
-      if (!this.warmAgain) this.translator.prune(Object.values(this.defs.steps).flatMap((s) => ["ru", "en", ...(this.o.pretranslate ?? [])].map((lang) => ({ body: s.body, lang }))));
+      if (!this.warmAgain) this.translator.prune(Object.values(this.defs.steps).flatMap((s) => ["ru", "en", ...(this.o.pretranslate ?? [])].flatMap((lang) => [{ body: s.body, lang }, { body: s.summary, lang }])));
     } finally {
       this.warming = false;
       if (this.warmAgain) { this.warmAgain = false; this.scheduleWarm(this.o.pretranslateDelayMs ?? 60_000); }
     }
+  }
+
+  /** A step's summary in the languages it was translated into so far. */
+  summariesOf(id: string | null | undefined): Record<string, string> {
+    const text = id ? this.defs.steps[id]?.summary : undefined;
+    if (!text) return {};
+    return Object.fromEntries(LANGS.flatMap((lang) => {
+      const tr = this.translator.cached(text, lang)?.trim();
+      return tr ? [[lang, tr]] : [];
+    }));
   }
 
   async translateStep(id: string, lang: unknown): Promise<{ text: string } | { error: string; status: number }> {
@@ -2364,7 +2373,6 @@ export class Flowd {
     const cur = run.current ? p?.entries.find((x) => x.id === run.current) : undefined;
     const s = cur ? run.entries[cur.id] : undefined;
     const times = this.store.runTimes(run.id);
-    const card = this.cards.card(run.id);
     return {
       id: run.id, name: this.nameOf(run), label: p?.label ?? run.process, process: run.process, asleep: Object.keys(run.asleep ?? {}), iteration: run.iteration, status: run.status, pausedBy: run.pausedBy ?? null, reason: run.reason ?? null,
       current: run.current, currentStatus: s?.status ?? null, currentKind: cur?.kind ?? null, currentAttempt: s?.attempts ?? null,
@@ -2373,7 +2381,7 @@ export class Flowd {
       needsYou: this.needsYou(run),
       agentWait: s?.wait ? { note: s.wait.note, human: s.wait.human, since: s.wait.since } : null,
       waitUntil: cur?.kind === "delay" && s?.status === "waiting" && s.startedAt !== undefined && !s.queued ? s.startedAt + cur.delayMs! : null,
-      card: card && { goal: card.goal, now: card.now, done: card.done, made: card.made }, said: this.cards.said(run.id),
+      card: this.cards.card(run.id), said: this.cards.said(run.id),
       review: this.store.openReviews().find((r) => r.run === run.id && r.entry === run.current && r.iteration === run.iteration)?.id ?? null,
       parent: run.parent?.run ?? null, child: s?.child ?? null,
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
@@ -2385,7 +2393,7 @@ export class Flowd {
         return {
           id: e.id, kind: e.kind, role: e.role ?? null, detour: e.detour, waitFor: e.waitFor?.on ?? null,
           status: st?.status ?? "pending", step: e.step ?? null,
-          summary: e.step ? this.defs.steps[e.step]?.summary ?? null : null, do: e.do ?? null,
+          summary: e.step ? this.defs.steps[e.step]?.summary ?? null : null, summaries: this.summariesOf(e.step), do: e.do ?? null,
           startedAt: st?.startedAt ?? null, note: st?.note ?? null, onFail: e.onFail, after: e.after ?? null,
           waitMs: e.delayMs ?? null, sh: e.sh ?? null, child: st?.child ?? null,
         };

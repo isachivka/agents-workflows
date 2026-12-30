@@ -128,6 +128,20 @@ test("progress counts main entries and places a detour after the last finished o
   assert.deepEqual(T.progress(run({ status: "done", current: null }, [entry("a", { status: "done" })])), { i: 1, n: 1, segs: ["done"] });
 });
 
+test("pauses and commands are not steps: between two steps the next one is current", () => {
+  const plan = [entry("prep", { kind: "action", sh: "x", status: "done" }), entry("a", { status: "done" }), entry("gate", { kind: "action", sh: "x" }), entry("rest", { kind: "delay" }), entry("b"), entry("bye", { kind: "action", sh: "x" })];
+  assert.deepEqual(T.progress(run({ current: "rest" }, plan)), { i: 2, n: 2, segs: ["done", "cur"] });
+  assert.deepEqual(T.progress(run({ current: "bye" }, plan)), { i: 2, n: 2, segs: ["done", "done"] });
+  assert.equal(T.progress(run({ current: "x" }, [entry("x", { kind: "action", sh: "x" })])).n, 1); // nothing but commands: they are the steps
+});
+
+test("a step's summary is shown in the page's language once it is translated", () => {
+  const e = entry("b", { summary: "Do b", summaries: { ru: "Сделать b" } });
+  assert.equal(T.entryPhrase(e), "Do b");
+  T.setLang("ru");
+  try { assert.equal(T.entryPhrase(e), "Сделать b"); } finally { T.setLang("en"); }
+});
+
 test("branch lines say where an entry leads besides next", () => {
   T.setLang("en");
   const plan = [entry("impl"), entry("review", { onFail: { goto: "impl" } }), entry("ci", { kind: "wait", waitFor: "gh.checks", onFail: { goto: "fix" } }),

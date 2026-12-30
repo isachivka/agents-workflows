@@ -478,7 +478,7 @@ function Settings({ lang, onLang, theme, onTheme, off, onOff }) {
     if (off === null && !confirm(t("sw.confirm"))) return;
     onOff((await api("POST", "/api/switch", { on: off !== null })).off);
   }, setErr);
-  const flipCards = attempt(async () => { await api("POST", "/api/cards", { on: !cards.on, lang }); await reload(); }, setErr);
+  const flipCards = attempt(async () => { await api("POST", "/api/cards", { on: !cards.on }); await reload(); }, setErr);
   const now = Date.now();
   return html`
     <h1>${t("set.title")}</h1>
@@ -566,8 +566,6 @@ function App() {
     setLang(l);
     try { localStorage.setItem(LANG_KEY, l); } catch { /* private window: the choice lasts this visit */ }
     setLangState(l);
-    // the cards are written by flowd: it has to know the language; a failure shows in Settings with the next card
-    api("POST", "/api/cards", { lang: l }).catch(() => {});
   };
   const Page = PAGES[page] || PAGES.runs;
   const page1 = html`<${Page} arg=${arg} sub=${sub} rest=${rest} lang=${lang} onLang=${onLang} theme=${theme} onTheme=${onTheme} off=${off} onOff=${setOffNow}

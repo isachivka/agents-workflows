@@ -269,8 +269,8 @@ once. It holds across a flowd restart, and each flowd has its own.
 
 ## Run cards
 
-A card says in a line each what a run is for, where it stands and what was finished last, in Russian or
-English. Claude Haiku writes it from the agent's conversation. It only writes text for the UI: it does not
+A card says in a line each what a run is for, where it stands and what was finished last. It is written in Russian and
+English at once, and each page shows its own language. Claude Haiku writes it from the agent's conversation. It only writes text for the UI: it does not
 decide whether a run waits for the person, word the question or offer answers. Next to the card flowd keeps
 the end of the agent's last message, verbatim.
 
@@ -283,7 +283,6 @@ the end of the agent's last message, verbatim.
   or system text. The model gets them with the previous card.
 - **Which conversation:** the Claude session that last ran `flow show`, `done`, `failed` or `wait` in the
   role's terminal. Codex agents and sessions outside flows have no card.
-- **Another language** (the UI's own language, sent when you switch it) translates the cards that exist; no conversation is read again.
 - **A failure** keeps the old card and never holds the run; `GET /api/cards` says what went wrong.
 
 ## clear and compact
