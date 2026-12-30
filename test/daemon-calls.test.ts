@@ -342,3 +342,19 @@ test("a call answered while its conversation was being opened is not posted", as
   assert.deepEqual(chatLog().map((c) => c.split(" ")[0]), ["open"]);
   await t.f.close();
 });
+
+test("without away_after, links and files go at once also when they replace a wait already told or silenced", async () => {
+  for (const chat of ["{}", "{away_after: 0}"]) for (const [notify, posts] of [
+    [", notify: {waits: false}", ["post T1 B?\nhttps://a.example/2"]],
+    ["", ["post T1 p#1 waits for you: A?", "post T1 p#1 waits for you: B?\nhttps://a.example/2"]],
+  ] as const) {
+    const t = await atB({ ...proc(`  - {step: b, role: pm${notify}}\n`), "plugins.yaml": `fakechat: ${chat}\n` });
+    await t.ask("A?");
+    await t.ask("B?", { links: ["https://a.example/2"] });
+    await t.tick(6 * MIN, 6 * MIN);
+    assert.deepEqual(t.posts(), posts);
+    await t.ask("plain?"); // a plain wait after another is not told again, as before
+    assert.deepEqual([t.posts(), t.banners()], [posts, []]);
+    await t.f.close();
+  }
+});

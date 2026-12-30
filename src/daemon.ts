@@ -1841,7 +1841,9 @@ export class Flowd {
           await a.chat.close(had.address, { outcome: run.status as "done" | "stopped" }, a.ctx);
         });
       }
-    } else if (!a.awayMs && open(run) && this.needsYou(run) && !(before && open(before) && this.needsYou(before))) {
+    } else if (!a.awayMs && open(run) && this.needsYou(run) && (!(before && open(before) && this.needsYou(before))
+      // a new question with something to show is told even in place of a wait the person knows of
+      || (this.waitContent(run) && this.callKey(run) !== this.callKey(before)))) {
       const m = this.callOf(run);
       if (m) say(m.text, m.file); // its switches are looked at there
     }
