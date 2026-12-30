@@ -5,7 +5,7 @@ import { Grip } from "./grip.js";
 import { repoName } from "./pr.js";
 import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
-import { t, tn, getLang, labelOf, nameOf, listProcess, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
+import { t, tn, getLang, labelOf, nameOf, listProcess, sentences, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
 import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
@@ -148,7 +148,7 @@ function Detail({ r, under, now, side, onSide }) {
     <${CardLines} card=${r.card} />
     <${Places} r=${r} />
     ${r.needsYou ? html`<${Said} r=${r} />`
-      : html`<p class="body">${live ? [h.step, d.detail, t("now.nothingNeeded")].filter(Boolean).join(". ") + "." : t(`now.ended.${r.status}`)}</p>`}
+      : html`<p class="body">${live ? sentences([h.step, d.detail, t("now.nothingNeeded")]) : t(`now.ended.${r.status}`)}</p>`}
     ${situation(r) === "human" && d.detail && html`<p class="body">${d.detail}</p>`}
     <${Choices} r=${r} />
     <${WriteBox} r=${r} />

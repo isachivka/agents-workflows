@@ -138,7 +138,7 @@ export function WriteBox({ r }) {
     <label>${t("write.label")}<textarea rows="2" value=${text} onInput=${(e) => { setText(e.target.value); setSent(false); }}
       onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}></textarea></label>
     <${Err} msg=${err} />
-    ${text.trim() && html`<button class="btn" type="submit">${t("write.send")}</button>`}
+    <button class="btn" type="submit" disabled=${!text.trim()}>${t("write.send")}</button>
     ${sent && html`<p class="sent" role="status">${t("write.sent")}</p>`}
   </form>`;
 }

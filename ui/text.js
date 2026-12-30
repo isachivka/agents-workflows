@@ -523,6 +523,9 @@ export function nameOf(r) {
   return r.name.startsWith(`${r.label} · `) ? own + r.name.slice(r.label.length) : r.name;
 }
 
+/** Parts as one text; a part may bring its own full stop or not. */
+export const sentences = (parts) => parts.filter(Boolean).map((s) => (/[.!?…]$/.test(s) ? s : `${s}.`)).join(" ");
+
 const CAPITALS = new Set(["pr", "url", "id"]);
 /** A run's variable as words: slack_thread → "Slack thread". */
 export function varName(key) {

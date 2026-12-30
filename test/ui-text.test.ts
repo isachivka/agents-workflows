@@ -232,6 +232,10 @@ test("a process named in two languages goes by the page's language, and so do th
   assert.equal(T.listTitle(run({ label: "Ошибки", labels })), "Errors");
 });
 
+test("sentences: each ends once, whatever it came with", () => {
+  assert.equal(T.sentences(["The dev answers.", null, "Why?", "Nothing is needed"]), "The dev answers. Why? Nothing is needed.");
+});
+
 test("a variable's name and a link, as a person reads them", () => {
   assert.deepEqual(["slack_thread", "pr", "issue_url", "dev_session", "exp_id", "title"].map(T.varName), ["Slack thread", "PR", "Issue URL", "Dev session", "Exp ID", "Title"]);
   assert.deepEqual(T.urlParts("https://github.com/o/r/pull/1"), ["github.com/o/r/pull", "/1"], "the end stays when the middle is cut: it is the number");
