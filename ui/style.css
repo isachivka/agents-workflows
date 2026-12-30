@@ -87,8 +87,8 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .list { flex: 0 0 var(--list-w, 320px); min-width: 0; background: var(--list); border-right: 1px solid var(--line); padding-bottom: 20px; }
 /* the chosen run and, at its right, what is behind it; without room for both the panel goes under it */
 .beside { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; container-type: inline-size; }
-.beside > .detail { flex: 999 1 480px; }
-.side { flex: 1 0 320px; min-width: 0; padding: 24px 24px 32px; background: var(--list); border-left: 1px solid var(--line); }
+.beside > .detail { min-width: min(100%, 400px); }
+.side { flex: 0 0 var(--side-w, 320px); max-width: calc(100cqw - 400px); min-width: 0; padding: 24px 24px 32px; background: var(--list); border-left: 1px solid var(--line); }
 .side > .fold:first-child { border-top: 0; }
 .side .dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .side .dl dd { margin-bottom: 8px; white-space: pre-wrap; }
@@ -96,9 +96,17 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .side .ov .grow { flex: 1 1 100px; }
 .side .agent-row .btn { padding: 0; font-size: 14px; }
 .side .ov .btn { padding: 0 12px; font-size: 14px; }
-@container (max-width: 799px) { .side { border-left: 0; border-top: 1px solid var(--line); } }
-.topline { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 14px; margin-top: -10px; }
-.topline .btn { margin-right: -10px; color: var(--muted); font-size: 14px; font-weight: 400; }
+.side .halt { margin-top: 12px; }
+.agent-row .who { display: inline-flex; align-items: center; gap: 8px; }
+@container (max-width: 719px) {
+  .beside > :is(.detail, .side) { flex: 1 0 100%; max-width: none; }
+  .beside > .grip { display: none; }
+  .side { border-left: 0; border-top: 1px solid var(--line); }
+}
+.terms { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.topline > .runline { flex: 1 1 0; }
+.topline { display: flex; justify-content: space-between; align-items: center; gap: 0 14px; margin-top: -10px; }
+.topline .btn { flex: none; margin-right: -10px; color: var(--muted); font-size: 14px; font-weight: 400; }
 /* the list's right edge: a wide place to grab around a thin line */
 .grip { flex: 0 0 0; position: relative; z-index: 2; cursor: col-resize; touch-action: none; }
 .grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: -6px; width: 11px; }

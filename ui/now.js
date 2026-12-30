@@ -1,12 +1,12 @@
 // The home screen: the runs on the left, the chosen one beside them.
 import { html, useState, useEffect } from "./vendor/preact-htm.js";
-import { api, useData, useNow, enc, attempt, focus, Icon, Loading } from "./lib.js";
+import { api, useData, useNow, enc, Icon, Loading } from "./lib.js";
 import { Grip } from "./grip.js";
 import { repoName } from "./pr.js";
 import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
-import { CardLines, Choices, Dots, isOpen, runName, RunLine, Said, stepSession, WorkLinks, WriteBox } from "./ask.js";
+import { CardLines, Choices, Dots, isOpen, runName, RunLine, Said, Terminals, WorkLinks, WriteBox } from "./ask.js";
 
 /** Rounds that ended since `since` in the given open runs. The run list only carries the current
  * round, so this reads each repeating run's events; few runs repeat, so a fetch each is fine. */
@@ -117,20 +117,18 @@ export function Now({ arg, hidden, onHidden }) {
       </section>`}
       <div class="listfoot"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} />
         ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}</p>`}</div>
-    </aside><${Grip} />
+    </aside><${Grip} edge="list" />
     <div class="beside"><main class="detail">${sel
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} key=${sel.id} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>
-      ${sel && side && html`<${Side} id=${sel.id} now=${now} key=${sel.id} />`}</div>
+      ${sel && side && html`<${Grip} edge="side" /><${Side} id=${sel.id} now=${now} key=${sel.id} />`}</div>
   </div>`;
 }
 
 function Detail({ r, under, now, side, onSide }) {
-  const [err, setErr] = useState(null);
   const h = headline(r);
   const d = describeRun(r);
   const p = progress(r);
-  const sid = stepSession(r);
   const live = isOpen(r);
   return html`
     <div class="topline"><${RunLine} r=${r} now=${now} named=${r.needsYou} />
@@ -145,9 +143,7 @@ function Detail({ r, under, now, side, onSide }) {
     <section class="where"><h2>${live ? `${t("now.stepOf", { i: p.i, n: p.n })}: ${h.step}` : t("now.stepsOver")}</h2>
       <${Dots} r=${r} big />
       ${under.map((u) => html`<p class="small muted" key=${u.id}>${t("stack.under")}: <a href="#/run/${enc(u.id)}">${runLabel(u.id)}</a>${thenPhrase(u) ? `, ${thenPhrase(u)}` : ""}</p>`)}
-      <div class="links"><a class="tl-link" href="#/run/${enc(r.id)}">${t("now.wholeRun")}</a>
-        ${sid && html`<button class="tl-link" onClick=${focus(sid, setErr)}>${t("act.terminal")}</button>`}
-        <${WorkLinks} r=${r} /></div>
-      ${err && html`<p class="err-box" role="alert">${err}</p>`}
+      <${Terminals} r=${r} />
+      <div class="links"><a class="tl-link" href="#/run/${enc(r.id)}">${t("now.wholeRun")}</a>        <${WorkLinks} r=${r} /></div>
     </section>`;
 }

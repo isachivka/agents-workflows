@@ -1588,6 +1588,7 @@ test("a finished run's Codex agent comes back with codex resume", async () => {
   await settle(f);
   await f.submit(report({ run: "p#1", entry: "b", outcome: "done", by: "human" }));
   assert.deepEqual(f.runSummary(f.store.getRun("p#1")!).resumable, ["cx"]);
+  assert.deepEqual(f.runSummary(f.store.getRun("p#1")!).agents, { cx: "codex" });
   agterm.sessions = [];
   const day = join(home, "codex", "sessions", "2026", "10", "14");
   mkdirSync(day, { recursive: true });

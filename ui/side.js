@@ -1,7 +1,7 @@
 // What is behind a run: stepping in by hand, its agents, its data, what happened. The panel at the right of the home
 // screen, and the same blocks on the run's own page.
 import { html, useState } from "./vendor/preact-htm.js";
-import { api, useData, attempt, focus, isUrl, enc, sessionLabel, Icon, Err, Loading } from "./lib.js";
+import { api, useData, attempt, focus, isUrl, enc, sessionLabel, AgentIcon, Icon, Err, Loading } from "./lib.js";
 import { issueUrl } from "./pr.js";
 import { t, getLang, currentEntry, entryPhrase, eventSentence, moment, runLabel } from "./text.js";
 import { goneAgents, isOpen, pinned } from "./ask.js";
@@ -19,10 +19,10 @@ export function Side({ id, now }) {
   const { data: r, error } = useData(`/api/runs/${enc(id)}`);
   const post = (path, body, onError) => attempt(() => api("POST", `/api/runs/${enc(id)}${path}`, body), onError);
   return html`<aside class="side" id="side" aria-label=${t("side.title")}>${r ? html`
-    ${isOpen(r) && currentEntry(r) && html`<details class="fold" open><summary>${t("run.stepIn")}</summary><div><${ByHand} r=${r} /></div></details>`}
     <${Details} vars=${r.vars} open />
     <${Agents} r=${r} post=${post} live=${isOpen(r)} />
-    <${History} r=${r} now=${now} />` : html`<${Loading} error=${error} />`}</aside>`;
+    <${History} r=${r} now=${now} />
+    ${isOpen(r) && html`<details class="fold" open><summary>${t("run.stepIn")}</summary><div><${ByHand} r=${r} /><${Halt} r=${r} /></div></details>`}` : html`<${Loading} error=${error} />`}</aside>`;
 }
 
 /** Moving the run past its current step, whatever its agent does. */
@@ -46,6 +46,16 @@ export function ByHand({ r }) {
         ${r.plan.map((e, i) => html`<option value=${e.id}>${i + 1}. ${entryPhrase(e)}</option>`)}</select>
       <button class="btn" disabled=${!target} onClick=${post(`/entries/${enc(target)}/goto`)}>${t("act.go")}</button></div>
   </div>`;
+}
+
+/** Pausing and stopping the whole run. */
+function Halt({ r }) {
+  const [err, setErr] = useState(null);
+  const post = (path) => attempt(() => api("POST", `/api/runs/${enc(r.id)}${path}`, {}), setErr);
+  const stop = () => { if (confirm(t("confirm.stop", { run: runLabel(r.id) }))) post("/stop")(); };
+  return html`<div class="ov halt"><${Err} msg=${err} />
+    ${r.status === "running" && html`<div><button class="btn" onClick=${post("/pause")}>${t("act.pause")}</button><span class="muted small">${t("why.pause")}</span></div>`}
+    <div><button class="btn" onClick=${stop}>${t("act.stop")}</button><span class="muted small">${t("why.stop")}</span></div></div>`;
 }
 
 export function OtherOptions({ r, cur }) {
@@ -101,12 +111,12 @@ export function Agents({ r, post, live }) {
       // hibernate closed it: the next line to it, or Wake, resumes its conversation
       if ((r.asleep || []).includes(role)) {
         const wake = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), errAt(role));
-        return html`<div class="agent" key=${role}>${errOf(role)}<div class="agent-row"><b class="who grow">${role}</b>
+        return html`<div class="agent" key=${role}>${errOf(role)}<div class="agent-row"><b class="who grow"><${AgentIcon} agent=${r.agents[role]} />${role}</b>
           <${Pill} tone="calm">${t("agent.asleep")}<//><button class="btn quiet" title=${t("why.wake")} onClick=${wake}>${t("act.wake")}</button></div></div>`;
       }
       return html`<div class="agent" key=${role}>
         ${errOf(role)}
-        <div class="agent-row"><b class="who grow">${role}</b>
+        <div class="agent-row"><b class="who grow"><${AgentIcon} agent=${r.agents[role]} />${role}</b>
           ${lent ? html`<${Pill} tone="work">${t("agent.busyWith", { run: runLabel(cur.child) })}<//>` : sid ? html`<${Pill} tone=${status === "active" ? "work" : status === "blocked" ? "you" : "calm"}>${t(`sess.${status}`)}<//>`
             : live && html`<span class="muted small">${t("run.noSession")}</span>`}
           ${sessions && goneAgents(r, sessions).includes(role)

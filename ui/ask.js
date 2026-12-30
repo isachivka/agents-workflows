@@ -1,7 +1,7 @@
 // What a run shows wherever it is shown: its card, what it needs from the person with the buttons for it, the
 // box to write to its agent, and its steps as dots.
 import { html, useState } from "./vendor/preact-htm.js";
-import { api, useData, attempt, focus, enc, Icon, Err } from "./lib.js";
+import { api, useData, attempt, focus, enc, AgentIcon, Icon, Err } from "./lib.js";
 import { issueUrl, prUrl, repoName, slackUrl } from "./pr.js";
 import { t, getLang, describeRun, situation, currentEntry, headline, progress, waitingSince, duration, runTitle, runLabel, agentRole } from "./text.js";
 
@@ -55,8 +55,8 @@ const canPing = (r) => r.status === "running" && Boolean(r.waitingOn) && Object.
 export const goneAgents = (r, sessions) => (sessions && !isOpen(r)
   ? r.resumable.filter((role) => r.roles[role] && !sessions.some((x) => x.id === r.roles[role])) : []);
 
-/** What the person can do about the run now, the likeliest first: each `{title, why, href | go}`. */
-function choices(r, sessions, post) {
+/** What the run needs from the person now, the likeliest first: each `{title, why, href | go}`. Pausing and stopping it are in the panel. */
+export function choices(r, sessions, post) {
   const cur = currentEntry(r);
   const s = situation(r);
   const sid = stepSession(r);
@@ -64,7 +64,6 @@ function choices(r, sessions, post) {
   const path = cur ? `/entries/${enc(cur.id)}` : "";
   const terminal = sid && { title: t("act.openTerminal"), why: t("why.openTerminal", { role: cur.role }), go: (setErr) => focus(sid, setErr)() };
   const openPr = pr && { title: t("act.openPrShort"), why: t("why.openPr"), href: pr };
-  const stop = { title: t("act.stop"), why: t("why.stop"), go: post("/stop"), ask: t("confirm.stop", { run: runLabel(r.id) }) };
   const list = (...xs) => xs.filter(Boolean);
   if (s === "agentAsks") {
     const { link } = headline(r);
@@ -74,7 +73,7 @@ function choices(r, sessions, post) {
   if (s === "human") return list(openPr, !r.waitingOn && { title: t("act.done"), why: t("why.done"), go: post(`${path}/done`, pinned(r)) });
   if (s === "failed" || s === "stopped") {
     return list({ title: t("act.retry"), why: t("why.retry"), go: post(`${path}/retry`) }, terminal,
-      cur && cur.kind === "agent" && { title: t("act.respawn"), why: t("why.respawn"), go: post(`/roles/${enc(cur.role)}/respawn`), ask: t("confirm.respawn", { role: cur.role }) }, stop);
+      cur && cur.kind === "agent" && { title: t("act.respawn"), why: t("why.respawn"), go: post(`/roles/${enc(cur.role)}/respawn`), ask: t("confirm.respawn", { role: cur.role }) });
   }
   if (!isOpen(r)) {
     const gone = goneAgents(r, sessions);
@@ -82,8 +81,21 @@ function choices(r, sessions, post) {
   }
   if (s === "nest") return [];
   return list(canPing(r) && { title: t("act.ping"), why: t("why.ping"), go: post("/ping"), sent: t("act.pinged") },
-    r.status === "paused" ? { title: t("act.resume"), why: t("why.resume"), go: post("/resume") }
-      : r.status === "running" && { title: t("act.pause"), why: t("why.pause"), go: post("/pause") }, stop);
+    r.status === "paused" && { title: t("act.resume"), why: t("why.resume"), go: post("/resume") });
+}
+
+/** The agents whose terminals can be opened, as [role, session]; an ended run's may be closed, so those are looked up in `sessions`. */
+export const terminals = (r, sessions) => Object.entries(r.roles)
+  .filter(([, sid]) => sid && (isOpen(r) || (sessions || []).some((x) => x.id === sid)));
+
+/** A button to each agent's terminal. */
+export function Terminals({ r }) {
+  const [err, setErr] = useState(null);
+  const { data: sessions } = useData(isOpen(r) ? null : "/api/sessions", false);
+  const list = terminals(r, sessions);
+  if (list.length === 0) return null;
+  return html`<div class="terms">${list.map(([role, sid]) => html`<button type="button" class="btn" key=${role} onClick=${focus(sid, setErr)}><${AgentIcon} agent=${r.agents[role]} />${t("act.terminalOf", { role })}</button>`)}</div>
+    <${Err} msg=${err} />`;
 }
 
 export function Choices({ r }) {

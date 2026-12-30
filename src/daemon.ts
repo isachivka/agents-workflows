@@ -121,6 +121,8 @@ export interface RunSummary {
   heldBy: { hold: string; run: string | null } | null;
   /** a queued run: its place in line and how full its process is */
   queue: { position: number; open: number; max: number } | null;
+  /** which program each role runs, as its spawn command says */
+  agents: Record<string, "claude" | "codex" | "other">;
   /** agent roles run by Claude in agterm: their conversation can be reopened once the session is gone */
   resumable: string[];
   created: number; updated: number;
@@ -2401,6 +2403,7 @@ export class Flowd {
       parent: run.parent?.run ?? null, child: s?.child ?? null,
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
       queue: run.status === "queued" ? this.queueOf(run) : null,
+      agents: p ? Object.fromEntries(Object.entries(p.roles).map(([n, r]) => [n, agentOf(r.spawn)])) : {},
       resumable: p && p.terminal !== "zmx" ? Object.keys(p.roles).filter((r) => agentOf(p.roles[r].spawn) !== "other") : [],
       created: times?.created ?? 0, updated: times?.updated ?? 0,
       plan: (p?.entries ?? []).map((e) => {

@@ -17,4 +17,7 @@ test("the arrow keys move the edge, Home puts the usual width back, other keys d
   assert.equal(G.byKey("ArrowLeft", 320), 304);
   assert.equal(G.byKey("Home", 500), G.USUAL);
   assert.equal(G.byKey("a", 320), null);
+  // the panel at the right grows to the left
+  assert.equal(G.byKey("ArrowLeft", 320, -1), 336);
+  assert.equal(G.byKey("ArrowRight", 320, -1), 304);
 });
