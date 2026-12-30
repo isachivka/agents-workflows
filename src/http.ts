@@ -330,11 +330,12 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       data: { session: b.session, run: b.run, entry: b.entry, outcome: b.outcome, note: b.note, evidence: b.evidence, by: b.human ? "human" : "agent" },
       source: "cli",
     }))],
-    ["POST", /^\/api\/wait$/, (_p, b) => (f.heardClaude(b.session, b.claude), submit({
-      type: "entry.wait",
-      data: { session: b.session, run: b.run, entry: b.entry, note: b.note, human: b.human === true },
-      source: "cli",
-    }))],
+    ["POST", /^\/api\/wait$/, async (_p, b) => {
+      f.heardClaude(b.session, b.claude);
+      if (b.links !== undefined && !(Array.isArray(b.links) && b.links.every((l: unknown) => typeof l === "string"))) throw new HttpError(400, { error: "links must be a list of texts" });
+      if (b.file !== undefined && typeof b.file !== "string") throw new HttpError(400, { error: "file must be a path" });
+      return refusedIfError(await f.wait({ session: b.session, run: b.run, entry: b.entry, note: b.note, human: b.human === true, file: b.file || undefined, links: b.links }));
+    }],
     ["GET", /^\/api\/cards$/, () => f.cardState()],
     ["POST", /^\/api\/cards$/, (_p, b) => {
       const r = f.setCards({ on: b.on });

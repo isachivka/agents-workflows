@@ -504,7 +504,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
       if (!input.note) return fail("flow wait needs --note saying what you are waiting for");
       // declared mid-turn it parks on the turn end; declared after the turn (or from another
       // terminal) no turn end will follow, so it is parked already
-      s.wait = { note: input.note, human: input.human, since: now, parked: !input.sessionActive };
+      s.wait = { note: input.note, human: input.human, since: now, parked: !input.sessionActive, ...(input.say ? { say: input.say } : {}) };
       s.reminded = 0;
       s.remindAt = undefined;
       return done();

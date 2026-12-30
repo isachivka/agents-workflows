@@ -302,6 +302,22 @@ test("flow say sends the text and the file's absolute path for this session's ru
   await s.close();
 });
 
+test("flow wait --human sends links and the file's absolute path with the question; without --human they are refused", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO, ...CHAT_ON });
+  resetChat();
+  await s.call("POST", "/api/runs", { process: "p" });
+  await settle(s.f);
+  const env = { FLOWD_URL: s.base, AGTERM_SESSION_ID: "S1" };
+  const bad = await flow(["wait", "--note", "x", "--link", "https://a.example/1"], env);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /--human/);
+  const r = await flow(["wait", "--human", "--note", "the plan?", "--link", "https://a.example/1", "--file", "test/cli.test.ts"], env);
+  assert.deepEqual([r.code, r.stdout], [0, "waiting: the plan?\n"]);
+  await settle(s.f);
+  assert.equal(chatLog().at(-1), `post T1 p#1 waits for you: the plan?\nhttps://a.example/1 +${join(process.cwd(), "test/cli.test.ts")}`);
+  await s.close();
+});
+
 test("flow publish prints the report's link; POST /api/publish needs a file", async () => {
   const s = await serve({ ...STEP_FILES, ...TWO }, { reports: { dir: join(mkdtempSync(join(tmpdir(), "flows-r-")), "reports"), url: "https://r.example.net" } });
   const env = { FLOWD_URL: s.base, AGTERM_SESSION_ID: "" };

@@ -294,13 +294,14 @@ const NOTE_STEPS = {
 };
 const reportNote = (session: string, note: string) => ({ type: "entry.report", data: { session, outcome: "done", note }, source: "cli" });
 
-async function startProc(files: Record<string, string>, name: string, vars: Record<string, string> = {}) {
+async function startProc(files: Record<string, string>, name: string, vars: Record<string, string> = {}, opts: Parameters<typeof startFlowd>[1] = {}) {
   resetChat();
-  const t = await startFlowd(makeHome({ ...STEP_FILES, ...NOTE_STEPS, ...CHAT_ON, ...files }));
+  const home = makeHome({ ...STEP_FILES, ...NOTE_STEPS, ...CHAT_ON, ...files });
+  const t = await startFlowd(home, opts);
   t.agterm.addSession("S1");
   await t.f.submit(start(name, { pm: "S1" }, { vars }));
   await settle(t.f);
-  return t;
+  return { ...t, home };
 }
 async function turn(t: Awaited<ReturnType<typeof startFlowd>>, report: unknown) {
   await t.f.submit(status("S1", "active"));
@@ -496,4 +497,20 @@ test("flow ask publishes a question page, posts its link and waits for the perso
   const off = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }));
   assert.match((await off.f.ask({ run: "p#1", entry: "b", file: join(home, "q.html"), note: "x" }) as { error: string }).error, /or the reports listener: set FLOWS_REPORTS_URL/);
   await off.f.close();
+});
+
+test("flow wait --human carries links and a file: one message, a custom text keeps the links, the note shows them", async () => {
+  const t = await startProc(proc("  - {step: ask, role: pm}\n", "", "w"), "w", { title: "The thing" });
+  await t.f.submit(status("S1", "active"));
+  const file = join(t.home, "log.pdf");
+  writeFileSync(file, "%PDF");
+  assert.match((await t.f.wait({ session: "S1", note: "x", human: false, links: ["https://a.example/1"] })).error!, /--human/);
+  assert.match((await t.f.wait({ session: "S1", note: "x", human: true, links: ["a.example"] })).error!, /a link starts with/);
+  assert.match((await t.f.wait({ session: "S1", note: "x", human: true, file: join(t.home, "nope") })).error!, /no file/);
+  assert.deepEqual(chatLog(), []);
+  assert.equal((await t.f.wait({ session: "S1", note: "your OK", human: true, links: ["https://a.example/1", "https://a.example/2"], file })).error, undefined);
+  await settle(t.f);
+  assert.deepEqual(chatLog(), ["open w#1 The thing", `post T1 w #1 «The thing» needs you: your OK\nhttps://a.example/1\nhttps://a.example/2 +${file}`]);
+  assert.equal(t.f.runSummary(t.f.store.getRun("w#1")!).agentWait?.note, `your OK · ${file} · https://a.example/1 · https://a.example/2`);
+  await t.f.close();
 });

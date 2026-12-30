@@ -21,7 +21,7 @@ import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
 import { TERMINAL } from "./types.ts";
-import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, InboxMessage, Input, Notify, OnFail, Process, Review, RunState, RunStatus, SessionStatus, StepResult } from "./types.ts";
+import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, InboxMessage, Input, Notify, OnFail, Process, Review, RunState, RunStatus, SessionStatus, StepResult, WaitContent } from "./types.ts";
 
 export interface FlowdOptions {
   home: string;
@@ -877,7 +877,7 @@ export class Flowd {
         // a call from the agent's own session is mid-turn by definition.
         const st = bound ? this.store.sessionStatus(bound) : null;
         const sessionActive = st === "active" || st === "blocked" || (st === null && Boolean(bound) && d.session === bound);
-        return this.apply(t.run, { kind: "wait", entry: t.entry, note: String(d.note ?? ""), human: d.human === true, sessionActive });
+        return this.apply(t.run, { kind: "wait", entry: t.entry, note: String(d.note ?? ""), human: d.human === true, sessionActive, ...(d.say ? { say: d.say as WaitContent } : {}) });
       }
       case "entry.delivered":
         return this.apply(run, { kind: "delivered", entry });
@@ -1605,6 +1605,21 @@ export class Flowd {
     if (this.defs.processes[this.rootOf(run).process]?.notify?.off) {
       return { error: `${this.rootOf(run).process} keeps out of ${a.name} (notify: false): nothing was sent. Put what the person needs in your step's report note instead` };
     }
+    const c = await this.content(q);
+    if ("error" in c) return c;
+    const m = { text: [q.text, ...c.links].join("\n"), ...(c.file ? { file: c.file } : {}) };
+    try {
+      await a.chat.post(await this.chatFor(this.rootOf(run), a), m, a.ctx);
+      this.plugins.works(a.name);
+      return {};
+    } catch (e) {
+      this.plugins.fault(a.name, e);
+      return { error: `${a.name}: ${msg(e)}` };
+    }
+  }
+
+  /** What goes to the person beside a text: links, checked, and a file, an HTML one as the link it is served under. */
+  private async content(q: { file?: string; links?: string[] }): Promise<{ links: string[]; file?: string } | { error: string }> {
     if (q.file && !existsSync(q.file)) return { error: `no file ${q.file}` };
     const links = q.links ?? [];
     for (const l of links) if (!/^https?:\/\/\S+$/.test(l)) return { error: `${l}: a link starts with https:// or http://` };
@@ -1619,22 +1634,26 @@ export class Flowd {
     if (page && !this.reports && pages) {
       return { error: `pages are not served here: publish the page where ${pages.name} keeps them and pass its link with --link` };
     }
-    let m: { text: string; file?: string } = { text: q.text, ...(q.file ? { file: q.file } : {}) };
     if (page && this.reports) {
       // a page reads better as a link than as a download
       const p = this.reports.publish(q.file!);
-      if ("error" in p) return p;
-      m = { text: `${q.text}\n${p.url}` };
+      return "error" in p ? p : { links: [p.url, ...links] };
     }
-    if (links.length) m = { ...m, text: [m.text, ...links].join("\n") };
-    try {
-      await a.chat.post(await this.chatFor(this.rootOf(run), a), m, a.ctx);
-      this.plugins.works(a.name);
-      return {};
-    } catch (e) {
-      this.plugins.fault(a.name, e);
-      return { error: `${a.name}: ${msg(e)}` };
+    return { links, ...(q.file ? { file: q.file } : {}) };
+  }
+
+  /** `flow wait`: the agent ends its turn on purpose; waiting for the person, links and a file go with the note. */
+  async wait(q: { session?: string; run?: string; entry?: string; note: string; human: boolean; file?: string; links?: string[] }): Promise<{ error?: string }> {
+    let say: WaitContent | undefined;
+    let note = q.note;
+    if (q.file || q.links?.length) {
+      if (!q.human) return { error: "--link and --file go to the person: add --human" };
+      const c = await this.content(q);
+      if ("error" in c) return c;
+      say = { text: q.note, ...c };
+      note = [q.note, c.file, ...c.links].filter(Boolean).join(" · "); // the run's page and `flow show`
     }
+    return this.submit({ type: "entry.wait", data: { session: q.session, run: q.run, entry: q.entry, note, human: q.human, ...(say ? { say } : {}) }, source: "cli" });
   }
 
   /** Re-reads every open run's title from its PR: a renamed PR renames the run. */
@@ -1759,7 +1778,7 @@ export class Flowd {
     const entries = this.defs.processes[run.process]?.entries ?? [];
     const off = this.defs.processes[run.process]?.notify?.off === true;
     const says: (() => Promise<unknown>)[] = [];
-    const post = (text: string) => { if (!off) says.push(async () => a.chat.post(await this.chatFor(this.rootOf(run), a), { text }, a.ctx)); };
+    const post = (text: string, file?: string) => { if (!off) says.push(async () => a.chat.post(await this.chatFor(this.rootOf(run), a), { text, ...(file ? { file } : {}) }, a.ctx)); };
 
     // entries that turned done in this commit (a new iteration starts them all over: nothing turned done)
     if (before && before.iteration === run.iteration) {
@@ -1791,17 +1810,30 @@ export class Flowd {
         });
       }
     } else if (open(run) && this.needsYou(run) && !(before && open(before) && this.needsYou(before))) {
-      const cur = this.currentEntry(run);
-      const n = cur ? this.notifyOf(cur) : {};
-      if (n.waits !== false) {
-        const note = this.waitsFor(run);
-        // the person acts from the message (a phone): the PR is one tap away
-        post(this.notice(n.waitsText, run, cur, note, `${run.id} waits for you: ${note}${run.vars.pr ? `\n${run.vars.pr}` : ""}`));
-      }
+      const m = this.callOf(run);
+      if (m) post(m.text, m.file);
     }
     // ponytail: one chain for every run's notices, so a run's "done", "waits" and "end" keep their order; per run if it gets slow
     for (const say of says) this.notices = this.notices.then(say).catch((e) => this.plugins.fault(a.name, e));
     if (says.length) this.background(this.notices);
+  }
+
+  /**
+   * What a run that waits for the person tells them; null: nothing (switched off). `waits: false` silences
+   * a plain wait, not one its agent gave something to show.
+   */
+  private callOf(run: RunState): { text: string; note: string; file?: string } | null {
+    if (this.defs.processes[run.process]?.notify?.off) return null;
+    const cur = this.currentEntry(run);
+    const n = cur ? this.notifyOf(cur) : {};
+    const wait = cur ? run.entries[cur.id]?.wait : undefined;
+    const say = run.status !== "needs-human" && wait?.human ? wait.say : undefined;
+    if (n.waits === false && !say) return null;
+    const note = say?.text ?? this.waitsFor(run);
+    // the person acts from the message (a phone): the PR is one tap away
+    const text = n.waits === false ? note : this.notice(n.waitsText, run, cur, note, `${run.id} waits for you: ${note}${run.vars.pr ? `\n${run.vars.pr}` : ""}`);
+    const links = (say?.links ?? []).filter((l) => !text.split(/\s+/).includes(l));
+    return { text: [text, ...links].join("\n"), note, ...(say?.file ? { file: say.file } : {}) };
   }
 
   /** An entry's notify: its own keys over its step file's. */

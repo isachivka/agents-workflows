@@ -140,7 +140,9 @@ export interface EntryState {
 }
 
 /** Declared mid-turn it parks on that turn's end; the agent's next turn uses it up. */
-export interface AgentWait { note: string; human: boolean; since: number; parked: boolean }
+export interface AgentWait { note: string; human: boolean; since: number; parked: boolean; say?: WaitContent }
+/** What goes to the person with a wait: `text` in the messenger instead of the note, links under it, a file. */
+export interface WaitContent { text: string; links?: string[]; file?: string }
 
 /** queued: started over max_runs; open (it binds sessions), waits for a free slot */
 export type RunStatus = "queued" | "running" | "paused" | "needs-human" | "done" | "stopped";
@@ -226,7 +228,7 @@ export type Input =
   | { kind: "delivered"; entry: string }
   /** a line is about to be typed to the role: flowd types only between turns */
   | { kind: "typing"; role: string }
-  | { kind: "wait"; entry: string; note: string; human: boolean; sessionActive: boolean };
+  | { kind: "wait"; entry: string; note: string; human: boolean; sessionActive: boolean; say?: WaitContent };
 
 export type Action =
   /** `pass`: the round and attempt of `entry` the line was written for (`passOf`); a line from an earlier one is not typed */

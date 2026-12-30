@@ -19,7 +19,10 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow done [--note T] [--evidence URL]  close it as done
   flow failed --note T                   close it as failed
   flow set key=value …                   run variables (URLs show as links in the UI)
-  flow wait --note T [--human]           end your turn on purpose (no reminder until your next turn)
+  flow wait --note T                     end your turn on purpose (no reminder until your next turn)
+  flow wait --human --note T [--link URL …] [--file PATH]
+                                         the same, waiting for the person: the note is your question to them,
+                                         links and a file go with it
   flow say TEXT [--file PATH] [--link URL …]
                                          write to the run's conversation in the messenger (with a file,
                                          links to pages published elsewhere)
@@ -226,7 +229,8 @@ export async function main(argv: string[]): Promise<number> {
       }
       case "wait": {
         if (!a.note) throw new CliError("flow wait needs --note saying what you are waiting for");
-        await call("POST", "/api/wait", { session, claude, run: a.run, entry: a.step, note: a.note, human: a.human });
+        await call("POST", "/api/wait", { session, claude, run: a.run, entry: a.step, note: a.note, human: a.human,
+          ...(a.file ? { file: resolve(a.file) } : {}), ...(a.links.length ? { links: a.links } : {}) });
         out(`waiting: ${a.note}`);
         return 0;
       }
