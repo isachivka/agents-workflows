@@ -76,6 +76,7 @@ looked different, the selection did not move, or `agtermctl` failed.
 - Fix: open the session (`↗`), choose "Yes, I trust this folder" ("Trust and continue" in Codex).
   The agent starts and the run resumes by itself. The agent remembers the folder, so the next spawn
   there does not ask.
+- The same stop about "its hooks" is Codex's "Hooks need review": choose "Trust all and continue" there.
 
 ## `compact` never finishes
 

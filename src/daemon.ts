@@ -161,6 +161,9 @@ const stringVars = (v: unknown): Record<string, string> =>
 const TRANSLATE = ["/bin/zsh", "-lc", 'exec "$@"', "zsh", "codex", "exec", "-m", "gpt-6-luna", "--sandbox", "read-only",
   "--ephemeral", "--skip-git-repo-check", "-c", "model_reasoning_effort=low"];
 
+/** A question an agent asks before it reads its first line; `marker` and `yes` match the screen with its whitespace taken out. */
+interface StartQuestion { who: string; about: string; marker: string; yes: RegExp; choice: string; down: boolean }
+
 export class Flowd {
   home: string;
   store: Store;
@@ -2070,25 +2073,27 @@ export class Flowd {
    * - Codex's "Update available": Esc, its skip (the user's choice: flowd never updates Codex);
    * - the folder-trust question, when the folder is not trusted yet: the process spawned an agent
    *   into it, so it trusts it. Claude starts on "No, exit" (Down, then Enter once "Yes, I trust
-   *   this folder" is selected), Codex on "Trust and continue" (Enter). Never writes their configs.
+   *   this folder" is selected), Codex on "Trust and continue" (Enter). Never writes their configs;
+   * - Codex's "Hooks need review", new or changed hooks: "Trust all and continue" (the user's choice).
    */
   private async answerStartScreens(run: string, entry: string | null, session: string, cwd: string, agent: "claude" | "codex", trust: boolean): Promise<void> {
     const pause = () => new Promise((r) => setTimeout(r, this.o.trustPollMs ?? 1_000));
-    const d = agent === "claude"
-      ? { who: "Claude Code", marker: "Yes,Itrustthisfolder", yes: /❯(\d+\.)?Yes,Itrustthisfolder/, choice: "Yes, I trust this folder", down: true }
-      : { who: "Codex", marker: "Trustthisfolder?", yes: /›1\.Trustandcontinue/, choice: "Trust and continue", down: false };
+    const d: StartQuestion = agent === "claude"
+      ? { who: "Claude Code", about: cwd, marker: "Yes,Itrustthisfolder", yes: /❯(\d+\.)?Yes,Itrustthisfolder/, choice: "Yes, I trust this folder", down: true }
+      : { who: "Codex", about: cwd, marker: "Trustthisfolder?", yes: /›1\.Trustandcontinue/, choice: "Trust and continue", down: false };
+    const hooks: StartQuestion = { who: "Codex", about: "its hooks", marker: "Hooksneedreview", yes: /›2\.Trustallandcontinue/, choice: "Trust all and continue", down: true };
     // matched with whitespace and box lines taken out: in a narrow pane (a split) a screen wraps
     // nearly a word per line, and a soft wrap can split a word
     const read = async () => (await this.termOf(session).text(session)).replace(/[\s\u2500-\u257f]+/g, "");
     const isUpdate = (screen: string) => agent === "codex" && screen.includes("Updateavailable") && screen.includes("escskip");
-    const yesSelected = (screen: string) => d.yes.test(screen);
     // a spawn for a step stops that step; one for a `do: type` stops the run where it stands now
-    const stop = async (why: string) => {
+    const stop = async (q: StartQuestion, why: string) => {
       const at = entry ?? this.store.getRun(run)?.current;
-      const reason = `${at ?? run}: ${d.who} asks whether to trust ${cwd} and flowd could not ${why} — open the session and choose "${d.choice}"`;
+      const reason = `${at ?? run}: ${q.who} asks whether to trust ${q.about} and flowd could not ${why} — open the session and choose "${q.choice}"`;
       if (at) await this.submit({ type: "entry.start-blocked", run, entry: at, source: "flowd", data: { reason } });
       else this.log(reason);
     };
+    let asking: StartQuestion | null = trust ? d : null; // the question an error below leaves unanswered
     try {
       let skipped = false;
       let unread: unknown; // the last read that failed: a session just made is not realized for a moment
@@ -2108,20 +2113,29 @@ export class Flowd {
           skipped = true;
           continue;
         }
-        if (trust && screen.includes(d.marker)) return await this.answerTrust(session, cwd, d, screen, read, pause, stop);
-        // done once nothing more can come: the update screen is Codex's, and comes first
-        if (!trust && (skipped || agent !== "codex")) return;
+        if (asking === d && screen.includes(d.marker)) {
+          if (!await this.answerTrust(session, d, screen, read, pause, stop) || agent === "claude") return;
+          asking = null;
+          continue;
+        }
+        // the last screen Codex can show; until then it may still come, so the looks go on
+        if (agent === "codex" && screen.includes(hooks.marker) && screen.includes(hooks.choice.replace(/ /g, ""))) {
+          asking = hooks;
+          await this.answerTrust(session, hooks, screen, read, pause, stop);
+          return;
+        }
       }
       if (unread) throw unread;
       // no dialog: the start watchdog covers any other hang
     } catch (e) {
-      if (trust) await stop(`answer it (${msg(e)})`);
+      if (asking) await stop(asking, `answer it (${msg(e)})`);
       else this.log(`${run}: reading ${session}'s first screen: ${msg(e)}`);
     }
   }
 
-  private async answerTrust(session: string, cwd: string, d: { who: string; yes: RegExp; down: boolean }, screen: string,
-    read: () => Promise<string>, pause: () => Promise<unknown>, stop: (why: string) => Promise<unknown>): Promise<void> {
+  /** Selects the question's "yes" and presses Enter; false when it could not, and the run was stopped. */
+  private async answerTrust(session: string, d: StartQuestion, screen: string,
+    read: () => Promise<string>, pause: () => Promise<unknown>, stop: (q: StartQuestion, why: string) => Promise<unknown>): Promise<boolean> {
     // a dialog just drawn may not take keys yet (seen live: one Down, the selection stayed): try again
     for (let i = 0; i < 5 && !d.yes.test(screen) && d.down; i++) {
       await this.termOf(session).press(session, "\x1b[B");
@@ -2129,11 +2143,12 @@ export class Flowd {
       screen = await read();
     }
     if (!d.yes.test(screen)) {
-      await stop('select "Yes"');
-      return;
+      await stop(d, "select it");
+      return false;
     }
     await this.termOf(session).press(session, "\r");
-    this.log(`answered ${d.who}'s folder-trust dialog for ${cwd}`);
+    this.log(`answered ${d.who}'s trust question about ${d.about} in ${session}`);
+    return true;
   }
 
   /** A shell entry: run the command as written, the run in its environment; report how it ended. */

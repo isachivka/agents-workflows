@@ -666,7 +666,7 @@ test("a wait declared while the agent's session is blocked or mid-turn parks on 
   await B.f.close();
 });
 
-const TRUST_REASON = 'b: Claude Code asks whether to trust /tmp and flowd could not select "Yes" — open the session and choose "Yes, I trust this folder"';
+const TRUST_REASON = 'b: Claude Code asks whether to trust /tmp and flowd could not select it — open the session and choose "Yes, I trust this folder"';
 const claudeConfig = (home: string, trusted: string[]) => {
   const path = join(home, "claude.json");
   writeFileSync(path, JSON.stringify({ projects: Object.fromEntries(trusted.map((p) => [p, { hasTrustDialogAccepted: true }])) }));
@@ -1720,6 +1720,41 @@ test("flowd skips Codex's update screen with Esc, in a trusted folder too, and t
   assert.deepEqual(pressed(fresh.agterm), ['press S1:right "\\u001b"', 'press S1:right "\\r"']);
   assert.equal(fresh.f.store.getRun("p#1")!.status, "running");
   await fresh.f.close();
+});
+
+const HOOKS_SCREEN = (on: 1 | 2) => ["Hooks need review", "6 hooks are new or changed.", "Hooks can run outside the sandbox after you trust them.", "",
+  `${on === 1 ? "›" : " "} 1. Review hooks`, `${on === 2 ? "›" : " "} 2. Trust all and continue`, "  3. Continue without trusting (hooks won't run)", "", "  enter confirm · esc skip"].join("\n");
+
+test("flowd trusts the hooks a Codex it spawned asks about, after the other start screens too", async () => {
+  const trusted = await startFlowd(makeHome({ ...STEP_FILES, "processes/p.yaml": CODEX_P, "codex/config.toml": '[projects."/tmp"]\ntrust_level = "trusted"\n' }), { trustPollMs: 1 });
+  trusted.agterm.screens.set("S1", HOOKS_SCREEN(1));
+  trusted.agterm.onPress = (s, k) => trusted.agterm.screens.set(s, k === "\x1b[B" ? HOOKS_SCREEN(2) : "codex is up");
+  await trusted.f.submit(start("p"));
+  await settle(trusted.f);
+  assert.deepEqual(pressed(trusted.agterm), ['press S1 "\\u001b[B"', 'press S1 "\\r"']);
+  await trusted.f.close();
+  // a new folder: the update screen, the folder's trust, then the hooks
+  const fresh = await startFlowd(makeHome({ ...STEP_FILES, "processes/p.yaml": CODEX_P, "codex/config.toml": '[projects."/elsewhere"]\ntrust_level = "trusted"\n' }), { trustPollMs: 1 });
+  const next = [CODEX_DIALOG, HOOKS_SCREEN(1), HOOKS_SCREEN(2), "codex is up"];
+  fresh.agterm.screens.set("S1", UPDATE_SCREEN);
+  fresh.agterm.onPress = (s) => fresh.agterm.screens.set(s, next.shift()!);
+  await fresh.f.submit(start("p"));
+  await settle(fresh.f);
+  assert.deepEqual(pressed(fresh.agterm), ['press S1 "\\u001b"', 'press S1 "\\r"', 'press S1 "\\u001b[B"', 'press S1 "\\r"']);
+  assert.equal(fresh.f.store.getRun("p#1")!.status, "running");
+  await fresh.f.close();
+});
+
+test("a hooks question flowd cannot answer stops the run with what to choose, and never presses Enter on another choice", async () => {
+  const { f, agterm } = await startFlowd(makeHome({ ...STEP_FILES, "processes/p.yaml": CODEX_P, "codex/config.toml": '[projects."/tmp"]\ntrust_level = "trusted"\n' }), { trustPollMs: 1 });
+  agterm.screens.set("S1", HOOKS_SCREEN(1)); // the selection never moves
+  await f.submit(start("p"));
+  await settle(f);
+  assert.ok(!pressed(agterm).includes('press S1 "\\r"'));
+  const run = f.store.getRun("p#1")!;
+  assert.equal(run.status, "needs-human");
+  assert.match(JSON.stringify(run), /asks whether to trust its hooks.*Trust all and continue/);
+  await f.close();
 });
 
 test("a Codex started by do: type with no text gets its update screen and trust question answered too", async () => {

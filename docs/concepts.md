@@ -246,6 +246,9 @@ topics), each run can have a conversation with the person, opened by its first m
   line, a `do: type`, or as the host a `beside` role needs) for that
   screen (30 s) and presses Esc, which skips it: flowd never updates Codex, and the screen comes
   back on Codex's next start until you update it yourself.
+- Codex asks "Hooks need review" when hooks in its config are new or changed. For a Codex it spawned, flowd
+  selects "Trust all and continue" and presses Enter, whichever hooks they are: a hook someone else put into your
+  Codex config is trusted too. If it cannot select it, the run stops with the reason.
 - An entry's `timeout` fails it when it stays `active` or `waiting` that long, whether or not its
   agent declared a wait. `compact` fails
   after 10 minutes without a report. Timeouts do not run while the run is paused.
