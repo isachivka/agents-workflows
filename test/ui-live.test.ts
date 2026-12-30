@@ -47,5 +47,5 @@ test("the stream's messages go through the coalescer; a page's own load and relo
   assert.match(lib, /new EventSource\("\/api\/stream"\)\.onmessage = coalesce\(/);
   const useData = lib.slice(lib.indexOf("export function useData"), lib.indexOf("export function useNow"));
   assert.doesNotMatch(useData, /coalesce|setTimeout/);
-  assert.match(useData, /reload: load/);
+  assert.match(useData, /, reload }/);
 });

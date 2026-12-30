@@ -30,9 +30,10 @@ function Fold({ id, title, usual = false, children }) {
   return html`<details class="fold" open=${open} onToggle=${flip}><summary>${title}</summary><div>${children}</div></details>`;
 }
 
-/** The panel. It reads the run itself: the list knows neither its sessions nor its events. */
-export function Side({ id, now }) {
-  const { data: r, error } = useData(`/api/runs/${enc(id)}`);
+/** The panel. It reads the run itself, for its events; until they come it shows what the list knows (`from`). */
+export function Side({ from, now }) {
+  const { data, error } = useData(`/api/runs/${enc(from.id)}`);
+  const r = data || (error ? null : { ...from, events: [] });
   return html`<aside class="side" id="side" aria-label=${t("side.title")}>${r ? html`
     <${Details} vars=${r.vars} open />
     <${History} r=${r} now=${now} />

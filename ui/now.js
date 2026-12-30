@@ -132,7 +132,7 @@ export function Now({ arg, hidden, onHidden }) {
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Inbox} runs=${all} now=${now} />` : sel
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} key=${sel.id} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>
-      ${sel && side && html`<${Grip} edge="side" /><${Side} id=${sel.id} now=${now} key=${sel.id} />`}</div>
+      ${sel && side && html`<${Grip} edge="side" /><${Side} from=${sel} now=${now} key=${sel.id} />`}</div>
   </div>`;
 }
 

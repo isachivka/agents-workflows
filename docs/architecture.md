@@ -53,6 +53,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `ui/text.js` | Every UI string in English and Russian, and the rules that turn a run into words. Tested by `test/ui-text.test.ts`. |
 | `ui/lib.js` | Fetching, live data, routing and icons. |
 | `ui/icons/`, `ui/favicon.ico`, `ui/manifest.webmanifest` | App icons, the attention favicon and the web manifest. |
+| `ui/first.js` | What each page reads before it is drawn. `app.js` waits for it (4 s at most) while `index.html` shows the empty columns, then asks for the other tabs' data; `useData` keeps each path's last answer, so a page opened again is drawn at once and then brought up to date. |
 | `ui/vendor/fonts/` | The IBM Plex Sans and Mono fonts (OFL). |
 | `scripts/icons.sh` | Regenerates the raster icons from the SVGs (needs `rsvg-convert` and ImageMagick). |
 | `scripts/ui-preview.ts` | Runs a throwaway flowd with generic data and a fake agterm on port 7421, for looking at the UI. |

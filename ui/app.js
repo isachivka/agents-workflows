@@ -1,9 +1,10 @@
 import { html, render, useState, useEffect, useRef } from "./vendor/preact-htm.js";
-import { api, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, Icon, Err, Loading, ProcessName } from "./lib.js";
+import { api, load, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, Icon, Err, Loading, ProcessName } from "./lib.js";
 import { repoName } from "./pr.js";
 import { t, setLang, getLang, labelOf, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
   entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
 import { CardLines, Choices, isOpen, runName, Said, WorkLinks, WriteBox } from "./ask.js";
+import { needs, later } from "./first.js";
 import { Grip } from "./grip.js";
 import { Now } from "./now.js";
 import { Agents, ByHand, Details, History, OtherOptions, Pill } from "./side.js";
@@ -473,7 +474,11 @@ function App() {
     ${SPLIT.has(Page) ? page1 : html`<main class="page">${page1}</main>`}`;
 }
 
-// drawn once the fonts are here, or the header would move when they come; a slow network is not waited for
+// drawn whole: once the page's data and the fonts are here. Until then index.html shows the empty columns; a slow network is
+// waited for a while, then the page says itself that it is loading
 const fonts = [400, 600].map((w) => document.fonts.load(`${w} 16px "IBM Plex Sans"`, "aя"));
-await Promise.race([Promise.allSettled(fonts), new Promise((r) => setTimeout(r, 1000))]);
-render(html`<${App} />`, document.getElementById("app"));
+await Promise.race([Promise.allSettled([...fonts, ...needs(location.hash).map(load)]), new Promise((r) => setTimeout(r, 4000))]);
+const root = document.getElementById("app");
+root.textContent = "";
+render(html`<${App} />`, root);
+for (const path of later(location.hash)) load(path).catch(() => {});

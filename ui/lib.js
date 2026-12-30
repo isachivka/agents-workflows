@@ -33,20 +33,25 @@ new EventSource("/api/stream").onmessage = coalesce(() => {
   for (const fn of listeners) fn(version);
 }, LIVE_MS);
 
+// the last answer of each path: a page opened again, or asked for ahead of time, is drawn at once and then brought up to date
+const seen = new Map();
+export const load = (path) => api("GET", path).then((data) => { seen.set(path, data); return data; });
+
 export function useData(path, live = true) {
-  const [state, setState] = useState({ data: null, error: null });
+  const [state, setState] = useState({ path: null, data: null, error: null });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!live) return undefined;
     listeners.add(setTick);
     return () => listeners.delete(setTick);
   }, [live]);
-  const load = useCallback(() => {
+  const reload = useCallback(() => {
     if (!path) return Promise.resolve();
-    return api("GET", path).then((data) => setState({ data, error: null }), (error) => setState({ data: null, error }));
+    return load(path).then((data) => setState({ path, data, error: null }), (error) => { seen.delete(path); setState({ path, data: null, error }); });
   }, [path]);
-  useEffect(() => { load(); }, [load, tick]);
-  return { ...state, reload: load };
+  useEffect(() => { reload(); }, [reload, tick]);
+  const own = state.path === path;
+  return { data: own ? state.data : seen.get(path) ?? state.data, error: own ? state.error : null, reload };
 }
 
 /** Re-renders every 30 s so "12 min" keeps counting between server events. */

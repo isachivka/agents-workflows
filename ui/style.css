@@ -106,6 +106,12 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
   .beside > * { height: 100%; }
   .detail > * { flex-shrink: 0; }
 }
+/* the columns before their data: bare at first, since it is nearly always here at once; bars only when it is late */
+.skel i { display: block; height: 14px; margin: 26px 16px; border-radius: 4px; background: var(--line); animation: late .3s .4s both; }
+.skel i:nth-child(even) { width: 60%; }
+.skel :is(.detail, .side) i { margin: 6px 0 20px; }
+.skel .detail i:first-child { height: 34px; width: 70%; }
+@keyframes late { from { opacity: 0; } }
 .side > .fold:first-child { border-top: 0; }
 .side .dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .side .dl dd { margin-bottom: 8px; white-space: pre-wrap; }

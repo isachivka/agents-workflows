@@ -29,7 +29,25 @@ try {
 </script>
 </head>
 <body>
-<div id="app"></div>
+<div id="app">
+<header class="top"><span class="logo">flows</span><span class="theme"></span></header>
+<div class="split skel" aria-hidden="true"><aside class="list"><i></i><i></i><i></i><i></i></aside><div class="beside"><main class="detail"><i></i><i></i><i></i></main><aside class="side"><i></i><i></i><i></i></aside></div></div>
+</div>
+<script>
+// the empty columns, as this page and this browser have them, until app.js draws the real ones
+{
+  const [page, arg] = (location.hash || "#/runs").slice(2).split("/");
+  const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const drop = (s) => document.querySelector(`.skel ${s}`).remove();
+  for (const k of ["list", "side"]) {
+    const w = Number(get(`flows.${k}Width`));
+    if (w) document.documentElement.style.setProperty(`--${k}-w`, `${Math.min(w, innerWidth / 2)}px`);
+  }
+  if (page !== "runs" || !arg || arg === "new" || get("flows.side") === "off") drop(".side");
+  if (["run", "start", "settings", "plugins"].includes(page)) drop(".list");
+  if (arg || page === "settings" || page === "plugins") document.querySelector(".skel").classList.add("picked");
+}
+</script>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

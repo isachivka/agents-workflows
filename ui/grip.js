@@ -1,6 +1,6 @@
 // The edge between the page and the list at its left or the panel at its right: dragged, moved with the arrow keys, put back by a double click.
 // The width is this browser's.
-import { html, useEffect, useState } from "./vendor/preact-htm.js";
+import { html, useState } from "./vendor/preact-htm.js";
 import { t } from "./text.js";
 
 // `sign`: which way a move to the right changes the width
@@ -22,10 +22,11 @@ function saved(key) {
 
 export function Grip({ edge }) {
   const { key: store, prop, sign, label } = EDGES[edge];
-  const [width, setWidth] = useState(() => fit(saved(store), innerWidth));
-  useEffect(() => { document.documentElement.style.setProperty(prop, `${width}px`); }, [width]);
+  // set while drawing, not after it: the first picture already has the width
+  const put = (w) => { document.documentElement.style.setProperty(prop, `${w}px`); return w; };
+  const [width, setWidth] = useState(() => put(fit(saved(store), innerWidth)));
   const set = (w) => {
-    const next = fit(w, innerWidth);
+    const next = put(fit(w, innerWidth));
     setWidth(next);
     try { localStorage.setItem(store, String(next)); } catch { /* private window: the choice lasts this visit */ }
   };
