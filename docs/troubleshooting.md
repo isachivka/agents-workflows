@@ -179,7 +179,7 @@ The run is `needs-human` with `entry X no longer exists`. Use **goto** on the ru
 
 - Check `GET /api/cards`: `on` must be true, `error` says why the last one failed. Common causes: `claude` is not
   on the login shell's `PATH`, or not signed in.
-- A card comes after the end of a turn of a Claude agent that has run `flow show` since cards appeared in
+- A card comes after the end of a turn, or some two minutes into a long one, of a Claude agent that has run `flow show` since cards appeared in
   flows; until then flowd does not know its conversation.
 
 ## `flow say` says "no chat is set up", or the conversation does not work

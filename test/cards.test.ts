@@ -136,6 +136,21 @@ test("the end of a turn makes a card from the transcript; the next one gets only
   await r.f.close();
 });
 
+test("a long turn gets a card before it ends, and another only after a while", async () => {
+  const r = await withRun();
+  await r.f.submit({ type: "agterm.status", data: { session: "S9", status: "active" }, source: "agterm" });
+  await r.f.tickNow();
+  await until(() => r.run().card !== null, "a card in the middle of a turn");
+  appendFileSync(r.path, `${said("Found it")}\n`);
+  await r.f.tickNow(); // too early for the next one
+  await new Promise((d) => setTimeout(d, 60));
+  assert.equal(requests(r.log).length, 1);
+  r.clock.t += 120_000;
+  await r.f.tickNow();
+  await until(() => r.run().card!.now === "AGENT: Found it", "the next card of the same turn");
+  await r.f.close();
+});
+
 test("a failed card keeps the old one, says why, and its messages are read again", async () => {
   const r = await withRun();
   await r.turn();

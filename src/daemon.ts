@@ -247,7 +247,7 @@ export class Flowd {
     this.store = new Store(o.statePath);
     this.cards = new CardKeeper({
       store: this.store, claudeDir: this.claudeDir(), argv: o.cardCommand ?? CARD_COMMAND, timeoutMs: 90_000,
-      delayMs: o.cardDelayMs ?? 20_000, soonMs: o.cardSoonMs ?? 1_000, now: this.now, log: this.log,
+      delayMs: o.cardDelayMs ?? 20_000, soonMs: o.cardSoonMs ?? 1_000, midMs: 120_000, now: this.now, log: this.log,
       changed: () => this.changed("runs"),
       about: (id) => {
         const run = this.store.getRun(id);
@@ -531,6 +531,14 @@ export class Flowd {
   /** `flow` run inside a Claude session names it: that is where the card's text is read. */
   heardClaude(session: unknown, claude: unknown): void {
     if (typeof session === "string" && session && typeof claude === "string" && claude && this.store.runBySession(session)) this.cards.heard(session, claude);
+  }
+
+  private cardsOfLongTurns(): void {
+    for (const run of this.store.openRuns()) {
+      for (const s of Object.values(run.roles)) {
+        if (s && this.store.sessionStatus(s) === "active" && this.store.runBySession(s)?.run.id === run.id) this.cards.working(run.id, s);
+      }
+    }
   }
 
   cardState() { return this.cards.state(); }
@@ -1829,6 +1837,7 @@ export class Flowd {
     await this.closeQuestions();
     this.watchReviews();
     this.hibernate();
+    this.cardsOfLongTurns();
     return this.enqueue(async () => {
       for (const run of this.store.openRuns()) {
         if (run.status !== "running" && !(run.status === "needs-human" && run.reason === missingProcess(run.process))) continue;

@@ -14,6 +14,8 @@ export interface KeeperOptions {
   delayMs: number;
   /** the same for a run that waits for the person: only long enough for the transcript to be written */
   soonMs: number;
+  /** how long an agent works in one turn before its next card */
+  midMs: number;
   /** what the run is, for the request; null: it is gone */
   about: (run: string) => Pick<CardInput, "process" | "step" | "title"> | null;
   changed: () => void;
@@ -28,6 +30,8 @@ export class CardKeeper {
   /** by session: the run its next card is for, and the timer to it */
   private due = new Map<string, { run: string; soon: boolean; timer: ReturnType<typeof setTimeout> }>();
   private busy = new Map<string, Promise<void>>();
+  /** by session: when its conversation was last read for a card */
+  private readAt = new Map<string, number>();
   private closed = false;
   private error: { text: string; at: number } | null = null;
 
@@ -60,6 +64,11 @@ export class CardKeeper {
     }, soon ? this.o.soonMs : this.o.delayMs);
     timer.unref();
     this.due.set(session, { run, soon, timer });
+  }
+
+  /** The run's agent is in the middle of a turn: a long one gets cards on the way too. */
+  working(run: string, session: string): void {
+    if (this.o.now() - (this.readAt.get(session) ?? -Infinity) >= this.o.midMs) this.touch(run, session, false);
   }
 
   /** The card as the UI shows it: in its language, else in the one it has. */
@@ -103,6 +112,7 @@ export class CardKeeper {
 
   /** One at a time per session: the next one reads from where this one ends. */
   private start(session: string, run: string): void {
+    this.readAt.set(session, this.o.now());
     const before = this.busy.get(session) ?? Promise.resolve();
     const p = before.then(() => this.make(session, run)).catch((e) => this.o.log(`card of ${run}: ${(e as Error).message}`))
       .finally(() => { if (this.busy.get(session) === p) this.busy.delete(session); });
