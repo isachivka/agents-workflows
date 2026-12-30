@@ -544,6 +544,13 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
       }
       return done();
     }
+    case "typing": {
+      // the turn a wait was declared in is over, also when agterm never reported it completed
+      // (a review over the session: blocked, then idle), so the turn this line starts uses the wait up
+      const s = cur?.role === input.role ? st(cur.id) : undefined;
+      if (s?.wait) s.wait.parked = true;
+      return done();
+    }
     case "event": {
       if (!cur || !cur.waitFor || st(cur.id).status !== "waiting") return done();
       const ev = input.event;

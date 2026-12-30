@@ -224,6 +224,8 @@ export type Input =
   | { kind: "halt"; reason: string }
   | { kind: "start-blocked"; entry: string; reason: string }
   | { kind: "delivered"; entry: string }
+  /** a line is about to be typed to the role: flowd types only between turns */
+  | { kind: "typing"; role: string }
   | { kind: "wait"; entry: string; note: string; human: boolean; sessionActive: boolean };
 
 export type Action =

@@ -224,7 +224,9 @@ topics), each run can have a conversation with the person, opened by its first m
   reminder follows. When the agent's next turn begins, the wait is used up: a turn that then ends
   without a report is reminded as usual. Each `flow wait` resets the reminder count, so a step may
   wait legitimately any number of times. A turn agterm never sees (no `active`) does not use the
-  wait up.
+  wait up. A line flowd types to the agent (the person's answer or message among them) goes out only
+  between turns, so the turn it starts uses the wait up even when agterm never reported the end of the
+  one before.
 - A wait shows on the run: `waiting since <time>: <note>` on the run page (the run's current step) and in
   `flow show`, `waiting: <note>` on the Now page and in `flow ls`. With `--human` the wait is on a
   person and the run is listed under "Waiting for you".

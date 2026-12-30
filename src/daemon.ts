@@ -2062,6 +2062,8 @@ export class Flowd {
           // the line stays queued, retried on the next flush; a draft nobody touched for draftClearMs is cleared first
           if (!(await this.handOver(run, row, session))) continue;
         }
+        // before the line too: the agent's active may come before type() returns
+        if (Object.values(run.entries).some((e) => e.wait && !e.wait.parked)) await this.enqueue(() => this.apply(run.id, { kind: "typing", role: row.role }));
         // set before the line goes out, not when it is marked sent: a turn quick enough to end before the
         // mark still comes after this (closing a done run's zmx agent needs that turn)
         this.store.setOutboxFrom(row.id, this.store.lastEventId());

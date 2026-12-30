@@ -46,6 +46,22 @@ test("flow review opens the file over the agent's session and waits for the pers
   await t.f.close();
 });
 
+test("once the agent starts on the answer the run no longer waits for the person, though agterm never said its turn was over", async () => {
+  const t = await atB();
+  const status = (s: string) => t.f.submit({ type: "agterm.status", data: { session: "S9", status: s }, source: "agterm" });
+  const waits = () => t.f.runSummary(t.f.store.getRun("p#1")!).needsYou;
+  await status("active");
+  await t.f.review({ session: "S9", file: t.file, note: "x" });
+  await status("blocked"); // agterm, for as long as the review is open
+  assert.equal(waits(), true);
+  await status("idle");
+  await t.end("R1", submitted());
+  assert.deepEqual([t.typed().length, waits()], [1, true]);
+  await status("active");
+  assert.equal(waits(), false);
+  await t.f.close();
+});
+
 test("a cancel, another's submit and a lost review never read as an answer", async () => {
   const t = await atB();
   const cases: [ReviewResult, RegExp][] = [

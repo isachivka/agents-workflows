@@ -270,6 +270,19 @@ test("a wait from an idle session starts parked", () => {
   assert.equal(s.run.entries.b.wait, undefined);
 });
 
+test("a line typed to the waiting agent ends the turn the wait was declared in, whatever agterm reported", () => {
+  const s = new Sim(LINEAR, STEPS, { pm: "S1" }).send({ kind: "start" });
+  turn(s, "active");
+  s.send(wait("the plan", { human: true }));
+  turn(s, "idle"); // no completed: a review over the session kept it blocked
+  s.send({ kind: "typing", role: "other" });
+  assert.equal(s.run.entries.b.wait?.parked, false);
+  s.send({ kind: "typing", role: "pm" });
+  assert.equal(s.run.entries.b.wait?.note, "the plan"); // until the agent starts on it
+  turn(s, "active");
+  assert.equal(s.run.entries.b.wait, undefined);
+});
+
 test("the step's timeout still runs while its agent waits", () => {
   const s = new Sim("description: d\ncwd: /tmp\nroles: {pm: {spawn: c}}\nsteps:\n  - {step: b, role: pm, timeout: 1m}\n", STEPS, { pm: "S1" }).send({ kind: "start" });
   turn(s, "active");
