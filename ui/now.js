@@ -1,6 +1,7 @@
 // The home screen: the runs on the left, the chosen one beside them.
 import { html, useState, useEffect } from "./vendor/preact-htm.js";
 import { api, useData, useNow, enc, attempt, focus, Icon, Loading } from "./lib.js";
+import { Grip } from "./grip.js";
 import { repoName } from "./pr.js";
 import { t, tn, getLang, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
@@ -49,7 +50,7 @@ function Waiting({ r, now, on }) {
   </a>`;
 }
 
-/** A run that works on its own: one line, its steps as dots. */
+/** A run that works on its own: its name and, under it, its steps as dots. */
 const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${r.name || undefined} aria-current=${on ? "true" : undefined}>
   <span>${listTitle(r)}</span><${Dots} r=${r} /></a>`;
 
@@ -113,7 +114,7 @@ export function Now({ arg, hidden, onHidden }) {
       </section>`}
       <div class="listfoot"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} />
         ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}</p>`}</div>
-    </aside>
+    </aside><${Grip} />
     <main class="detail">${sel
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} key=${sel.id} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>

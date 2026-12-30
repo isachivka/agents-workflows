@@ -5,6 +5,7 @@ import { t, setLang, getLang, defaultLang, LANGS, describeRun, situation, curren
   eventSentence, entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase,
   thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
 import { CardLines, Choices, goneAgents, isOpen, pinned, runName, Said, WorkLinks, WriteBox } from "./ask.js";
+import { Grip } from "./grip.js";
 import { Now } from "./now.js";
 import { panelHistory, plainClick } from "./panel.js";
 import { savedTheme, setTheme, systemTheme } from "./theme.js";
@@ -306,7 +307,7 @@ function Processes({ arg: name, sub, rest }) {
     <aside class="list" aria-label=${t("nav.processes")}>
       ${list.map((x) => html`<a class="item proc" href="#/process/${enc(x.name)}" aria-current=${p && p.name === x.name ? "true" : undefined} key=${x.name}>
         <b>${x.label || x.name}</b><span class="cnt">${x.openRuns.length || ""}</span><span class=${`sub${x.valid ? "" : " you-text"}`}>${x.valid ? x.description : t("proc.invalid")}</span></a>`)}
-    </aside>
+    </aside><${Grip} />
     <main class="detail"><a class="back" href="#/processes">← ${t("proc.all")}</a>
       ${p ? html`<${ProcessView} p=${p} sub=${sub} rest=${rest} runs=${runs} steps=${steps} key=${p.name} />`
         : name ? html`<p class="err-box">${t("proc.missing", { name })}</p>` : html`<p class="muted">${t("procs.empty")}</p>`}</main>

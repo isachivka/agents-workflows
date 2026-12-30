@@ -84,7 +84,13 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 
 /* a list beside the page: runs, processes */
 .split { display: flex; flex: 1 1 auto; align-items: stretch; }
-.list { flex: 0 0 320px; min-width: 0; background: var(--list); border-right: 1px solid var(--line); padding-bottom: 20px; }
+.list { flex: 0 0 var(--list-w, 320px); min-width: 0; background: var(--list); border-right: 1px solid var(--line); padding-bottom: 20px; }
+/* the list's right edge: a wide place to grab around a thin line */
+.grip { flex: 0 0 0; position: relative; z-index: 2; cursor: col-resize; touch-action: none; }
+.grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: -6px; width: 11px; }
+.grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: -2px; width: 3px; }
+.grip:is(:hover, :active, :focus-visible)::after { background: var(--ctl); }
+.grip:focus-visible { outline: none; }
 .detail { flex: 1 1 0; min-width: 0; padding: 36px 48px 48px; display: flex; flex-direction: column; gap: 22px; }
 .detail > .back { display: none; }
 .list h2 { font-size: 14px; margin: 0; padding: 18px 16px 8px; }
@@ -97,6 +103,7 @@ code, pre { font-family: var(--mono); font-size: 13px; }
 .item .age, .item .cnt { font-size: 13px; line-height: 21px; color: var(--muted); text-align: right; white-space: nowrap; }
 .item .cnt { font-family: var(--mono); }
 .item.line, .item.past { border-top: 0; align-items: center; min-height: 38px; padding: 6px 16px; }
+.item.line { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 8px 16px 10px; }
 .item.past { min-height: 33px; font-size: 14px; }
 .works { padding: 12px 0; }
 .works:not(:first-child) { border-top: 1px solid var(--line); }
@@ -290,6 +297,7 @@ table.tech th { color: var(--muted); font-weight: 400; }
   .item.line, .item.past { min-height: 44px; }
   .page { padding: 12px 16px 40px; gap: 22px; }
   .split .list { flex: 1 1 100%; border-right: 0; }
+  .grip { display: none; }
   .split .detail, .split.picked .list { display: none; }
   /* nothing is open beside the list, so no row is the chosen one */
   .split:not(.picked) .item[aria-current]:not(:hover) { background: none; }
