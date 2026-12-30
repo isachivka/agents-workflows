@@ -142,7 +142,8 @@ export interface EntryState {
 /** Declared mid-turn it parks on that turn's end; the agent's next turn uses it up. */
 export interface AgentWait { note: string; human: boolean; since: number; parked: boolean; say?: WaitContent }
 /** What goes to the person with a wait: `text` in the messenger instead of the note, links under it, a file. */
-export interface WaitContent { text: string; links?: string[]; file?: string }
+/** `about`: the question page or the review the wait is for: only its answer settles the call */
+export interface WaitContent { text: string; links?: string[]; file?: string; about?: string }
 
 /** queued: started over max_runs; open (it binds sessions), waits for a free slot */
 export type RunStatus = "queued" | "running" | "paused" | "needs-human" | "done" | "stopped";

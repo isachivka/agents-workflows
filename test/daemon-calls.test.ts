@@ -258,3 +258,87 @@ test("turned on while a run already waits: it does not call again; news still go
   assert.equal(chatLog().at(-1), "post T1 news");
   await again.f.close();
 });
+
+test("an answer to an earlier question settles only that question's call", async () => {
+  const dir = makeHome({});
+  const t = await atB(TWO, { reports: { dir: join(dir, "reports"), url: "https://reports.example.net" } });
+  const q = join(t.home, "q.html");
+  writeFileSync(q, '<input type="checkbox" name="choice" value="a">');
+  const { url } = await t.f.ask({ session: "S1", file: q, note: "A?" }) as { url: string };
+  const token = /\/r\/([0-9a-f]{32})\//.exec(url)![1];
+  await t.ask("B?");
+  const answer = () => t.f.reports!.questions!.post(token, "answer", { choice: ["a"] });
+  assert.equal((await answer()).status, 200);
+  assert.equal((await answer()).status, 200); // changed later
+  assert.equal(t.f.store.call("p#1")?.sent, null);
+  await t.tick(6 * MIN, 6 * MIN);
+  assert.deepEqual(t.posts(), ["post T1 p#1 waits for you: B?"]);
+  await t.f.close();
+
+  const u = await atB(TWO, { reports: { dir: join(dir, "reports"), url: "https://reports.example.net" } });
+  await u.f.ask({ session: "S1", file: q, note: "A?" }).then((r) => u.f.reports!.questions!.post(/\/r\/([0-9a-f]{32})\//.exec((r as { url: string }).url)![1], "answer", { choice: ["a"] }));
+  assert.notEqual(u.f.store.call("p#1")?.sent, null); // its own answer does settle it
+  await u.f.close();
+});
+
+const nested = (outer: string, leaf: string) => ({ ...proc("  - {inner: true, role: pm}\n", outer, "outer"), ...proc("  - {step: b, role: pm}\n", leaf, "leaf") });
+async function atLeaf(outer: string, leaf: string, away: string) {
+  resetChat();
+  const home = makeHome({ ...STEP_FILES, ...ON, ...nested(outer, leaf), "plugins.yaml": `fakechat: {${away}}\n` });
+  const t = await startFlowd(home, { presence: async () => null, reports: { dir: join(home, "reports"), url: "https://reports.example.net" } });
+  t.agterm.addSession("S1");
+  await t.f.submit({ type: "run.start", data: { process: "outer", bind: { pm: "S1" }, inner: ["leaf"] }, source: "test" });
+  await settle(t.f);
+  await t.f.submit(status("active"));
+  writeFileSync(join(home, "log.pdf"), "%PDF");
+  writeFileSync(join(home, "q.html"), '<input type="checkbox" name="choice" value="a">');
+  return { ...t, home };
+}
+
+test("what an agent shows in a nested run obeys the root's notify: false, as flow say does, whatever away_after says", async () => {
+  for (const away of ["", "away_after: 5m"]) {
+    const t = await atLeaf("notify: false\n", "", away);
+    assert.match((await t.f.say({ session: "S1", text: "x" })).error!, /keeps out of/);
+    await t.f.wait({ session: "S1", note: "ok?", human: true, links: ["https://a.example/1"], file: join(t.home, "log.pdf") });
+    await settle(t.f);
+    t.clock.t += 1_000;
+    await t.f.ask({ session: "S1", file: join(t.home, "q.html"), note: "Which?" });
+    await settle(t.f);
+    assert.deepEqual(chatLog(), [], away);
+    await t.f.close();
+  }
+});
+
+test("a nested process that is silent itself still shows what its agent asks, as a held call", async () => {
+  for (const away of ["", "away_after: 5m"]) {
+    const t = await atLeaf("", "notify: false\n", away);
+    await t.f.wait({ session: "S1", note: "ok?", human: true, links: ["https://a.example/1"] });
+    await settle(t.f);
+    assert.deepEqual(chatLog(), ["open outer#1 ", "post T1 ok?\nhttps://a.example/1"], away);
+    t.clock.t += 1_000;
+    const { url } = await t.f.ask({ session: "S1", file: join(t.home, "q.html"), note: "Which?" }) as { url: string };
+    await settle(t.f);
+    assert.deepEqual(chatLog().slice(2), [`post T1 Which?\n${url}`], away);
+    assert.equal(t.f.store.call("leaf#1") !== null, away !== ""); // ask goes the held way too, not around it
+    await t.f.close();
+  }
+});
+
+test("a call answered while its conversation was being opened is not posted", async () => {
+  const g = globalThis as any;
+  const slow = CHAT_PLUGIN.replace("async open(run: any) {", "async open(run: any) { await g.__flowsOpen;");
+  const t = await atB({ ...TWO, "plugins/fakechat.ts": slow });
+  t.at.p = null;
+  let go = () => {};
+  g.__flowsOpen = new Promise<void>((r) => { go = r; });
+  t.clock.t += 1_000;
+  await t.f.wait({ session: "S1", note: "old?", human: true });
+  await new Promise((r) => setTimeout(r, 20));
+  await t.f.submit(byHuman("b"));
+  assert.equal(t.f.store.call("p#1"), null);
+  go();
+  await t.f.idle();
+  delete g.__flowsOpen;
+  assert.deepEqual(chatLog().map((c) => c.split(" ")[0]), ["open"]);
+  await t.f.close();
+});

@@ -1429,7 +1429,7 @@ export class Flowd {
       }
     } else page = this.reports!.publishText("ask.html", askPage(fragment!, q.note));
     this.store.addQuestion({ token: page.token, run: run.id, entry: t.entry, iteration: run.iteration, role, url: page.url, created: this.now(), ...(adapter ? { adapter: adapter.name } : {}) });
-    const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note: `${q.note} · ${page.url}`, human: true, ...(this.callsFirst(run) ? { say: { text: q.note, links: [page.url] } } : {}) }, source: "cli" });
+    const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note: `${q.note} · ${page.url}`, human: true, ...(this.callsFirst(run) || this.keptOut(run) ? { say: { text: q.note, links: [page.url], about: page.token } } : {}) }, source: "cli" });
     if (r.error) return { error: r.error };
     this.log(`${run.id} ${role}: asked at ${t.entry}: ${page.url}`);
     const said = this.callsFirst(run) ? {} : await this.say({ run: run.id, text: `${q.note}\n${page.url}` });
@@ -1465,7 +1465,7 @@ export class Flowd {
       }
       this.store.addReview({ id, run: run.id, entry: t.entry, iteration: run.iteration, role, note, created: this.now() });
       const text = `${note}\nThe review is open in agterm, on the Mac.`;
-      const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note, human: true, ...(this.callsFirst(run) ? { say: { text } } : {}) }, source: "cli" });
+      const r = await this.submit({ type: "entry.wait", data: { session: q.session, run: run.id, entry: t.entry, note, human: true, ...(this.callsFirst(run) || this.keptOut(run) ? { say: { text, about: id } } : {}) }, source: "cli" });
       if (r.error) {
         this.store.endReview(id, this.now()); // first: its end is not news for the agent
         await this.agterm.cancelReview?.(id).catch((e) => this.log(`${run.id}: cancelling review ${id}: ${msg(e)}`));
@@ -1525,7 +1525,7 @@ export class Flowd {
     const told = this.store.tx(() => {
       if (!this.store.endReview(r.id, this.now())) return false;
       if (here) this.store.enqueue(r.run, r.role, line, null, this.now(), person);
-      if (here && person) this.callAnswered(r.run);
+      if (here && person) this.callAnswered(r.run, r.id);
       return true;
     });
     if (!told) return;
@@ -1572,7 +1572,7 @@ export class Flowd {
   /** Keeps the answer and types it into the role that asked. */
   private deliverAnswer(q: Question, answer: Answer): void {
     this.store.setAnswer(q.token, answer, this.now());
-    this.callAnswered(q.run);
+    this.callAnswered(q.run, q.token);
     const a = this.plugins.chat();
     const chat = a && !("error" in a) && !this.defs.processes[this.rootOf(this.store.getRun(q.run)!).process]?.notify?.off ? a.name : undefined;
     this.store.enqueue(q.run, q.role,
@@ -1606,10 +1606,15 @@ export class Flowd {
     }
   }
 
-  /** Whether a question of this run goes out as a held call: `away_after` is set and the messenger is not off for it. */
+  /** Whether a question an agent of this run asks goes out as a held call: `away_after` is set and `flow say` would not be refused. */
   private callsFirst(run: RunState): boolean {
     const a = this.plugins.chat();
-    return Boolean(a && !("error" in a) && a.awayMs) && ![run, this.rootOf(run)].some((r) => this.defs.processes[r.process]?.notify?.off);
+    return Boolean(a && !("error" in a) && a.awayMs) && !this.keptOut(run);
+  }
+
+  /** The run's conversation belongs to a process that stays out of the messenger: what an agent writes does not go there. */
+  private keptOut(run: RunState): boolean {
+    return this.defs.processes[this.rootOf(run).process]?.notify?.off === true;
   }
 
   /** `flow say`: the agent writes to its run's conversation. */
@@ -1620,7 +1625,7 @@ export class Flowd {
     const run = q.run ? this.store.getRun(q.run) : q.session ? this.store.runBySession(q.session)?.run : undefined;
     if (!run) return { error: q.run ? `no run ${q.run}` : q.session ? "no open run is bound to this session" : "no session: run this inside a flow session, or pass --run" };
     // a process kept out of the messenger stays out: an agent's own message opens no conversation either
-    if (this.defs.processes[this.rootOf(run).process]?.notify?.off) {
+    if (this.keptOut(run)) {
       return { error: `${this.rootOf(run).process} keeps out of ${a.name} (notify: false): nothing was sent. Put what the person needs in your step's report note instead` };
     }
     const c = await this.content(q);
@@ -1804,7 +1809,8 @@ export class Flowd {
     const entries = this.defs.processes[run.process]?.entries ?? [];
     const off = this.defs.processes[run.process]?.notify?.off === true;
     const says: (() => Promise<unknown>)[] = [];
-    const post = (text: string, file?: string) => { if (!off) says.push(async () => a.chat.post(await this.chatFor(this.rootOf(run), a), { text, ...(file ? { file } : {}) }, a.ctx)); };
+    const say = (text: string, file?: string) => { says.push(async () => a.chat.post(await this.chatFor(this.rootOf(run), a), { text, ...(file ? { file } : {}) }, a.ctx)); };
+    const post = (text: string) => { if (!off) say(text); };
 
     // entries that turned done in this commit (a new iteration starts them all over: nothing turned done)
     if (before && before.iteration === run.iteration) {
@@ -1837,7 +1843,7 @@ export class Flowd {
       }
     } else if (!a.awayMs && open(run) && this.needsYou(run) && !(before && open(before) && this.needsYou(before))) {
       const m = this.callOf(run);
-      if (m) post(m.text, m.file);
+      if (m) say(m.text, m.file); // its switches are looked at there
     }
     // ponytail: one chain for every run's notices, so a run's "done", "waits" and "end" keep their order; per run if it gets slow
     for (const say of says) this.notices = this.notices.then(say).catch((e) => this.plugins.fault(a.name, e));
@@ -1846,17 +1852,18 @@ export class Flowd {
 
   /**
    * What a run that waits for the person tells them; null: nothing (switched off). `waits: false` silences
-   * a plain wait, not one its agent gave something to show.
+   * a plain wait, not one its agent gave something to show: that is the agent's own word, and like
+   * `flow say` it is up to the root's process whether it may go to the messenger.
    */
   private callOf(run: RunState): { text: string; note: string; file?: string } | null {
-    if (this.defs.processes[run.process]?.notify?.off) return null;
     const cur = this.currentEntry(run);
     const n = cur ? this.notifyOf(cur) : {};
     const say = run.status === "needs-human" ? undefined : this.waitContent(run);
-    if (n.waits === false && !say) return null;
+    const plain = this.defs.processes[run.process]?.notify?.off === true || n.waits === false; // flowd's own words are off
+    if (say ? this.keptOut(run) : plain) return null;
     const note = say?.text ?? this.waitsFor(run);
     // the person acts from the message (a phone): the PR is one tap away
-    const text = n.waits === false ? note : this.notice(n.waitsText, run, cur, note, `${run.id} waits for you: ${note}${run.vars.pr ? `\n${run.vars.pr}` : ""}`);
+    const text = plain ? note : this.notice(n.waitsText, run, cur, note, `${run.id} waits for you: ${note}${run.vars.pr ? `\n${run.vars.pr}` : ""}`);
     const links = (say?.links ?? []).filter((l) => !text.split(/\s+/).includes(l));
     return { text: [text, ...links].join("\n"), note, ...(say?.file ? { file: say.file } : {}) };
   }
@@ -1885,10 +1892,11 @@ export class Flowd {
     if (c) this.store.putCall({ run: run.id, key, ...c }, this.now());
   }
 
-  /** The person reacted; the agent just has not started on it yet. */
-  private callAnswered(run: string): void {
-    const c = this.store.call(run);
-    if (c) this.store.markCall(run, c.key, "sent", this.now());
+  /** The person answered this page or review; the agent just has not started on it yet. A later question stays open. */
+  private callAnswered(id: string, about: string): void {
+    const run = this.store.getRun(id);
+    const c = this.store.call(id);
+    if (c && run && this.waitContent(run)?.about === about) this.store.markCall(id, c.key, "sent", this.now());
   }
 
   /**
@@ -1947,7 +1955,9 @@ export class Flowd {
     this.notices = this.notices.then(async () => {
       try {
         if (!this.stillDue(c)) return; // answered while it stood in line
-        await a.chat.post(await this.chatFor(this.rootOf(this.store.getRun(c.run)!), a), { text: c.text, ...(c.file ? { file: c.file } : {}) }, a.ctx);
+        const address = await this.chatFor(this.rootOf(this.store.getRun(c.run)!), a);
+        if (!this.stillDue(c)) return; // or while the conversation was being opened
+        await a.chat.post(address, { text: c.text, ...(c.file ? { file: c.file } : {}) }, a.ctx);
         this.store.markCall(c.run, c.key, "sent", this.now());
         this.plugins.works(a.name);
       } catch (e) {

@@ -204,7 +204,8 @@ conversation three things. Each can be turned off and worded with a template:
 
 `notify.waits: false` silences a plain wait. One whose agent gave the person something to look at (`flow ask`,
 `flow review`, `flow wait --human` with `--link` or `--file`) still reaches them. Links a `waits_text` does not hold
-are put under it. With [`away_after`](plugins.md#chat-adapters) set, "waits" goes to the computer first, as a banner.
+are put under it. That content is the agent's own word: in a nested run it goes by the root process's `notify: false`,
+as `flow say` does, not by the nested one's. With [`away_after`](plugins.md#chat-adapters) set, "waits" goes to the computer first, as a banner.
 
 ```yaml
 # steps/plan.md
