@@ -3,6 +3,7 @@ import { html, useState, useEffect } from "./vendor/preact-htm.js";
 import { api, useData, useNow, enc, attempt, focus, Icon, Loading } from "./lib.js";
 import { Grip } from "./grip.js";
 import { repoName } from "./pr.js";
+import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf } from "./text.js";
 import { CardLines, Choices, Dots, isOpen, runName, RunLine, Said, stepSession, WorkLinks, WriteBox } from "./ask.js";
@@ -77,6 +78,8 @@ export function Now({ arg, hidden, onHidden }) {
   const now = useNow();
   const [older, setOlder] = useState(false);
   const [past, setPast] = useState(null);
+  const [side, setSide] = useState(savedSide);
+  const flipSide = () => { saveSide(!side); setSide(!side); };
   const dayStart = new Date(now).setHours(0, 0, 0, 0);
   const allRounds = useRounds(data, dayStart);
   if (!data) return html`<div class="page"><${Loading} error=${error} /></div>`;
@@ -115,13 +118,14 @@ export function Now({ arg, hidden, onHidden }) {
       <div class="listfoot"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} />
         ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}</p>`}</div>
     </aside><${Grip} />
-    <main class="detail">${sel
-      ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} key=${sel.id} />`
+    <div class="beside"><main class="detail">${sel
+      ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} key=${sel.id} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>
+      ${sel && side && html`<${Side} id=${sel.id} now=${now} key=${sel.id} />`}</div>
   </div>`;
 }
 
-function Detail({ r, under, now }) {
+function Detail({ r, under, now, side, onSide }) {
   const [err, setErr] = useState(null);
   const h = headline(r);
   const d = describeRun(r);
@@ -129,7 +133,8 @@ function Detail({ r, under, now }) {
   const sid = stepSession(r);
   const live = isOpen(r);
   return html`
-    <${RunLine} r=${r} now=${now} named=${r.needsYou} />
+    <div class="topline"><${RunLine} r=${r} now=${now} named=${r.needsYou} />
+      <button type="button" class="btn quiet" aria-expanded=${side} aria-controls="side" onClick=${onSide}>${t(side ? "side.hide" : "side.show")}</button></div>
     <h1>${h.title}</h1>
     <${CardLines} card=${r.card} />
     ${r.needsYou ? html`<${Said} r=${r} />`

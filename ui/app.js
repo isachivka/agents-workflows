@@ -1,12 +1,12 @@
 import { html, render, useState, useEffect, useRef } from "./vendor/preact-htm.js";
-import { api, useData, useNow, useRoute, go, attempt, focus, isUrl, enc, clean, sessionLabel, Icon, Err, Loading } from "./lib.js";
-import { issueUrl, repoName } from "./pr.js";
+import { api, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, Icon, Err, Loading } from "./lib.js";
+import { repoName } from "./pr.js";
 import { t, setLang, getLang, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
-  eventSentence, entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase,
-  thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
-import { CardLines, Choices, goneAgents, isOpen, pinned, runName, Said, WorkLinks, WriteBox } from "./ask.js";
+  entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
+import { CardLines, Choices, isOpen, runName, Said, WorkLinks, WriteBox } from "./ask.js";
 import { Grip } from "./grip.js";
 import { Now } from "./now.js";
+import { Agents, ByHand, Details, History, OtherOptions, Pill } from "./side.js";
 import { panelHistory, plainClick } from "./panel.js";
 import { savedTheme, setTheme, systemTheme } from "./theme.js";
 
@@ -25,14 +25,6 @@ function savedLang() {
   try { return localStorage.getItem(LANG_KEY) || defaultLang(navigator.language); } catch { return defaultLang(navigator.language); }
 }
 setLang(savedLang());
-
-
-const Pill = ({ tone, children }) => html`<span class="pill ${tone}">${children}</span>`;
-
-function RestoreButton({ r, role, many, setErr, cls = "btn quiet" }) {
-  const restore = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), setErr);
-  return html`<button class=${cls} title=${t("why.restore")} onClick=${restore}><${Icon} name="again" />${many ? t("act.restoreOf", { role }) : t("act.restore")}</button>`;
-}
 
 
 function Run({ arg: id }) {
@@ -62,7 +54,7 @@ function Run({ arg: id }) {
     ${r.needsYou ? html`<${Decide} key=${r.current} r=${r} now=${now} />` : html`<${WriteBox} r=${r} />`}
     <div class="cols">
       <section class="main-col"><h2>${live ? t("now.stepOf", { i: p.i, n: p.n }) : t("proc.stepsTitle")}</h2>
-        <${Timeline} r=${r} now=${now} post=${post} live=${live} quiet=${Boolean(situation(r))} /></section>
+        <${Timeline} r=${r} now=${now} live=${live} quiet=${Boolean(situation(r))} /></section>
       <aside class="side-col">
         <div class="links col"><${WorkLinks} r=${r} /></div>
         <${Agents} r=${r} post=${post} live=${live} />
@@ -87,33 +79,9 @@ function Decide({ r, now }) {
   </section>`;
 }
 
-function OtherOptions({ r, cur }) {
-  const { data: sessions } = useData("/api/sessions", false);
-  const [target, setTarget] = useState("");
-  const [sess, setSess] = useState("");
-  const [why, setWhy] = useState("");
-  const [err, setErr] = useState(null);
-  const post = (path, body = {}) => attempt(() => api("POST", `/api/runs/${enc(r.id)}${path}`, body), setErr);
-  const path = `/entries/${enc(cur.id)}`;
-  return html`<details class="more"><summary>${t("run.otherOptions")}</summary><div class="ov">
-    <${Err} msg=${err} />
-    <div><button class="btn" onClick=${post(`${path}/done`, pinned(r))}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
-    <div><input class="grow" placeholder=${t("skip.reason")} aria-label=${t("skip.reason")} value=${why} onInput=${(e) => setWhy(e.target.value)} />
-      <button class="btn" disabled=${!why.trim()} onClick=${post(`${path}/skip`, { note: why.trim() })}>${t("act.skip")}</button></div>
-    <div><select aria-label=${t("act.goto")} value=${target} onChange=${(e) => setTarget(e.target.value)}>
-        <option value="">${t("act.goto")}</option>
-        ${r.plan.map((e, i) => html`<option value=${e.id}>${i + 1}. ${entryPhrase(e)}</option>`)}</select>
-      <button class="btn" disabled=${!target} onClick=${post(`/entries/${enc(target)}/goto`)}>${t("act.go")}</button></div>
-    ${cur.role && cur.role !== "human" && html`<div><select aria-label=${t("act.rebind")} value=${sess} onChange=${(e) => setSess(e.target.value)}>
-        <option value="">${t("act.rebind")}</option>
-        ${(sessions || []).map((x) => html`<option value=${x.id}>${sessionLabel(x)}</option>`)}</select>
-      <button class="btn" disabled=${!sess} onClick=${post(`/roles/${enc(cur.role)}/rebind`, { session: sess })}>${t("act.go")}</button></div>`}
-  </div></details>`;
-}
-
 const roleChip = (e) => (e.role && e.kind !== "action" ? html`<b class="who">${e.role === "human" ? t("You") : e.role}</b> · ` : "");
 
-function Timeline({ r, now, post, live, quiet }) {
+function Timeline({ r, now, live, quiet }) {
   // a detour shows once it has been entered
   const shown = r.plan.filter((e) => !e.detour || e.status !== "pending");
   return html`<ol class="tl">${shown.map((e) => {
@@ -124,7 +92,7 @@ function Timeline({ r, now, post, live, quiet }) {
     return html`<li key=${e.id}>
       <span class="dot ${dot}"></span>
       ${cur
-        ? html`<${Current} r=${r} e=${e} now=${now} post=${post} live=${live} quiet=${quiet} />`
+        ? html`<${Current} r=${r} e=${e} now=${now} live=${live} quiet=${quiet} />`
         : html`<div class="stp ${e.status === "pending" ? "next" : ""}">
             <span>${roleChip(e)}${entryPhrase(e)}${e.status === "skipped" ? html` <span class="pill">${t("run.skipped")}</span>` : ""}</span>
             ${e.status !== "pending" && (e.startedAt || e.note) && html`<span class="small muted">${e.startedAt ? moment(e.startedAt, now) : ""}${e.note ? ` · “${e.note}”` : ""}</span>`}
@@ -185,14 +153,12 @@ function CurrentInner({ r, e, live }) {
   </div>`;
 }
 
-function Current({ r, e, now, post, live, quiet }) {
-  const [why, setWhy] = useState("");
+function Current({ r, e, now, live, quiet }) {
   const [err, setErr] = useState(null);
   if (e.kind === "inner") return html`<${CurrentInner} r=${r} e=${e} live=${live} />`;
   const st = r.entries[e.id] || {};
   const sid = e.role && e.role !== "human" ? r.roles[e.role] : null;
   const since = r.agentWait ? r.agentWait.since : e.startedAt;
-  const path = `/entries/${enc(e.id)}`;
   return html`<div class="box cur">
     <div class="meta"><${Pill} tone=${quiet ? "you" : "work"}>${quiet ? describeRun(r).tag : t("run.now")}<//>
       <span class="muted small">${[!quiet && r.status !== "paused" && since ? t("run.running", { d: duration(now - since) }) : "", st.attempts > 1 ? t("run.attempt", { n: st.attempts }) : ""].filter(Boolean).join(" · ")}</span></div>
@@ -204,12 +170,7 @@ function Current({ r, e, now, post, live, quiet }) {
     <${Err} msg=${err} />
     ${sid && !quiet && html`<div class="acts"><button class="btn primary" onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: e.role })}</button></div>`}
     ${(e.kind === "agent" || e.kind === "human") && html`<${PromptFold} run=${r.id} entry=${e.id} step=${e.step} label=${e.kind === "agent" ? t("run.toldAgent") : t("proc.toldHuman")} />`}
-    ${live && !quiet && html`<details class="more"><summary>${t("run.stepIn")}</summary><div class="ov">
-      <div><button class="btn" onClick=${post(`${path}/done`, pinned(r), setErr)}>${t("act.markDone")}</button><span class="muted small">${t("why.markDone")}</span></div>
-      <div><button class="btn" onClick=${post(`${path}/retry`, {}, setErr)}>${t("run.startAgain")}</button><span class="muted small">${t("why.restart")}</span></div>
-      <div><input class="grow" placeholder=${t("skip.reason")} value=${why} onInput=${(ev) => setWhy(ev.target.value)} />
-        <button class="btn" disabled=${!why.trim()} onClick=${post(`${path}/skip`, { note: why.trim() }, setErr)}>${t("act.skip")}</button></div>
-    </div></details>`}
+    ${live && !quiet && html`<details class="more"><summary>${t("run.stepIn")}</summary><${ByHand} r=${r} /></details>`}
   </div>`;
 }
 
@@ -220,75 +181,6 @@ function PromptFold({ run, entry, step, label }) {
     ${data ? (step ? html`<${Prompt} key=${getLang()} step=${step} text=${data.text} />` : html`<pre class="instr">${data.text}</pre>`)
       : error ? html`<p class="err-box">${error.message}</p>` : on && html`<p class="muted">${t("loading")}</p>`}
   </details>`;
-}
-
-function Details({ vars }) {
-  const rows = Object.entries(vars);
-  return html`<details class="fold"><summary>${t("run.details")}</summary><div>
-    ${rows.length === 0 ? html`<p class="muted small">${t("run.noDetails")}</p>`
-      : html`<dl class="dl">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${isUrl(v) ? html`<a href=${v} target="_blank" rel="noreferrer">${v}</a>`
-        : k === "issue" && issueUrl(vars) ? html`<a href=${issueUrl(vars)} target="_blank" rel="noreferrer">${v}</a>` : v}</dd>`)}</dl>`}
-  </div></details>`;
-}
-
-/** A zmx agent (kept after its run, or on a host without agterm): the command that attaches a terminal to it. */
-const zmxAttach = (sessions, sid) => {
-  const s = sid && sid.startsWith("zmx:") && (sessions || []).find((x) => x.id === sid);
-  return s && s.attach ? html`<p class="muted small"><code>${s.attach}</code></p>` : null;
-};
-
-function Agents({ r, post, live }) {
-  const { data: sessions } = useData("/api/sessions", false);
-  const [pick, setPick] = useState({});
-  // one error for the panel, shown at the role whose button caused it; the next action clears it
-  const [err, setErr] = useState(null);
-  const errAt = (role) => (msg) => setErr(msg ? { role, msg } : null);
-  const errOf = (role) => err && err.role === role && html`<${Err} msg=${err.msg} />`;
-  const cur = currentEntry(r);
-  const roles = Object.entries(r.roles);
-  if (roles.length === 0) return null;
-  return html`<details class="fold" open><summary>${t("run.agents")}</summary><div>
-    ${roles.map(([role, sid]) => {
-      const status = sid ? r.sessions[sid] || "unknown" : null;
-      const lent = cur && cur.kind === "inner" && cur.child && cur.role === role;
-      // hibernate closed it: the next line to it, or Wake, resumes its conversation
-      if ((r.asleep || []).includes(role)) {
-        const wake = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), errAt(role));
-        return html`<div class="agent" key=${role}>${errOf(role)}<div class="agent-row"><b class="who grow">${role}</b>
-          <${Pill} tone="calm">${t("agent.asleep")}<//><button class="btn quiet" title=${t("why.wake")} onClick=${wake}>${t("act.wake")}</button></div></div>`;
-      }
-      return html`<div class="agent" key=${role}>
-        ${errOf(role)}
-        <div class="agent-row"><b class="who grow">${role}</b>
-          ${lent ? html`<${Pill} tone="work">${t("agent.busyWith", { run: runLabel(cur.child) })}<//>` : sid ? html`<${Pill} tone=${status === "active" ? "work" : status === "blocked" ? "you" : "calm"}>${t(`sess.${status}`)}<//>`
-            : live && html`<span class="muted small">${t("run.noSession")}</span>`}
-          ${sessions && goneAgents(r, sessions).includes(role)
-            ? html`<${RestoreButton} r=${r} role=${role} setErr=${errAt(role)} />`
-            : sid && html`<button class="btn quiet" onClick=${focus(sid, errAt(role))}>${t("act.terminal")}</button>`}</div>
-        ${zmxAttach(sessions, sid)}
-        ${live && html`<details class="more small"><summary>${t("run.agentMore")}</summary><div class="ov">
-          <div><button class="btn" onClick=${() => { if (confirm(t("confirm.respawn", { role }))) post(`/roles/${enc(role)}/respawn`, {}, errAt(role))(); }}>${t("act.respawn")}</button></div>
-          <div><select value=${pick[role] || ""} onChange=${(e) => setPick({ ...pick, [role]: e.target.value })}>
-              <option value="">${t("act.rebind")}</option>
-              ${(sessions || []).map((x) => html`<option value=${x.id}>${sessionLabel(x)}</option>`)}</select>
-            <button class="btn" disabled=${!pick[role]} onClick=${post(`/roles/${enc(role)}/rebind`, { session: pick[role] }, errAt(role))}>${t("act.go")}</button></div>
-        </div></details>`}
-      </div>`;
-    })}
-  </div></details>`;
-}
-
-function History({ r, now }) {
-  const lines = r.events.map((e) => [e, eventSentence(e, r.plan)]).filter(([, s]) => s).slice(0, 5);
-  return html`<details class="fold"><summary>${t("run.happened")}</summary><div>
-    ${lines.length === 0 ? html`<p class="muted small">${t("run.nothingYet")}</p>`
-      : html`<ul class="feed">${lines.map(([e, s]) => html`<li><span class="muted tm">${moment(e.ts, now)}</span><span>${s}</span></li>`)}</ul>`}
-    <details class="more small"><summary>${t("run.fullHistory")}</summary><div class="scroll"><table class="tech">
-      <thead><tr><th>${t("tech.when")}</th><th>${t("tech.type")}</th><th>${t("tech.step")}</th><th>${t("tech.outcome")}</th><th>${t("tech.data")}</th></tr></thead>
-      <tbody>${r.events.map((e) => html`<tr><td class="muted">${new Date(e.ts).toLocaleString(getLang())}</td><td>${e.type}</td>
-        <td>${e.entry || e.data.entry || ""}</td><td>${e.outcome || ""}</td><td class="muted"><code>${JSON.stringify(e.data).slice(0, 160)}</code></td></tr>`)}</tbody>
-    </table></div></details>
-  </div></details>`;
 }
 
 const DefErrors = ({ p }) => html`

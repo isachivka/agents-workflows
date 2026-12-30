@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// app.js needs a DOM to run, so these read its source: a failed action's error belongs to the block
+// the pages need a DOM to run, so these read its source: a failed action's error belongs to the block
 // whose button caused it (spec: "inline above the actions that caused it"), not to the page head,
 // which on a narrow screen can be two screens above the Agents panel.
-const APP = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "app.js"), "utf8");
+const UI = join(dirname(fileURLToPath(import.meta.url)), "..", "ui");
+const APP = ["app.js", "side.js"].map((f) => readFileSync(join(UI, f), "utf8")).join("\n").replaceAll("\nexport ", "\n");
 const fn = (name: string) => {
   const at = APP.indexOf(`\nfunction ${name}(`);
   assert.ok(at >= 0, `function ${name} not found`);
@@ -16,7 +17,7 @@ const fn = (name: string) => {
 };
 const params = (src: string) => src.slice(src.indexOf("({") + 2, src.indexOf("})"));
 
-for (const name of ["Current", "CurrentInner", "Agents"]) {
+for (const name of ["Current", "CurrentInner", "Agents", "ByHand", "OtherOptions"]) {
   test(`${name} shows its actions' errors itself, not through the page's setErr`, () => {
     const src = fn(name);
     assert.doesNotMatch(params(src), /\bsetErr\b/, `${name} still takes the page-wide setErr`);

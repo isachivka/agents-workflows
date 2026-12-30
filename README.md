@@ -27,7 +27,8 @@ watch and take over at any time.
   waits for you, what works on its own and how far along its steps, and, folded, what finished today. Beside them is
   the one you chose: what it is for and where it stands ([run cards](docs/concepts.md#run-cards), off
   until you switch them on), the agent's question in its own words, and what you can do: open the
-  review, the page, the PR or the terminal, write to the agent, retry, skip or stop. Hide whole
+  review, the page, the PR or the terminal, write to the agent, retry, skip or stop. A panel at the right, which you can hide, has its variables, its agents and the ways
+  to step in by hand. Hide whole
   processes from that page (a filter kept in the browser, with a line saying how many runs it hides
   and whether any waits for you). Read each process as a story, with each step explained in a side
   panel and its prompt translated into Russian by a local Codex model, and start it. A process is

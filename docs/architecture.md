@@ -46,6 +46,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `plugins/telegram.ts` | The built-in Telegram chat adapter: a topic per run in a group, on grammY. |
 | `ui/index.html`, `ui/app.js`, `ui/style.css` | The web UI: plain browser JavaScript, no build. `app.js` holds the shell and the run, process, start and settings pages. |
 | `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, the steps as dots. |
+| `ui/side.js` | What is behind a run: stepping in by hand, its data, its agents, what happened. The panel at the right of the home screen, and the same blocks on the run's page. |
 | `ui/grip.js` | The edge between a list and the page beside it: dragged, moved with the arrow keys; the width is kept in the browser. |
 | `ui/theme.js` | Day, night, or as the system; the choice stays in the browser. |
 | `ui/text.js` | Every UI string in English and Russian, and the rules that turn a run into words. Tested by `test/ui-text.test.ts`. |
