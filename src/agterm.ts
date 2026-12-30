@@ -63,7 +63,11 @@ export interface Terminal {
   reviewResult?(id: string, signal: AbortSignal): Promise<ReviewResult>;
   /** closes an open review, its notes included */
   cancelReview?(id: string): Promise<void>;
+  /** a desktop banner whose click opens the session; false: none was shown (switched off, the session snoozed); agterm only */
+  notify?(session: string, o: Banner): Promise<boolean>;
 }
+
+export interface Banner { title: string; body: string; sound: boolean }
 
 /** What a review shows: a file, or a diff taken in `cwd` (revisions and paths as `git diff` takes them). */
 export interface ReviewOpts { title: string; file?: string; diff?: { cwd: string; revs: string[]; paths: string[] }; cards?: string }
@@ -144,7 +148,7 @@ export function expandHome(path: string, home = homedir()): string {
   return path.startsWith("~/") ? join(home, path.slice(2)) : path;
 }
 
-export function run(bin: string, args: string[], stdin?: string, o: { env?: NodeJS.ProcessEnv; cwd?: string } = {}): Promise<string> {
+export function run(bin: string, args: string[], stdin?: string, o: { env?: NodeJS.ProcessEnv; cwd?: string; timeout?: number } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(bin, args, { timeout: 15_000, ...o }, (err, stdout, stderr) => {
       if (err) reject(new Error(`${basename(bin)} ${args.slice(0, 2).join(" ")}: ${String(stderr).trim() || err.message}`));
@@ -166,6 +170,7 @@ export function realAgterm(
   submitDelayMs = 500,
   opener = process.env.FLOWS_OPEN || "open",
   pollMs = 200,
+  player = "afplay",
 ): Agterm {
   const windows = async (): Promise<{ id: string; name: string; open: boolean }[]> =>
     JSON.parse(await run(bin, ["window", "list", "--json"]))?.result?.windows ?? [];
@@ -356,6 +361,14 @@ export function realAgterm(
     },
     async cancelReview(id) {
       await run(bin, ["review", "cancel", id]);
+    },
+    async notify(session, o) {
+      const answer = JSON.parse(await run(bin, ["notify", "--json", "--target", paneOf(session).id, `--title=${o.title}`, "--", o.body]));
+      // agterm explains a banner it did not post; one held back because the session is in front was seen all the same
+      if (/banners" is off|snoozed/i.test(String(answer?.result?.text ?? ""))) return false;
+      // `agtermctl notify` has no sound of its own
+      if (o.sound) await run(player, ["/System/Library/Sounds/Glass.aiff"]).catch(() => {});
+      return true;
     },
     async text(session) {
       const { id, pane } = paneOf(session);

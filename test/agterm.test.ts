@@ -414,3 +414,26 @@ test("a review's end: submitted, cancelled, unknown to agterm; anything else is 
   stop.abort();
   await assert.rejects(p);
 });
+
+test("a banner goes to the session, a split pane's to its session; only a repeat plays a sound", async () => {
+  const banner = (answer: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "flows-banner-"));
+    const log = join(dir, "log"), bin = join(dir, "bin");
+    writeFileSync(bin, `#!/bin/sh\n{ printf '[%s]' "$@"; echo; } >> '${log}'\n${answer}\n`);
+    chmodSync(bin, 0o755);
+    return { a: realAgterm(bin, 0, "open", 200, bin), log: () => readFileSync(log, "utf8") };
+  };
+  const ok = banner(`echo '{"ok":true,"result":{"id":"S3"}}'`);
+  assert.equal(await ok.a.notify!("S3:right", { title: "The thing", body: "-x?", sound: false }), true);
+  assert.equal(ok.log(), "[notify][--json][--target][S3][--title=The thing][--][-x?]\n");
+  assert.equal(await ok.a.notify!("S1", { title: "t", body: "b", sound: true }), true);
+  assert.match(ok.log(), /\n\[\/System\/Library\/Sounds\/Glass\.aiff\]\n$/);
+
+  const off = banner(`echo '{"ok":true,"result":{"text":"badge updated, but \\"Show notification banners\\" is off, so no banner was posted"}}'`);
+  assert.equal(await off.a.notify!("S1", { title: "t", body: "b", sound: true }), false);
+  assert.doesNotMatch(off.log(), /Glass/);
+  assert.equal(await banner(`echo '{"ok":true,"result":{"text":"badge updated, but the session is snoozed here, so nothing was delivered on this host"}}'`).a.notify!("S1", { title: "t", body: "b", sound: false }), false);
+  // held back because the person is looking at the session: they see the question
+  assert.equal(await banner(`echo '{"ok":true,"result":{"text":"the session is in front"}}'`).a.notify!("S1", { title: "t", body: "b", sound: false }), true);
+  await assert.rejects(banner("echo 'no such session' >&2; exit 1").a.notify!("S1", { title: "t", body: "b", sound: false }), /no such session/);
+});
