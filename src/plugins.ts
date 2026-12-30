@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CORE_EVENTS } from "./defs.ts";
+import { CORE_EVENTS, parseDuration } from "./defs.ts";
 import type { Dict, FlowEvent, Outcome } from "./types.ts";
 
 export interface PluginEvent { type: string; data?: Dict; outcome?: Outcome; run?: string; entry?: string }
@@ -31,7 +31,8 @@ export interface ChatAdapter {
   /** the run's ended conversation is in use again: its run was reopened */
   reopen?(address: string, ctx: PluginCtx): Promise<unknown> | unknown;
 }
-export interface ActiveChat { name: string; chat: ChatAdapter; ctx: PluginCtx }
+/** `awayMs`: how long without input at the computer before a run's call goes to the messenger; 0: at once, no banners */
+export interface ActiveChat { name: string; chat: ChatAdapter; ctx: PluginCtx; awayMs: number }
 /** A way to log in to the UI from outside: a page with the provider's button, and its callback's check. */
 export interface LoginProvider {
   /** the login page's body: the provider's button, which comes back to `callback` (/auth/<plugin name>) */
@@ -111,6 +112,15 @@ const keyOf = (w: Watch) => (w.run ? key(w.run, w.entry ?? "") : subscriptionKey
 const RESERVED = new Set(["flow", "signal"]);
 // what failed when it is no watch and no action (an action's error is kept under its name)
 const PLUGIN = "plugin", ADAPTER = "adapter", TITLE = "title";
+/** `away_after` of the messenger's section, in ms; absent or 0: off */
+function awayAfter(v: unknown): number {
+  if (v === undefined || v === null || v === 0 || v === "0") return 0;
+  try {
+    const ms = parseDuration(v);
+    if (ms >= 60_000) return ms;
+  } catch { /* told below */ }
+  throw new Error(`away_after: ${JSON.stringify(v)} is not a duration of 1m or more (5m, 1h; 0 turns it off): the messenger gets everything at once`);
+}
 const isThenable = (v: unknown): v is PromiseLike<unknown> => !!v && (typeof v === "object" || typeof v === "function") && typeof (v as { then?: unknown }).then === "function";
 const kindOf = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "an array" : typeof v === "object" ? "an object" : `a ${typeof v}`);
 
@@ -165,6 +175,10 @@ export class PluginHost {
       if (a && "error" in a) this.loadErrors[kind] = a.error;
       else delete this.loadErrors[kind];
     }
+    const c = this.activeOf("chat");
+    if (c && "plugin" in c) {
+      try { awayAfter(c.ctx.config.away_after); } catch (e) { this.failed(c.plugin.name, "away_after", e); this.log(`[${c.plugin.name}] ${msg(e)}`); }
+    }
   }
 
   /** The plugin providing `kind` whose name has a section in plugins.yaml; two are an error. */
@@ -178,7 +192,10 @@ export class PluginHost {
   /** The active chat adapter: a plugin with `chat` whose name has a section in plugins.yaml. */
   chat(): ActiveChat | { error: string } | null {
     const a = this.activeOf("chat");
-    return a && "plugin" in a ? { name: a.plugin.name, chat: a.plugin.chat!, ctx: a.ctx } : a;
+    if (!a || !("plugin" in a)) return a;
+    let awayMs = 0;
+    try { awayMs = awayAfter(a.ctx.config.away_after); } catch { /* said at load */ }
+    return { name: a.plugin.name, chat: a.plugin.chat!, ctx: a.ctx, awayMs };
   }
 
   /** The active pages adapter: a plugin with `pages` whose name has a section in plugins.yaml. */

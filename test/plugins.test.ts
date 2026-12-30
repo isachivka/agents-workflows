@@ -339,3 +339,23 @@ test("refresh is not asked for an unwatched or replaced wait, nor for a subscrip
   assert.ok(calls >= 4); // the subscription is retried as it was
   h.stopAll();
 });
+
+test("away_after of the active messenger: a duration of a minute or more; absent or 0 is off, anything else off with an error", async () => {
+  const away = async (value?: unknown) => {
+    const h = new PluginHost({ dirs: [], config: { m: value === undefined ? {} : { away_after: value } }, sink: () => {}, log: () => {} });
+    h.add({ name: "m", chat: { open: () => "a", post: () => {}, close: () => {} } } as never);
+    await h.load();
+    const a = h.chat();
+    assert.ok(a && !("error" in a));
+    return [a.awayMs, h.status()[0].lastError];
+  };
+  assert.deepEqual(await away(), [0, null]);
+  assert.deepEqual(await away(0), [0, null]);
+  assert.deepEqual(await away("1m"), [60_000, null]);
+  assert.deepEqual(await away("5m"), [300_000, null]);
+  for (const bad of ["30s", "soon", -1, true]) {
+    const [ms, error] = await away(bad);
+    assert.equal(ms, 0);
+    assert.match(String(error), /away_after/);
+  }
+});
