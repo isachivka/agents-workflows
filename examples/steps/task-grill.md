@@ -13,13 +13,8 @@ You are in the project, `{{vars.project}}`. Change no project file in this step.
    put options into a cards file (the `flow` skill, "line by line"), run
    `flow review {{vars.task_dir}}/questions.md --note "Questions before the plan" --cards <cards.json>` and end your turn.
    Add the answers to the brief as they were given.
-4. Write `{{vars.task_dir}}/dod.md`, the definition of done: where the task ends for the person, as a short list of things that can
-   be seen to be true. Merged, released and installed (on what) are different ends: name the right one. Their words
-   decide. Where they do not say and more than one end is sensible, write your best guess and mark it `guess`: the plan
-   review asks them. A request to work on something together ("a session to change…") ends when they say that it does.
-5. Is it a trifle? Yes only if the change is obvious from the request, touches one place, is easy to take back, and
+4. Is it a trifle? Yes only if the change is obvious from the request, touches one place, is easy to take back, and
    leaves nothing to choose between. In doubt it is not. A trifle: `flow set small=yes`; the plan, the debate and the
-   person's approval are then skipped. So if its `dod.md` has a guess, ask that one question first:
-   `flow wait --human --note "Where does this end: <the options>?"`, end your turn, and write the answer down.
+   person's approval are then skipped.
 
 Done: `flow done --note "<what is asked, one line>; <trifle | full path>"`.
