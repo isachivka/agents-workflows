@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionInfo } from "../src/agterm.ts";
+import type { Flowd } from "../src/daemon.ts";
 import { FakeAgterm, draftBox, STEP_FILES, makeHome, proc, settle, startFlowd, watches, resetWatches, previouses, subs, pluginCtx, ctxOf, resetSubs } from "./daemon-helpers.ts";
 
 const TWO = proc("  - {step: b, role: pm}\n  - {step: c, role: pm}\n");
@@ -164,15 +165,73 @@ test("after a restart, waits are re-armed and queued lines are delivered; stale 
   await B.f.close();
 });
 
-test("a bound session missing from agterm at startup is treated as closed", async () => {
+/** The tick's check, `s` seconds later. */
+const later = async (x: { f: Flowd; clock: { t: number } }, s: number) => {
+  x.clock.t += s * 1000;
+  await x.f.tickNow();
+  await settle(x.f);
+};
+
+test("a bound session missing from agterm since startup is treated as closed after a minute, not before", async () => {
   const home = makeHome({ ...STEP_FILES, ...TWO });
   const A = await startFlowd(home, { agterm: new FakeAgterm().addSession("S1") });
   await A.f.submit(start("p", { pm: "S1" }));
   await A.f.close();
   const B = await startFlowd(home, { agterm: new FakeAgterm() });
   await settle(B.f);
-  const run = B.f.store.getRun("p#1")!;
-  assert.equal(run.roles.pm, null);
+  await later(B, 59);
+  assert.equal(B.f.store.getRun("p#1")!.roles.pm, "S1");
+  await later(B, 1);
+  assert.equal(B.f.store.getRun("p#1")!.roles.pm, null);
+  await B.f.close();
+});
+
+// Live on 2027-01-01: agterm restarted, three typings failed in three seconds, and a run stopped as "session closed"
+// while its session came back with agterm.
+test("agterm away for a while closes no session: the line goes out once when it is back", async () => {
+  const x = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+  x.agterm.down = true;
+  await x.f.submit(start("p", { pm: "S1" }));
+  for (let i = 0; i < 30; i++) await later(x, 5);
+  x.agterm.down = false;
+  x.agterm.failType = 8; // it answers, but takes no text yet
+  await settle(x.f);
+  assert.deepEqual([x.f.store.getRun("p#1")!.status, x.f.store.getRun("p#1")!.roles.pm, x.agterm.typed()], ["running", "S1", []]);
+  await settle(x.f);
+  assert.equal(x.agterm.typed().length, 1);
+  await x.f.close();
+});
+
+test("a half list while agterm brings its sessions back closes none", async () => {
+  const home = makeHome({ ...STEP_FILES, ...TWO });
+  const A = await startFlowd(home, { agterm: new FakeAgterm().addSession("S1") });
+  await A.f.submit(start("p", { pm: "S1" }));
+  await A.f.close();
+  const B = await startFlowd(home, { agterm: new FakeAgterm() });
+  await later(B, 30);
+  B.agterm.addSession("S1");
+  await later(B, 40);
+  assert.equal(B.f.store.getRun("p#1")!.roles.pm, "S1");
+  // gone, gone, there but taking no text, gone: the minute starts again
+  B.agterm.sessions = [];
+  await later(B, 5);
+  await later(B, 40);
+  B.agterm.addSession("S1");
+  B.agterm.failType = 1;
+  await later(B, 10);
+  B.agterm.sessions = [];
+  await later(B, 10);
+  await later(B, 50);
+  assert.equal(B.f.store.getRun("p#1")!.roles.pm, "S1");
+  // no list says nothing either way: it starts again too
+  B.agterm.down = true;
+  await later(B, 5);
+  B.agterm.down = false;
+  await later(B, 30);
+  await later(B, 50);
+  assert.equal(B.f.store.getRun("p#1")!.roles.pm, "S1");
+  await later(B, 10);
+  assert.equal(B.f.store.getRun("p#1")!.roles.pm, null);
   await B.f.close();
 });
 
@@ -236,11 +295,13 @@ test("three failed spawns stop the run with the reason", async () => {
   await f.close();
 });
 
-test("three failed typings treat the session as closed", async () => {
-  const { f, agterm } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
-  agterm.failType = 3;
+test("a line for a session agterm has not had for a minute stops the run as closed", async () => {
+  const x = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm() });
+  const { f } = x;
   await f.submit(start("p", { pm: "S1" }));
-  await settle(f);
+  await later(x, 0);
+  assert.equal(f.store.getRun("p#1")!.status, "running");
+  await later(x, 60);
   const run = f.store.getRun("p#1")!;
   assert.equal(run.roles.pm, null);
   assert.equal(run.status, "needs-human");
@@ -1673,15 +1734,24 @@ test("a turn agterm kept off a split session's row is taken from its tree on the
   await f.close();
 });
 
-test("a split pane that is gone closes its role on the next tick", async () => {
+test("a split pane that is gone for a minute closes its role, with no line to type; one that comes back does not", async () => {
   const { f, agterm, clock } = await startFlowd(makeHome(PAIR("peer")), { tickMs: 0 });
   await f.submit(start("p"));
   await settle(f);
-  agterm.sessions = agterm.sessions.filter((s) => s.id !== "S1:right");
-  clock.t += 10_000;
-  await f.tickNow();
-  await settle(f);
-  assert.equal(f.store.getRun("p#1")!.roles.peer, null);
+  const both = agterm.sessions, left = both.filter((s) => s.id !== "S1:right");
+  const peer = () => f.store.getRun("p#1")!.roles.peer;
+  agterm.sessions = left; // agterm restarted: the main pane is back first
+  await later({ f, clock }, 10);
+  await later({ f, clock }, 30);
+  agterm.sessions = both;
+  await later({ f, clock }, 25);
+  assert.equal(peer(), "S1:right");
+  agterm.sessions = left;
+  await later({ f, clock }, 5);
+  await later({ f, clock }, 55);
+  assert.equal(peer(), "S1:right");
+  await later({ f, clock }, 5);
+  assert.equal(peer(), null);
   await f.close();
 });
 
@@ -2059,7 +2129,8 @@ test("at start a report stored before a crash is processed before the session ch
   const run = B.f.store.getRun("p#1")!;
   assert.deepEqual([run.entries.b.status, run.entries.b.note, run.status, run.reason], ["done", "b ok", "running", undefined]);
   assert.equal(run.current, "c"); // before the fix: b still active, the report refused, the run stopped as "session closed"
-  assert.equal(run.roles.pm, null); // the session check still unbinds the gone session, after the report
+  await later(B, 60);
+  assert.equal(B.f.store.getRun("p#1")!.roles.pm, null); // the session check still unbinds the gone session, after the report
   assert.equal(B.f.store.event(stored)!.processed, true);
   assert.deepEqual(B.f.store.unprocessed(), []);
   await B.f.close();

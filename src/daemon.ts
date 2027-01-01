@@ -149,6 +149,8 @@ export function runName(run: RunState, label: string | undefined, created: numbe
   return `${what} · ${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** how long every list agterm gives must lack a session before flowd takes it for closed by itself */
+const GONE_MS = 60_000;
 const AGTERM_STATUSES = new Set(["active", "completed", "idle", "blocked"]);
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 const stepBodies = (d: Defs) => JSON.stringify(Object.values(d.steps).map((s) => [s.id, s.summary, s.body]));
@@ -208,6 +210,10 @@ export class Flowd {
   private warmAgain = false;
   private listeners = new Set<(what: "runs" | "defs") => void>();
   private lastTyped = new Map<string, number>();
+  /** agterm sessions open runs hold that its lists lack, and since when: see noteAgtermList */
+  private missingSince = new Map<string, number>();
+  /** logOnce: the faults logged and not over */
+  private faults = new Map<string, string>();
   private spawning = new Set<string>();
   /** processes their `pause_on` switch has paused: their starts queue, their queue waits */
   private pausedProcesses = new Set<string>();
@@ -403,6 +409,13 @@ export class Flowd {
     return () => { this.listeners.delete(fn); };
   }
 
+  /** Logs a fault that repeats every second or so once, and again only when it changes; null: it is over. */
+  private logOnce(what: string, fault: string | null): void {
+    if (fault === null) { this.faults.delete(what); return; }
+    if (this.faults.get(what) !== fault) this.log(`${what}: ${fault}`);
+    this.faults.set(what, fault);
+  }
+
   private changed(what: "runs" | "defs"): void {
     for (const fn of this.listeners) fn(what);
   }
@@ -587,6 +600,7 @@ export class Flowd {
       const now = shown ?? (was === "active" ? "completed" : "idle");
       this.store.setSessionStatus(s.id, now, this.now());
     }
+    this.noteAgtermList(live);
     const held = [...this.heldSessions()];
     // zmx shows no turn status: a zmx session keeps the one its hooks last reported
     let zmxLive: SessionInfo[] | undefined;
@@ -603,7 +617,8 @@ export class Flowd {
       if (!(session.startsWith("zmx:") ? zmxLive || !this.zmx : live)) continue; // cannot tell
       // a turn that ended while flowd was down must still start its reminder clock
       if (ids.has(session)) found.push({ type: "agterm.status", data: { session, status: this.store.sessionStatus(session) }, source: "flowd" });
-      else found.push({ type: "agterm.closed", data: { session }, source: "flowd" });
+      // agterm may still be bringing its sessions back: the ticks decide (noteAgtermList)
+      else if (session.startsWith("zmx:")) found.push({ type: "agterm.closed", data: { session }, source: "flowd" });
     }
     return found;
   }
@@ -622,13 +637,29 @@ export class Flowd {
   }
 
   /**
-   * Sessions that send no closed event: a zmx session (missing from `zmx list`) and a split pane
-   * (agterm reports a closed split as hidden; gone from the tree once its pane is destroyed).
+   * What agterm's list of sessions, or none, says of those open runs hold; returns the ones to take for closed:
+   * missing from every list for GONE_MS. A restarting agterm answers nothing at first, then a list that is not
+   * complete yet, so one list without a session proves nothing, and no list starts the minute again.
+   */
+  private noteAgtermList(list: SessionInfo[] | undefined): string[] {
+    if (!list) { this.missingSince.clear(); return []; }
+    const live = new Set(list.map((s) => s.id));
+    const missing = [...this.heldSessions()].filter((s) => !s.startsWith("zmx:") && !live.has(s));
+    for (const s of [...this.missingSince.keys()]) if (!missing.includes(s)) this.missingSince.delete(s);
+    for (const s of missing) if (!this.missingSince.has(s)) this.missingSince.set(s, this.now());
+    return missing.filter((s) => this.now() - this.missingSince.get(s)! >= GONE_MS);
+  }
+
+  /**
+   * Sessions whose close nobody announced: a zmx session (missing from `zmx list`), a split pane (agterm
+   * reports a closed split as hidden; gone from the tree once its pane is destroyed), any agterm session
+   * closed while flowd or agterm was down.
    */
   private async checkUnannounced(): Promise<void> {
     const held = [...this.heldSessions()];
-    for (const [term, ids] of [[this.zmx, held.filter((s) => s.startsWith("zmx:"))], [this.agterm, held.filter((s) => s.endsWith(":right"))]] as const) {
+    for (const [term, ids] of [[this.zmx, held.filter((s) => s.startsWith("zmx:"))], [this.agterm, held.filter((s) => !s.startsWith("zmx:"))]] as const) {
       if (!term || !ids.length) continue;
+      const list = term === this.agterm ? "session list" : "zmx session list";
       // a list is only as new as its question: a session bound after it was asked is not missing from it
       const asked = this.store.lastEventId();
       const askedAt = this.now();
@@ -636,16 +667,19 @@ export class Flowd {
       try {
         tree = await term.tree();
       } catch (e) {
-        this.log(`session list: ${msg(e)}`);
+        if (term === this.agterm) this.noteAgtermList(undefined);
+        this.logOnce(list, msg(e));
         continue;
       }
       if (this.closing) return; // a late answer after close(): the store may be gone
+      this.logOnce(list, null);
       const live = new Set(tree.map((s) => s.id));
       const holding = this.heldSessions();
       for (const s of tree) if (s.split && holding.has(s.id)) this.catchUpTurn(s.id, s.split, askedAt);
       const rebound = (session: string) => this.store.openRuns()
         .some((r) => Object.values(r.roles).includes(session) && (this.store.lastBindIn(r.id, session)?.id ?? 0) > asked);
-      for (const session of ids) {
+      const gone = term === this.agterm ? this.noteAgtermList(tree) : ids;
+      for (const session of gone) {
         if (!live.has(session) && holding.has(session) && !rebound(session) && this.store.sessionStatus(session) !== "closed") {
           void this.submit({ type: "agterm.closed", data: { session }, source: "flowd" });
         }
@@ -2283,14 +2317,12 @@ export class Flowd {
         this.store.setOutboxFrom(row.id, this.store.lastEventId());
         await this.termOf(session).type(session, this.lineFor(run, row));
         this.store.markSent(row.id, this.now());
+        this.logOnce(`type into ${session}`, null);
         this.lastTyped.set(session, this.now());
         if (row.entry_id) void this.reportDelivered(row.run_id, row.entry_id, session);
       } catch (e) {
-        this.log(`type into ${session}: ${msg(e)}`);
-        if (this.store.bumpOutbox(row.id) >= 3) {
-          this.store.markSent(row.id, this.now());
-          await this.submit({ type: "agterm.closed", data: { session, reason: msg(e) }, source: "flowd" });
-        }
+        // no proof the session is gone: the line stays queued, and the ticks tell whether the session is
+        this.logOnce(`type into ${session}`, msg(e));
       }
     }
   }
