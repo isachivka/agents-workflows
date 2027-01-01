@@ -27,7 +27,7 @@ export async function readPresence(
   }
 }
 
-const VERDICT = /app:"com\.umputun\.agterm".* req:"[^"]*?:([^":]+):[^":]*".*isMuted: (true|false)/;
+const VERDICT = /^(\S+) (\S+) .*app:"com\.umputun\.agterm".* req:"[^"]*?:([^":]+):[^":]*".*isMuted: (true|false)/;
 
 /**
  * What became of the banner agterm posted on `session` at `since` (ms): shown, or muted by a Focus mode such as Do Not
@@ -36,12 +36,13 @@ const VERDICT = /app:"com\.umputun\.agterm".* req:"[^"]*?:([^":]+):[^":]*".*isMu
  */
 export async function bannerShown(session: string, since: number, o: { bin?: string; limitMs?: number; pauseMs?: number } = {}): Promise<boolean | null> {
   const until = Date.now() + (o.limitMs ?? 5_000);
-  const args = ["show", "--start", `@${Math.floor(since / 1000)}`, "--style", "compact", "--predicate",
+  const args = ["show", "--start", `@${Math.floor(since / 1000)}`, "--timezone", "UTC", "--style", "compact", "--predicate",
     'process == "NotificationCenter" AND subsystem == "com.apple.unc" AND category == "dnd" AND eventMessage CONTAINS "isMuted"'];
   for (let left = until - Date.now(); left > 0; left = until - Date.now()) {
     const out = await run(o.bin ?? "/usr/bin/log", args, undefined, { timeout: left }).catch(() => "");
-    const line = out.split("\n").map((l) => VERDICT.exec(l)).filter((m) => m?.[1] === session).at(-1);
-    if (line) return line[2] === "false";
+    // `--start` takes whole seconds: an earlier banner of this session may be among the lines
+    const line = out.split("\n").map((l) => VERDICT.exec(l)).filter((m) => m?.[3] === session && Date.parse(`${m[1]}T${m[2]}Z`) >= since).at(-1);
+    if (line) return line[4] === "false";
     await new Promise((r) => setTimeout(r, Math.min(o.pauseMs ?? 300, Math.max(0, until - Date.now()))));
   }
   return null;

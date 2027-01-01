@@ -25,8 +25,9 @@ test("a failing ioreg, or another system, is unknown", async () => {
   assert.equal(await readPresence(async () => { throw new Error("must not run"); }, "linux"), null);
 });
 
-const verdict = (session: string, muted: boolean, app = "com.umputun.agterm") =>
-  `2027-01-02 00:56:35.310 Df NotificationCenter[843:f6e] [com.apple.unc:dnd] Not playing sound for <NotificationRecord app:"${app}" ident:"B3E5-1A58" req:"90EE:${session}:notify" uuid:"E96F" alertStyle:"banner">: consoleConnected: true, isMuted: ${muted}, hasSound: false, darkWake: false`;
+const AT = Date.parse("2027-01-02T00:56:35.310Z");
+const verdict = (session: string, muted: boolean, app = "com.umputun.agterm", at = AT) =>
+  `${new Date(at).toISOString().replace("T", " ").slice(0, -1)} Df NotificationCenter[843:f6e] [com.apple.unc:dnd] Not playing sound for <NotificationRecord app:"${app}" ident:"B3E5-1A58" req:"90EE:${session}:notify" uuid:"E96F" alertStyle:"banner">: consoleConnected: true, isMuted: ${muted}, hasSound: false, darkWake: false`;
 
 /** A `log` whose n-th call runs the n-th script (the last one from then on). */
 function fakeLog(...scripts: string[]) {
@@ -41,8 +42,8 @@ const say = (...lines: string[]) => `cat <<'E'\nTimestamp Ty Process[PID:TID]\n$
 
 test("macOS's log says whether a banner was shown or muted; the newest line of that session counts", async () => {
   const shown = fakeLog(say(verdict("S1", true), verdict("S1", false), verdict("S2", true), verdict("S1", true, "other.app")));
-  assert.equal(await bannerShown("S1", 1_798_840_102_721, shown.o), true);
-  assert.match(shown.calls()[0], /^show --start @1798840102 /); // nothing older than the banner is read
+  assert.equal(await bannerShown("S1", AT, shown.o), true);
+  assert.match(shown.calls()[0], /^show --start @1798851395 --timezone UTC /);
   assert.equal(await bannerShown("S1", 0, fakeLog(say(verdict("S1", true))).o), false);
 });
 
@@ -59,4 +60,10 @@ test("no line, a log that fails or one that hangs: unknown, within the limit", a
     assert.ok(Date.now() - t0 < 2_000, s);
   }
   assert.equal(await bannerShown("S1", 0, { bin: "/no/such/log", limitMs: 20, pauseMs: 1 }), null);
+});
+
+test("an earlier banner's line of the same second is no verdict on this one", async () => {
+  const stale = verdict("S1", false, undefined, AT - 1);
+  assert.equal(await bannerShown("S1", AT, { ...fakeLog(say(stale)).o, limitMs: 150 }), null);
+  assert.equal(await bannerShown("S1", AT, fakeLog(say(stale), say(stale, verdict("S1", true, undefined, AT + 114))).o), false);
 });
