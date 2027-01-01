@@ -72,6 +72,12 @@ test("type sends a CR again while a line of several lines is still in the compos
   assert.equal(e.calls().split(`${e.sockets}|${process.cwd()}|[type][flows-a]<\r>`).length - 1, 1, e.calls());
 });
 
+test("userInput: a screen whose caret cannot be read holds the line", async () => {
+  const z = fakeZmx();
+  z.set("screen", "garbled\n❯ \n");
+  assert.equal(await zmxTerminal({ bin: z.bin, dir: z.sockets }).userInput("zmx:flows-a"), "unclear");
+});
+
 test("type sends no CR again after a paste into a box it cannot read for sure", async () => {
   const VR = "\x1b[0m" + "─".repeat(40);
   const rows = ["history", VR, "\x1b[38;2;153;153;153m❯ \x1b[0mfirst", "  second", VR, "  footer"];

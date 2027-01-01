@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FakeAgterm, STEP_FILES, makeHome, proc, settle, startFlowd } from "./daemon-helpers.ts";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -183,10 +184,10 @@ test("agtermctl exiting before it reads its stdin (EPIPE) is no crash", async ()
   await realAgterm("/usr/bin/true", 0).type("S1", "y".repeat(4_000_000));
 });
 
-test("userInput: the caret past the prompt is a draft; a session without a surface is free; no answer or no such session holds", async () => {
+test("userInput: the caret past the prompt is a draft; no surface, no answer or no such session holds", async () => {
   const f = fakeAgtermctl();
   assert.equal(await realAgterm(f.bin).userInput("S1"), "draft"); // column 7
-  assert.equal(await realAgterm(f.bin).userInput("S2"), null); // no left surface
+  assert.equal(await realAgterm(f.bin).userInput("S2"), "unclear"); // no left surface: nothing was read
   assert.equal(await realAgterm(f.bin).userInput("S9"), "missing");
   process.env.FAKE_FAIL = "1";
   try {
@@ -209,6 +210,34 @@ test("userInput: a pane not drawn yet is read through its zmx daemon; with no re
     assert.equal(await realAgterm(g.bin, 0).userInput("S4"), null);
     d.set(["codex", "› a note"], 8, 1);
     assert.equal(await realAgterm(g.bin, 0).userInput("S4"), "draft");
+  });
+});
+
+test("a session agterm lists without a surface holds its line until its input can be read, then gets it once", async () => {
+  await withDaemon(async (d, g) => {
+    const bare = JSON.parse(TREEZ);
+    delete bare.result.tree.workspaces[0].sessions[0].surfaces[0].id; // the pane is known, its surface is not
+    g.set("tree", JSON.stringify(bare));
+    d.set(["codex", "› a note"], 8, 1);
+    assert.equal(await realAgterm(g.bin, 0).userInput("S4"), "draft");
+    d.set(["codex", "› "], 2, 1);
+    assert.equal(await realAgterm(g.bin, 0).userInput("S4"), null);
+
+    delete bare.result.tree.workspaces[0].sessions[0].surfaces; // nothing to read at all
+    g.set("tree", JSON.stringify(bare));
+    const agterm = new FakeAgterm().addSession("S4");
+    agterm.userInput = (s) => realAgterm(g.bin, 0).userInput(s);
+    const { f } = await startFlowd(makeHome({ ...STEP_FILES, ...proc("  - {step: b, role: pm}\n") }), { agterm });
+    await f.submit({ type: "run.start", data: { process: "p", bind: { pm: "S4" } }, source: "test" });
+    await settle(f);
+    await settle(f);
+    assert.deepEqual(agterm.typed(), []);
+    g.set("tree", TREEZ);
+    d.set(box(G), 2, 2);
+    await settle(f);
+    await settle(f);
+    assert.equal(agterm.typed().length, 1);
+    await f.close();
   });
 });
 

@@ -450,18 +450,19 @@ export function realAgterm(
         const info = (await a.tree()).find((s) => s.id === session);
         if (!info) return "missing";
         if (info.overlay) return "covered";
-        if (!info.surface) return null;
         // with the pane's attributes: a draft, or anything not surely empty or a suggestion, holds the line
         const vt = await paneInput(info);
         if (vt && vt.state !== "none") return holdOf(vt);
+        // agterm has no caret to give: the pane's zmx daemon has one; without that a draft left there from before
+        // could not be seen
+        const noCaret = () => (vt?.col === undefined ? "unclear" : vt.col > EMPTY_INPUT_COLUMN ? "draft" : null);
+        if (!info.surface) return noCaret();
         let column: number;
         try {
           column = await a.cursorColumn(info.surface);
         } catch (e) {
           if (!/surface not available/.test((e as Error).message)) throw e;
-          // not drawn since agterm started (a hidden split pane): no caret until somebody shows it. Its zmx
-          // daemon has one; without that a draft left there from before could not be seen
-          return vt?.col === undefined ? "unclear" : vt.col > EMPTY_INPUT_COLUMN ? "draft" : null;
+          return noCaret(); // not drawn since agterm started (a hidden split pane), until somebody shows it
         }
         if (column > EMPTY_INPUT_COLUMN) return "draft";
         if (vt) return null; // not a Claude input box (Codex, a shell): the caret was the rule

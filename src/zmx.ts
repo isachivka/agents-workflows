@@ -139,7 +139,9 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
         if (vt && vt.state !== "none") return holdOf(vt);
         // header: <revision> <cols> <rows> <cursorCol> <cursorRow> <cursorVisible>
         const s = await screen(session);
-        if (Number(s.header[3]) > EMPTY_INPUT_COLUMN) return "draft";
+        const column = Number(s.header[3]);
+        if (!Number.isInteger(column)) return "unclear";
+        if (column > EMPTY_INPUT_COLUMN) return "draft";
         // not a Claude input box: the caret was the rule; plain text only: a box of several rows is held
         return !vt && boxOfRows(s.text) ? "draft" : null;
       } catch {

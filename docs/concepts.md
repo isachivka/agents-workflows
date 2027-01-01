@@ -89,7 +89,7 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   read, a box of several rows is ambiguous (a long draft, or a suggestion a narrow pane wraps) and the
   line waits as well. An input that is not Claude Code's (Codex, a shell) is judged by the caret as
   before. Send or clear the draft and the line goes out within a second. A pane agterm has not drawn since it
-  started (a hidden split) gives no caret: its zmx daemon's caret decides, and without one the line waits
+  started (a hidden split), or lists without a surface, gives no caret: its zmx daemon's caret decides, and without one the line waits
   until the pane is shown.
 - flowd types only into an input it knows to be free: when agterm does not answer, or takes no text, the
   line waits too, for as long as that lasts.
