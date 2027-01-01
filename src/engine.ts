@@ -446,9 +446,9 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
         // a remark is new work: small ones that branch through on_fail must not add up to the retries limit
         run.entries[id] = { ...blankEntry(), attempts: old.attempts, failures: input.remark ? 0 : old.failures, woke: old.woke };
       }
-      // the number tells a second remark with the same words from this one's entry run again
       delete run.returned;
       if (input.remark) run.returned = { text: input.remark.text };
+      // the number tells a second remark with the same words from this one's entry run again
       if (input.remark) Object.assign(run.vars, { remark: input.remark.text, note: input.remark.note, remarks: String((Number(run.vars.remarks) || 0) + 1) });
       run.current = null;
       emit("flow.run.reopened", { entry: input.entry, note: input.note ?? "" });
