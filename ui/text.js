@@ -131,6 +131,10 @@ const EN = {
   "write.label": "Write to the agent",
   "write.send": "Send",
   "write.sent": "Sent. The agent gets it when its turn ends.",
+  "done.list": "Done", "done.yesterday": "yesterday", "done.more": "Show {n} more", "done.accepted": "Accepted", "done.report": "What was done", "done.noReport": "The agent left no report",
+  "done.accept": "Accept", "done.unaccept": "Take the mark off", "done.remark": "What is still to do? With this text the task goes back to work", "done.back": "Send back to work",
+  "done.moved": "Not done: the task has moved on since, it went back to work or ended again. Look at it and try again. The text is still here.",
+  "done.off": "Not sent: flows is off. Turn it on and send again. The text is still here.",
   "drop.folder": "{name}: a folder cannot be dropped here, only files", "drop.tooBig": "{name}: a file can be at most 16 MB", "drop.busy": "Uploading…",
   "now.runs": "Runs",
   "inbox.row": "Write", "inbox.title": "What needs doing?", "inbox.hint": "A new task, a remark on one, or a question. The router works out where it goes.",
@@ -302,6 +306,10 @@ const RU = {
   "write.label": "Написать агенту",
   "write.send": "Отправить",
   "write.sent": "Отправлено. Агент получит, когда закончит ход.",
+  "done.list": "Готово", "done.yesterday": "вчера", "done.more": "Показать ещё {n}", "done.accepted": "Принято", "done.report": "Что сделано", "done.noReport": "Агент не оставил отчёта",
+  "done.accept": "Принять", "done.unaccept": "Снять отметку", "done.remark": "Что доделать? С этим текстом задача вернётся в работу", "done.back": "Вернуть в работу",
+  "done.moved": "Не вышло: задача с тех пор вернулась в работу или закончилась ещё раз. Посмотри на неё и попробуй снова. Текст остался в поле.",
+  "done.off": "Не отправлено: flows выключен. Включи его и отправь ещё раз. Текст остался в поле.",
   "drop.folder": "{name}: папку сюда бросить нельзя, только файлы", "drop.tooBig": "{name}: файл может быть не больше 16 МБ", "drop.busy": "Загружается…",
   "now.runs": "Запуски",
   "inbox.row": "Написать", "inbox.title": "Что нужно сделать?", "inbox.hint": "Новая задача, замечание к старой или вопрос. Куда отправить, решит роутер.",
@@ -557,6 +565,32 @@ export function listTitle(r) {
   const full = runTitle(r);
   const plain = full && full.replace(/^(?:[A-Z][A-Z0-9]*-\d+[\s:.–—-]*|\[[^\]]*\]\s*)+/, "").trim();
   return plain ? plain[0].toUpperCase() + plain.slice(1) : full || (r.label && labelOf(r)) || runLabel(r.id);
+}
+
+/** When something ended, for a narrow list: the time today, "yesterday", else the day. */
+export function dayOrTime(ts, now) {
+  const day = (x) => new Date(x).toDateString();
+  if (day(ts) === day(now)) return clock(ts);
+  return day(ts) === day(new Date(now).setHours(0, 0, 0, 0) - 1) ? t("done.yesterday") : new Date(ts).toLocaleDateString(lang, { day: "numeric", month: "short" });
+}
+
+/** Finished tasks the person has not accepted yet, the newest ending first. */
+export const toAccept = (runs) => runs.filter((r) => r.finished && !r.finished.accepted).sort((a, b) => b.finished.at - a.finished.at);
+
+/** A text cut at its web links: `{text, href?}`. What closes the sentence after a link is not part of it. */
+export function linked(text) {
+  const out = [];
+  let from = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"«»]+/g)) {
+    let url = m[0];
+    // a closing bracket belongs to the address only when it was opened there
+    while (/[.,;:!?'*`\]]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)) url = url.slice(0, -1);
+    if (m.index > from) out.push({ text: text.slice(from, m.index) });
+    out.push({ text: url, href: url });
+    from = m.index + url.length;
+  }
+  if (from < text.length) out.push({ text: text.slice(from) });
+  return out;
 }
 
 /** The process under that name; nothing when the run has no title and goes by its process already. */

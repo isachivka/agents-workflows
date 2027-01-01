@@ -6,7 +6,8 @@ import { repoName } from "./pr.js";
 import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, labelOf, nameOf, listProcess, sentences, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
-  thenPhrase, pileShown, processOf } from "./text.js";
+  thenPhrase, pileShown, processOf, toAccept } from "./text.js";
+import { DoneList, DoneTask } from "./done.js";
 import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
 /** Rounds that ended since `since` in the given open runs. The run list only carries the current
@@ -78,7 +79,7 @@ function Finished({ rows, dayStart, sel }) {
 }
 
 export function Now({ arg, hidden, onHidden }) {
-  const { data: all, error } = useData("/api/runs?all=1");
+  const { data: all, error, reload } = useData("/api/runs?all=1");
   const { data: inbox } = useData("/api/inbox", false);
   // the router works for the others: a line of its own only when it needs the person
   const data = all && all.filter((r) => !r.inbox || r.needsYou);
@@ -98,18 +99,21 @@ export function Now({ arg, hidden, onHidden }) {
   const rounds = allRounds.filter((round) => !hidden.has(processOf(round.run)));
   const waiting = piles.filter((x) => x.top.needsYou).sort((a, b) => waitingSince(a.top) - waitingSince(b.top));
   const working = piles.filter((x) => !x.top.needsYou);
-  const finished = data.filter((r) => !isOpen(r) && !hidden.has(r.process));
+  const ended = data.filter((r) => !isOpen(r) && !hidden.has(r.process));
+  // a task is over once the person accepted it: until then it is not among what ended
+  const done = toAccept(ended);
+  const finished = ended.filter((r) => !done.includes(r));
   const today = finished.filter((r) => r.updated >= dayStart);
   // a repeating run's finished rounds sit among the finished runs, newest first
   const rows = [...(older ? finished.slice(0, 50) : today).map((r) => ({ at: r.updated, r })), ...rounds.map((round) => ({ at: round.at, round }))]
     .sort((a, b) => b.at - a.at);
   const endedToday = rows.filter((x) => x.at >= dayStart);
-  const first = (waiting[0] || working[0] || { top: rows.map((x) => x.r).find(Boolean) }).top;
+  const first = (waiting[0] || working[0] || { top: done[0] || rows.map((x) => x.r).find(Boolean) }).top;
   // nothing waits for the person: the field is what they came for
   const writing = Boolean(inbox && inbox.on && (arg === NEW || (!arg && !waiting.length)));
   const sel = writing ? null : all.find((r) => r.id === arg) || first;
   // what ended stays folded until asked for, or until there is nothing else to show
-  const showPast = past ?? (piles.length === 0 || Boolean(sel && !isOpen(sel)));
+  const showPast = past ?? ((piles.length === 0 && done.length === 0) || Boolean(sel && !isOpen(sel) && !done.includes(sel)));
   const under = ((allPiles.find((x) => sel && x.top.id === sel.id)) || { under: [] }).under;
   const on = (r) => Boolean(sel && sel.id === r.id);
   return html`<div class=${`split${arg ? " picked" : ""}`}>
@@ -117,6 +121,7 @@ export function Now({ arg, hidden, onHidden }) {
       ${inbox && inbox.on && html`<a class="item compose" href="#/runs/${NEW}" aria-current=${writing ? "true" : undefined}><${Icon} name="edit" size=${18} />${t("inbox.row")}</a>`}
       ${waiting.length > 0 && html`<section><h2 class="you-text">${t("now.waiting")} · ${waiting.length}</h2>
         ${waiting.map((x) => html`<${Waiting} r=${x.top} now=${now} on=${on(x.top)} key=${x.top.id} />`)}</section>`}
+      ${done.length > 0 && html`<${DoneList} runs=${done} sel=${sel} now=${now} />`}
       ${working.length > 0 && html`<section class="works"><h2>${t("now.working")} · ${working.length}</h2>
         ${working.map((x) => html`<${Working} r=${x.top} on=${on(x.top)} key=${x.top.id} />`)}</section>`}
       ${(finished.length > 0 || rounds.length > 0) && html`<section class="ended">
@@ -130,20 +135,21 @@ export function Now({ arg, hidden, onHidden }) {
     </aside><${Grip} edge="list" />
     <div class="beside"><main class="detail" key=${writing ? NEW : sel ? sel.id : ""}>${writing
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Inbox} runs=${all} now=${now} />` : sel
-      ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} key=${sel.id} />`
+      ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} reload=${reload} key=${sel.id} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>
       ${sel && side && html`<${Grip} edge="side" /><${Side} from=${sel} now=${now} key=${sel.id} />`}</div>
   </div>`;
 }
 
-function Detail({ r, under, now, side, onSide }) {
+function Detail({ r, under, now, side, onSide, reload }) {
+  const aside = html`<button type="button" class="btn quiet" aria-expanded=${side} aria-controls="side" onClick=${onSide}>${t(side ? "side.hide" : "side.show")}</button>`;
+  if (r.finished) return html`<${DoneTask} r=${r} now=${now} reload=${reload} aside=${aside} />`;
   const h = headline(r);
   const d = describeRun(r);
   const p = progress(r);
   const live = isOpen(r);
   return html`
-    <div class="topline"><${RunLine} r=${r} now=${now} named=${r.needsYou} />
-      <button type="button" class="btn quiet" aria-expanded=${side} aria-controls="side" onClick=${onSide}>${t(side ? "side.hide" : "side.show")}</button></div>
+    <div class="topline"><${RunLine} r=${r} now=${now} named=${r.needsYou} />${aside}</div>
     <h1>${h.title}</h1>
     <${CardLines} card=${r.card} />
     <${Places} r=${r} />

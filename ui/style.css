@@ -162,11 +162,16 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .item.line, .item.past { border-top: 0; align-items: center; min-height: 38px; padding: 6px 16px; }
 .item.line { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 8px 16px 10px; }
 .item.past { min-height: 33px; font-size: 14px; }
+.donelist { padding: 0 0 20px; }
+.donelist:has(.more) { padding-bottom: 4px; }
+.donelist:not(:first-child), .donelist + .works { border-top: 1px solid var(--line); }
+.item .sub.report { grid-column: 1 / -1; }
+.endline.more { min-height: 44px; margin: 0; border-top: 1px solid var(--line); }
 .works { padding: 0 0 20px; }
 .works:not(:first-child) { border-top: 1px solid var(--line); }
 .ended:not(:first-child)::before { content: ""; display: block; margin: 0 16px; border-top: 1px solid var(--line); }
 /* and "Write" the one under itself */
-.compose + .works { border-top: 0; }
+.compose + .works, .compose + .donelist { border-top: 0; }
 .compose + .ended::before { display: none; }
 .endline { width: 100%; min-height: 48px; margin-top: 12px; padding: 0 16px; border: 0; border-radius: 0; background: none; color: var(--muted); font-size: 14px; text-align: left; }
 .endline:hover { color: var(--fg); text-decoration: underline; }

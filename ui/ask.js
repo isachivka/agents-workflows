@@ -1,6 +1,6 @@
 // What a run shows wherever it is shown: its card, what it needs from the person with the buttons for it, the
 // box to write to its agent, and how far along its steps it is.
-import { html, useState } from "./vendor/preact-htm.js";
+import { html, useEffect, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, enc, AgentIcon, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
 import { DropField, Uploading, withPath } from "./drop.js";
 import { issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
@@ -123,28 +123,40 @@ export function Choices({ r }) {
     ${sent && html`<p class="sent" role="status">${sent}</p>`}`;
 }
 
-/** The person's own words to the agent: the same as a reply in the run's messenger conversation. */
-export function WriteBox({ r }) {
-  const [text, setText] = useState("");
+// unsent words, by run: a finished task can go back to work, or end again, under the person's hands, and its form is another one then
+const drafts = new Map();
+
+/** A field for the person's words: takes dropped files, sends on Cmd+Enter, empties only once `send` went through. */
+export function TextForm({ run, label, button, sent: says, send: post }) {
+  const [text, setText] = useState(drafts.get(run) || "");
   const [err, setErr] = useState(null);
   const [sent, setSent] = useState(false);
   const [uploading, setUploading] = useState(false);
-  if (!isOpen(r) || r.status === "queued" || !(Object.values(r.roles).some(Boolean) || (r.asleep || []).length)) return null;
+  useEffect(() => { if (text) drafts.set(run, text); else drafts.delete(run); }, [text]);
   const send = attempt(async () => {
     if (!text.trim() || uploading) return;
-    await api("POST", `/api/runs/${enc(r.id)}/message`, { text });
+    // the form may be another one before the answer is here: what is on its way is no draft
+    drafts.delete(run);
+    try { await post(text); } catch (e) { drafts.set(run, text); throw e; }
     setText("");
     setSent(true);
   }, setErr);
   return html`<form class="write" onSubmit=${(e) => { e.preventDefault(); send(); }}>
-    <label>${t("write.label")}<${DropField} rows="2" value=${text} onText=${(x) => { setText(x); setSent(false); }}
+    <label>${label}<${DropField} rows="2" value=${text} onText=${(x) => { setText(x); setSent(false); }}
       onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}
       onPath=${(p) => { setText((x) => withPath(x, p)); setSent(false); }} onBusy=${setUploading} onError=${setErr} /></label>
     <${Uploading} on=${uploading} />
     <${Err} msg=${err} />
-    <button class="btn" type="submit" disabled=${!text.trim() || uploading}>${t("write.send")}</button>
-    ${sent && html`<p class="sent" role="status">${t("write.sent")}</p>`}
+    <button class="btn" type="submit" disabled=${!text.trim() || uploading}>${button}</button>
+    ${sent && says && html`<p class="sent" role="status">${says}</p>`}
   </form>`;
+}
+
+/** The person's own words to the agent: the same as a reply in the run's messenger conversation. */
+export function WriteBox({ r }) {
+  if (!isOpen(r) || r.status === "queued" || !(Object.values(r.roles).some(Boolean) || (r.asleep || []).length)) return null;
+  return html`<${TextForm} run=${r.id} label=${t("write.label")} button=${t("write.send")} sent=${t("write.sent")}
+    send=${(text) => api("POST", `/api/runs/${enc(r.id)}/message`, { text })} />`;
 }
 
 const shortText = (s) => { const one = s.split(/(?<=[.!?])\s/)[0]; return one.length > 70 ? `${one.slice(0, 67)}…` : one; };

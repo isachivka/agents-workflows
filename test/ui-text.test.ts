@@ -350,3 +350,26 @@ test("pileShown and processOf: a stack leaves the home screen only when all its 
   assert.equal(T.processOf("reels-make#12"), "reels-make");
   assert.equal(T.processOf("odd"), "odd");
 });
+
+test("what waits to be accepted: finished, not accepted yet, the newest ending first", () => {
+  const ended = (id: string, at: number, accepted = false) => run({ id, status: "done", finished: { ending: at, at, accepted, report: null } });
+  const list = [ended("t#1", 1), ended("t#2", 3, true), run({ id: "t#3", finished: null }), run({ id: "p#4", status: "done", finished: null }), ended("t#5", 5)];
+  assert.deepEqual(T.toAccept(list).map((r: { id: string }) => r.id), ["t#5", "t#1"]);
+});
+
+test("when a task ended, for a narrow list: the time, yesterday, or the day", () => {
+  const now = new Date(2027, 0, 2, 0, 30).getTime();
+  T.setLang("ru");
+  assert.deepEqual([new Date(2027, 0, 2, 0, 5), new Date(2027, 0, 1, 23, 50), new Date(2026, 11, 31, 23, 50)].map((d) => T.dayOrTime(d.getTime(), now)), ["00:05", "вчера", "31 дек."]);
+  T.setLang("en");
+  assert.equal(T.dayOrTime(new Date(2027, 0, 1, 9).getTime(), now), "yesterday");
+});
+
+test("links in a report: the address alone, without the punctuation after it, and only http", () => {
+  const url = "https://a.b/c";
+  assert.deepEqual(T.linked(`see ${url}).`), [{ text: "see " }, { text: url, href: url }, { text: ")." }]);
+  assert.deepEqual(T.linked(`${url}\n  next`), [{ text: url, href: url }, { text: "\n  next" }]);
+  assert.deepEqual(T.linked("https://a.b/c_(d), e"), [{ text: "https://a.b/c_(d)", href: "https://a.b/c_(d)" }, { text: ", e" }]);
+  assert.deepEqual(T.linked("javascript:alert(1)"), [{ text: "javascript:alert(1)" }]);
+  assert.deepEqual(T.linked(""), []);
+});
