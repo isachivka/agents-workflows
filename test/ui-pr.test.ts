@@ -18,6 +18,15 @@ test("repoName: the repository from the PR URL, without its owner", () => {
   assert.equal(P.repoName({ thread: "https://chat.example/x" }), null);
 });
 
+test("repoName: the project's own folder comes first; a worktree's is the branch, never the project", () => {
+  assert.equal(P.repoName({ project: "/home/me/code/shop" }), "shop");
+  assert.equal(P.repoName({ project: "~/code/shop/" }), "shop");
+  assert.equal(P.repoName({ project: "/home/me/code/shop", pr: "https://github.com/acme/web-app/pull/12" }), "shop");
+  for (const project of ["", " ", "/"]) assert.equal(P.repoName({ project, pr: "https://github.com/acme/web-app/pull/12" }), "web-app");
+  assert.equal(P.repoName({ worktree: "/home/me/code/shop/.worktrees/csv-export" }), null);
+  assert.equal(P.repoName(undefined), null);
+});
+
 test("slackUrl: the slack_thread var first, else a Slack-thread-shaped var", () => {
   assert.equal(P.slackUrl({ slack_thread: "https://acme.slack.com/archives/C1/p2" }), "https://acme.slack.com/archives/C1/p2");
   assert.equal(P.slackUrl({ thread: "https://acme.slack.com/archives/C1/p2?thread_ts=1.2" }), "https://acme.slack.com/archives/C1/p2?thread_ts=1.2");

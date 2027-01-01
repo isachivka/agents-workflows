@@ -7,8 +7,10 @@ export const prUrl = (vars) => {
   return Object.values(vars || {}).find(isPrUrl) || null;
 };
 
-/** The repository a run works in, from its PR URL, without the owner: "web-app". */
+/** The project a run works in: the folder in its `project` var, else the repository in its PR URL, without the owner: "web-app". */
 export const repoName = (vars) => {
+  const folder = String((vars && vars.project) || "").trim().split("/").filter(Boolean).pop();
+  if (folder) return folder;
   const m = /([^/]+)\/(?:pull|merge_requests)\/\d+/.exec((prUrl(vars) || "").replace("/-/", "/")); // GitLab: …/api/-/merge_requests/3
   return m ? m[1] : null;
 };

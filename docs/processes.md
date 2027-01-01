@@ -67,7 +67,8 @@ Names every process and agent uses the same way, so the UI and plugins can rely 
 
 | Name | Holds | Read by |
 |---|---|---|
-| `pr` | the URL of the run's pull request (GitHub) or merge request | the UI's "Open the PR" button on every run card and the run page, and the repository name (without its owner) in the small line over a card's title; `gh.checks`, `gh.merged`, `gh.review` waits (as their default PR); a run started by a `gh` trigger gets it automatically |
+| `pr` | the URL of the run's pull request (GitHub) or merge request | the UI's "Open the PR" button on every run card and the run page, and, for a run without `project`, the repository name (without its owner) beside the process's; `gh.checks`, `gh.merged`, `gh.review` waits (as their default PR); a run started by a `gh` trigger gets it automatically |
+| `project` | the folder of the project the run works in (`~/code/shop`), not a worktree's | the UI: its last part (`shop`) stands beside the process's name wherever a run is listed or open |
 | `slack_thread` | the link to the Slack thread about this work, once there is one | the UI's "Slack thread" button on run cards, on a human step and in Finished today |
 | `issue` | the key of the run's issue in a tracker (`AB-123`), for steps' commands | the UI's issue button and the run's details, linked to `issue_url` |
 | `issue_url` | the link to that issue's page | the UI: the issue button on run cards and the run page, and `issue` in the details links there. Without it the UI takes the first variable holding a tracker-issue link (`…/browse/AB-123`) |
