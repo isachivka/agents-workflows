@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer as httpServer } from "node:http";
 import { createServer, type AddressInfo, type Socket } from "node:net";
@@ -400,4 +400,60 @@ test("flow review sends the file or the diff and prints the review's id", async 
   assert.deepEqual([sent.title, sent.diff.revs, sent.diff.paths], ["Look", ["main"], ["src", "--odd"]]);
   assert.equal(s.f.store.getRun("p#1")!.entries.b.wait?.human, true);
   await s.close();
+});
+
+/** An agtermctl with the router's session S1 in a workspace, its page there once it was opened. */
+function sidebarCtl(): { bin: string; calls: () => string } {
+  const dir = mkdtempSync(join(tmpdir(), "flows-cli-sidebar-")), bin = join(dir, "agtermctl"), log = join(dir, "log");
+  writeFileSync(log, "");
+  writeFileSync(bin, `#!/bin/sh
+echo "$*" >> '${log}'
+case "$*" in
+  "window list"*) echo '{"result":{"windows":[{"id":"W1","open":true}]}}' ;;
+  tree*) echo '{"result":{"tree":{"workspaces":[{"name":"p","sessions":[{"id":"S1","name":"r"'"$(cat '${dir}/page' 2>/dev/null)"'}]}]}}}' ;;
+  "session overlay open"*) printf ',"paneOverlays":["left"],"htmlOverlays":[{"pane":"left","url":"%s","state":"loaded"}]' "$5" > '${dir}/page' ;;
+esac
+`);
+  chmodSync(bin, 0o755);
+  return { bin, calls: () => readFileSync(log, "utf8") };
+}
+
+test("flow sidebar puts the page over the router's session, in the agterm that called it", async () => {
+  const router = { "processes/router.yaml": "description: d\ncwd: /tmp\ninbox: true\nroles: {router: {spawn: claude}}\nsteps: [{step: b, role: router}]\n" };
+  const s = await serve({ ...STEP_FILES, ...router });
+  const ctl = sidebarCtl();
+  const env = { FLOWD_URL: s.base, FLOWS_AGTERMCTL: ctl.bin, AGT_SOCKET: "", AGTERM_SOCKET: "/own" };
+  const none = await flow(["sidebar"], env);
+  assert.deepEqual([none.code, none.stderr], [1, "flow: there is no router to put the page over yet: it starts with the first message on the home screen; then run flow sidebar\n"]);
+  assert.equal(ctl.calls(), "");
+  await s.call("POST", "/api/inbox", { text: "hello" });
+  await settle(s.f);
+  const r = await flow(["sidebar"], env);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, "flows is the first row in agterm\n", ""]);
+  assert.match(ctl.calls(), new RegExp(`session overlay open --url ${s.base}/ --pane left .*--target S1 .*--socket /own\n`));
+  // a hook's own agterm comes before the one its environment was started from
+  await flow(["sidebar"], { ...env, AGT_SOCKET: "/hook" });
+  assert.match(ctl.calls(), /--socket \/hook\n$/);
+  await s.close();
+});
+
+test("flow sidebar waits for flowd to come up, and touches nothing when it does not", async () => {
+  const ctl = sidebarCtl();
+  const late = httpServer((_q, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify([{ inbox: true, roles: { router: "S1" } }])); });
+  const probe = createServer();
+  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise((r) => probe.close(r));
+  const env = { FLOWD_URL: `http://127.0.0.1:${port}`, FLOWS_AGTERMCTL: ctl.bin, AGT_SOCKET: "", AGTERM_SOCKET: "" };
+  const down = await flow(["sidebar"], { ...env, FLOWD_WAIT_MS: "1" });
+  assert.equal(down.code, 1);
+  assert.match(down.stderr, /^flow: flowd is not running/);
+  assert.equal(ctl.calls(), "");
+  const waiting = flow(["sidebar"], { ...env, FLOWD_WAIT_MS: "10000" });
+  await new Promise((r) => setTimeout(r, 400));
+  await new Promise<void>((r) => late.listen(port, "127.0.0.1", r));
+  assert.equal((await waiting).code, 0);
+  assert.doesNotMatch(ctl.calls(), /--socket/);
+  late.closeAllConnections();
+  await new Promise((r) => late.close(r));
 });

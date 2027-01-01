@@ -86,6 +86,9 @@ them there.
 dark mode; where it cannot see it (a web view inside another app), add `?theme=dark` or
 `?theme=light` to the address, before the `#` (`?theme=auto` forgets the choice).
 
+To have the UI as the first row in agterm's sidebar, run `flow sidebar` once the router has started
+([docs/cli.md](docs/cli.md#flow-sidebar) has the hook line that brings it back after a relaunch).
+
 ## Quickstart: the demo
 
 The `demo` process has an agent step, a compact, a clear, a wait for a signal and a human step.

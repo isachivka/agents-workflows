@@ -54,6 +54,7 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow check [name]                      validate FLOWS_HOME offline (all, or one process or step)
   flow done|failed --human --run ID --step ID
                                          close a step from your own terminal
+  flow sidebar                           agterm's first row: this UI, over the router's session; repeat it from a hook
   flow install                           launchd agent, agterm and Claude hooks, skills, PATH link
   flow daemon                            run flowd in the foreground
 
@@ -161,6 +162,15 @@ async function hook(path: string, body: Record<string, unknown>): Promise<number
     // flowd down or slow: a hook must stay silent and quick
   }
   return 0;
+}
+
+/** At login agterm, whose launch runs `flow sidebar`, may be up before flowd. */
+async function flowdUp(): Promise<void> {
+  const until = Date.now() + Number(process.env.FLOWD_WAIT_MS || 60_000);
+  while (Date.now() < until) {
+    if (await fetch(BASE, { signal: AbortSignal.timeout(2_000) }).then(() => true, () => false)) return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
 }
 
 const out = (s: string) => { process.stdout.write(`${s}\n`); };
@@ -348,6 +358,19 @@ export async function main(argv: string[]): Promise<number> {
         const r = await checkDefs(flowsHome(), a._[0]);
         for (const line of r.lines) out(line);
         return r.ok ? 0 : 1;
+      }
+      case "sidebar": {
+        await flowdUp(); // still down: the call below says so
+        const router = (await call("GET", "/api/runs")).find((r: any) => r.inbox && Object.values(r.roles ?? {}).some(Boolean));
+        if (!router) throw new CliError("there is no router to put the page over yet: it starts with the first message on the home screen; then run flow sidebar");
+        const { pinPage } = await import("./agterm.ts");
+        try {
+          await pinPage(Object.values(router.roles).find(Boolean) as string, BASE, { socket: process.env.AGT_SOCKET || process.env.AGTERM_SOCKET || undefined });
+        } catch (e) {
+          throw new CliError(e instanceof Error ? e.message : String(e));
+        }
+        out("flows is the first row in agterm");
+        return 0;
       }
       case "install": {
         const { install, InstallRefused } = await import("./install.ts");

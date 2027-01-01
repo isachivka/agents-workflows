@@ -377,6 +377,31 @@ pr-loop is valid
 With a name it reports only that process or step, and `no process or step named <name>` (exit 1)
 when neither exists. The messages are listed in [processes.md](processes.md#validation).
 
+### `flow sidebar`
+
+```
+flow sidebar
+```
+
+Makes this UI the first row of agterm's sidebar, above every workspace: a row named `flows` that shows the page with no
+login. The row is the router's own session (the process with [`inbox: true`](processes.md)): it is moved there as it runs,
+never closed or restarted, and the page lies over its pane, so its messages still reach it. Close the page (⌘W) to see the
+router; run the command to get the page back.
+
+It waits up to a minute for flowd, then changes only what is not in place, so it can be run at any time. Moved down, renamed
+or closed, the row stays so until the next run. It exits 1 and says why when there is no router yet (it starts with the
+first message on the home screen), when something else is open over its pane, or when the page does not load.
+
+agterm does not keep the page across a relaunch. To have it come back by itself, add this line to
+`~/.config/agterm/hooks.conf` and run `agtermctl hooks reload`; `flow install` neither adds nor removes it:
+
+```
+on app.launched zsh -lc '$HOME/.local/bin/flow sidebar'
+```
+
+Closing the row itself closes the router. flowd brings it back with the same conversation on your next message, in its
+process's workspace; `flow sidebar` moves it up again.
+
 ### `flow install`
 
 ```
@@ -438,12 +463,14 @@ Claude down.
 | `FLOW_SESSION` | `flow` and `flow claude-hook` in a zmx session | Set by flowd when it spawns into zmx; tells `flow` which session is asking. Wins over `AGTERM_SESSION_ID`. |
 | `AGTERM_SESSION_ID` | `flow` in an agent's session | Set by agterm; tells `flow` which session is asking. |
 | `AGTERM_PANE` | `flow` in an agent's session | Set by agterm. `right` (the split pane) makes the session `<AGTERM_SESSION_ID>:right`, as flowd names a role running `beside` another. |
+| `AGT_SOCKET`, `AGTERM_SOCKET` | `flow sidebar` | Set by agterm, in a hook and in a session: the agterm to change. The hook's wins. |
+| `FLOWD_WAIT_MS` | `flow sidebar` | How long it waits for flowd. Default 60000. |
 | `FLOWD_URL` | `flow` | Where flowd is. Default `http://127.0.0.1:7420`. |
 | `FLOWD_HOST` | `flow daemon`, `flow install` | The address flowd listens on. Default `127.0.0.1`. `0.0.0.0` lets a phone on your Wi-Fi open `http://<the Mac's IP>:7420` — and lets anyone on that network drive flowd (see [architecture](architecture.md#security-model)). `flow install` writes it into the launchd plist when set, and keeps the one already there otherwise. |
 | `FLOWD_PORT` | `flow daemon`, `flow` | The port flowd listens on, and the CLI's default port. Default 7420. |
 | `FLOWS_HOME` | flowd, `flow check` | The definitions directory. Default `~/.config/flows`. |
 | `FLOWS_STATE` | flowd | The SQLite database. Default `~/.local/state/flows/flows.db`. |
-| `FLOWS_AGTERMCTL` | flowd, `flow install` | The `agtermctl` binary. Default `agtermctl` on `PATH`. |
+| `FLOWS_AGTERMCTL` | flowd, `flow install`, `flow sidebar` | The `agtermctl` binary. Default `agtermctl` on `PATH`. |
 | `FLOWS_AGTERM_APP` | flowd | The app the terminal buttons bring forward with `open -a`. Default `agterm`. |
 | `FLOWS_OPEN` | flowd | The command used for that. Default `open`. |
 | `FLOWS_LAUNCHCTL` | `flow install` | The `launchctl` binary. Default `launchctl`. |
