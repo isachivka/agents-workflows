@@ -284,6 +284,19 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       if ("error" in r) throw new HttpError(409, r);
       return r;
     }],
+    ["POST", /^\/api\/runs\/([^/]+)\/accept$/, async ([id], b) => {
+      if (typeof b.on !== "boolean" || !Number.isInteger(b.ending)) throw new HttpError(400, { error: "send {on, ending}: true or false, and the run's finished.ending" });
+      const r = await f.accept(id, b.on, b.ending);
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
+    ["POST", /^\/api\/runs\/([^/]+)\/remark$/, async ([id], b) => {
+      if (typeof b.text !== "string" || !b.text.trim()) throw new HttpError(400, { error: "text is required" });
+      if (!Number.isInteger(b.ending)) throw new HttpError(400, { error: "ending is required: the run's finished.ending" });
+      const r = await f.remark(id, b.text, b.ending);
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
     ["GET", /^\/api\/inbox$/, () => f.inbox()],
     ["POST", /^\/api\/inbox$/, async (_p, b) => {
       if (typeof b.text !== "string" || !b.text.trim()) throw new HttpError(400, { error: "text is required" });

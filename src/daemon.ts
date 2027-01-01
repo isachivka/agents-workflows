@@ -99,6 +99,9 @@ export interface PlanItem {
   sh: string | null;
 }
 
+/** Why a request about a finished run was not done; `code` for the page to say it in its own language. */
+export type Refused = { error: string; code?: "moved" | "off" };
+
 export interface RunSummary {
   /** what a person calls it (runName), and its process (`label:`, else the name; `labels` in each language it has) */
   id: string; name: string; label: string; labels: Record<string, string> | null; process: string;
@@ -127,6 +130,8 @@ export interface RunSummary {
   lineHeld: { role: string; reason: Hold; since: number } | null;
   /** a queued run: its place in line and how full its process is */
   queue: { position: number; open: number; max: number } | null;
+  /** it ended and its process takes remarks (`remark:`): which ending, whether the person accepted it, the last agent's report */
+  finished: { ending: number; at: number; accepted: boolean; report: string | null } | null;
   /** it takes the messages written without a run (`inbox: true`) */
   inbox: boolean;
   /** which program each role runs, as its spawn command says */
@@ -1252,6 +1257,39 @@ export class Flowd {
       const why = await this.toAgent(this.rootOf(run), text, "the person", (top) => `The person wrote on the run's page in flows (${top}):`,
         "Answer here as usual. A go-ahead needs no answer — just carry on.");
       return why ? { error: why } : { run: id };
+    });
+  }
+
+  /** A finished run and the ending a page showed for it; refused when it went back to work or ended again since. */
+  private atEnding(id: string, ending: number): { run: RunState } | Refused {
+    const run = this.store.getRun(id);
+    if (!run) return { error: `no run ${id}` };
+    if (run.parent || !this.defs.processes[run.process]?.remark) return { error: `${id} is not accepted or sent back: that needs a process with \`remark:\` (docs/processes.md) and a run that is not nested` };
+    if (run.status !== "done" || this.store.ending(id)?.id !== ending) return { error: `${id} has moved on since this page was drawn: look at it again`, code: "moved" };
+    return { run };
+  }
+
+  /** `POST /api/runs/:id/accept`: the person has looked at what a finished run did, or takes that back. */
+  accept(id: string, on: boolean, ending: number): Promise<{ run: string } | Refused> {
+    return this.enqueue(async () => {
+      const at = this.atEnding(id, ending);
+      if ("error" in at) return at;
+      this.store.setAccepted(id, on ? ending : null);
+      this.changed("runs");
+      return { run: id };
+    });
+  }
+
+  /** `POST /api/runs/:id/remark`: a finished run back to work with the person's words, as the router's --to does it. */
+  remark(id: string, text: string, ending: number): Promise<{ run: string } | Refused> {
+    return this.enqueue(async () => {
+      const at = this.atEnding(id, ending);
+      if ("error" in at) return at;
+      if (this.off !== null) return { error: "flows is off: turn it on, then send it back", code: "off" };
+      const r = await this.reopen(id, this.defs.processes[at.run.process].remark!, "a remark", { text, note: "" });
+      if (r.error) return { error: r.error };
+      this.changed("runs");
+      return { run: id };
     });
   }
 
@@ -2841,6 +2879,14 @@ export class Flowd {
     return h ? { role: h.role, reason: h.reason, since: h.since } : null;
   }
 
+  private finishedOf(run: RunState, p: Process | undefined): RunSummary["finished"] {
+    const e = p?.remark && !run.parent && run.status === "done" ? this.store.ending(run.id) : null;
+    if (!e) return null;
+    const last = p!.entries.filter((x) => x.kind === "agent" && run.entries[x.id]?.status === "done")
+      .map((x) => run.entries[x.id]).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0];
+    return { ending: e.id, at: e.at, accepted: e.accepted, report: last?.note ?? null };
+  }
+
   runSummary(run: RunState): RunSummary {
     const p = this.defs.processes[run.process];
     const cur = run.current ? p?.entries.find((x) => x.id === run.current) : undefined;
@@ -2860,6 +2906,7 @@ export class Flowd {
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
       lineHeld: this.lineHeldOf(run.id),
       queue: run.status === "queued" ? this.queueOf(run) : null,
+      finished: this.finishedOf(run, p),
       inbox: p?.inbox ?? false,
       agents: p ? Object.fromEntries(Object.entries(p.roles).map(([n, r]) => [n, agentOf(r.spawn)])) : {},
       resumable: p && p.terminal !== "zmx" ? Object.keys(p.roles).filter((r) => agentOf(p.roles[r].spawn) !== "other") : [],
@@ -3079,13 +3126,19 @@ export class Flowd {
   }
 
   /**
-   * Without statuses: the open runs, or with `all` the store's list (one limit of 200, open runs first).
+   * Without statuses: the open runs, or with `all` the store's list (one limit of 200, open runs first) and
+   * after it every finished run the person still has to accept that the limit cut off.
    * With statuses, `all` is not looked at: a finished status needs the store's list, open ones alone the
    * complete open runs; then only those statuses are kept.
    */
   runSummaries(all = false, statuses: RunStatus[] = []): RunSummary[] {
     const listed = statuses.length ? statuses.some((s) => TERMINAL.includes(s)) : all;
     const runs = listed ? this.store.listRuns() : this.store.openRuns();
+    if (all && !statuses.length) {
+      const have = new Set(runs.map((r) => r.id));
+      const names = Object.values(this.defs.processes).filter((p) => p.remark).map((p) => p.name);
+      runs.push(...this.store.unaccepted(names).filter((r) => !have.has(r.id)));
+    }
     return (statuses.length ? runs.filter((r) => statuses.includes(r.status)) : runs).map((r) => this.runSummary(r));
   }
 

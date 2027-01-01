@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./http-helpers.ts";
 import { settle, STEP_FILES } from "./daemon-helpers.ts";
@@ -27,9 +27,9 @@ const until = async (s: S, what: string, ok: () => boolean) => {
   assert.fail(`never: ${what}`);
 };
 const run = (s: S, id: string) => s.f.store.getRun(id)!;
-const report = async (s: S, id: string, entry: string) => {
+const report = async (s: S, id: string, entry: string, note?: string) => {
   await until(s, `${id} at ${entry}`, () => run(s, id).current === entry && Boolean(run(s, id).roles.dev));
-  const r = await s.f.submit({ type: "entry.report", run: id, data: { run: id, entry, outcome: "done", by: "human" }, source: "ui" });
+  const r = await s.f.submit({ type: "entry.report", run: id, data: { run: id, entry, outcome: "done", by: "human", note }, source: "ui" });
   assert.equal(r.error, undefined);
   await later(s);
 };
@@ -115,5 +115,139 @@ test("without remark: a message for an ended run is refused as before, and so is
     assert.match(r.body.error, /has ended: start a new run/);
   }
   assert.equal((await s.call("GET", "/api/inbox")).body.messages[0].state, "new");
+  await s.close();
+});
+
+// the Now page's own way: the person accepts a finished task or sends it back, without the router
+const finished = async (s: S, id: string) => (await s.call("GET", `/api/runs/${encodeURIComponent(id)}`)).body.finished;
+const accept = (s: S, id: string, body: object) => s.call("POST", `/api/runs/${encodeURIComponent(id)}/accept`, body);
+const remark = (s: S, id: string, body: object) => s.call("POST", `/api/runs/${encodeURIComponent(id)}/remark`, body);
+const back = (s: S) => until(s, "the agent is back", () => run(s, "work#1").current === "b" && Boolean(run(s, "work#1").roles.dev));
+
+test("a remark from the page reaches the agent word for word, in its own conversation", async () => {
+  const s = await serve(FILES);
+  await begin(s, "work");
+  await end(s, "work#1");
+  const text = "  make 'it' \"red\"\n\n  $(and that)\n";
+  s.agterm.calls.length = 0;
+  const r = await remark(s, "work#1", { text, ending: (await finished(s, "work#1")).ending });
+  assert.deepEqual([r.status, r.body], [200, { run: "work#1" }]);
+  await back(s);
+  const { vars, status } = run(s, "work#1");
+  assert.deepEqual([status, vars.remark, vars.note, vars.remarks], ["running", text, "", "1"]);
+  assert.ok(s.agterm.calls.some((c) => c.startsWith("spawn ") && c.includes("claude --resume 'c1'")), s.agterm.calls.join("\n"));
+  assert.equal(await finished(s, "work#1"), null);
+  await s.close();
+});
+
+test("a remark when the conversation is gone from disk: a fresh agent takes it", async () => {
+  const s = await serve(FILES);
+  await begin(s, "work");
+  await end(s, "work#1");
+  rmSync(join(s.home, "claude", "projects"), { recursive: true });
+  s.agterm.calls.length = 0;
+  assert.equal((await remark(s, "work#1", { text: "again", ending: (await finished(s, "work#1")).ending })).status, 200);
+  await back(s);
+  const spawned = s.agterm.calls.filter((c) => c.startsWith("spawn "));
+  assert.equal(spawned.length, 1);
+  assert.ok(!spawned[0].includes("--resume"), spawned[0]);
+  assert.equal(run(s, "work#1").vars.remark, "again");
+  await s.close();
+});
+
+test("an accepted task waits again after a remark and a new ending; a page with the old one is refused", async () => {
+  const s = await serve(FILES);
+  await begin(s, "work");
+  await end(s, "work#1");
+  const first = await finished(s, "work#1");
+  assert.equal(first.accepted, false);
+  assert.equal((await accept(s, "work#1", { on: true, ending: first.ending })).status, 200);
+  assert.equal((await finished(s, "work#1")).accepted, true);
+  assert.equal((await accept(s, "work#1", { on: false, ending: first.ending })).status, 200);
+  assert.equal((await finished(s, "work#1")).accepted, false);
+  await accept(s, "work#1", { on: true, ending: first.ending });
+  assert.equal((await remark(s, "work#1", { text: "one", ending: first.ending })).status, 200);
+  await back(s);
+  for (const r of [await accept(s, "work#1", { on: true, ending: first.ending }), await remark(s, "work#1", { text: "x", ending: first.ending })]) {
+    assert.deepEqual([r.status, r.body.code], [409, "moved"], "back at work");
+  }
+  s.clock.t = first.at - 60_000; // so that it ends in the very same ms
+  await end(s, "work#1");
+  const second = await finished(s, "work#1");
+  assert.deepEqual([second.at, second.accepted], [first.at, false]);
+  assert.notEqual(second.ending, first.ending);
+  for (const r of [await accept(s, "work#1", { on: true, ending: first.ending }), await remark(s, "work#1", { text: "x", ending: first.ending })]) {
+    assert.deepEqual([r.status, r.body.code], [409, "moved"], "ended again");
+  }
+  assert.equal(run(s, "work#1").status, "done");
+  assert.equal((await remark(s, "work#1", { text: "two", ending: second.ending })).status, 200);
+  await back(s);
+  assert.deepEqual([run(s, "work#1").vars.remark, run(s, "work#1").vars.remarks], ["two", "2"]);
+  await s.close();
+});
+
+test("a remark sent twice at once brings the task back once", async () => {
+  const s = await serve(FILES);
+  await begin(s, "work");
+  await end(s, "work#1");
+  const { ending } = await finished(s, "work#1");
+  const sent = await Promise.all([remark(s, "work#1", { text: "again", ending }), remark(s, "work#1", { text: "again", ending })]);
+  assert.deepEqual(sent.map((r) => r.status).sort(), [200, 409]);
+  await back(s);
+  assert.equal(run(s, "work#1").vars.remarks, "1");
+  await s.close();
+});
+
+test("with flows off a task can be accepted, not sent back", async () => {
+  const s = await serve(FILES);
+  await begin(s, "work");
+  await end(s, "work#1");
+  const { ending } = await finished(s, "work#1");
+  await s.call("POST", "/api/switch", { on: false });
+  const r = await remark(s, "work#1", { text: "again", ending });
+  assert.deepEqual([r.status, r.body.code], [409, "off"]);
+  assert.equal((await accept(s, "work#1", { on: true, ending })).status, 200);
+  assert.equal(run(s, "work#1").status, "done");
+  await s.close();
+});
+
+test("accepting and remarks are refused where they mean nothing", async () => {
+  const s = await serve(FILES);
+  for (const p of ["plain", "work"]) { await begin(s, p); await end(s, `${p}#1`); }
+  assert.equal(await finished(s, "plain#1"), null, "its process takes no remarks");
+  const { ending } = await finished(s, "work#1");
+  for (const id of ["plain#1", "nope#1"]) {
+    assert.equal((await accept(s, id, { on: true, ending })).status, 409, id);
+    assert.equal((await remark(s, id, { text: "x", ending })).status, 409, id);
+  }
+  for (const body of [{ text: " \n", ending }, { ending }, { text: "x" }, { text: "x", ending: String(ending) }]) {
+    assert.equal((await remark(s, "work#1", body)).status, 400, JSON.stringify(body));
+  }
+  for (const body of [{ ending }, { on: "yes", ending }, { on: true }]) assert.equal((await accept(s, "work#1", body)).status, 400, JSON.stringify(body));
+  await s.call("POST", "/api/runs", { process: "work" });
+  await until(s, "the second", () => Boolean(s.f.store.getRun("work#2")?.roles.dev));
+  await s.call("POST", "/api/runs/work%232/stop", {});
+  await until(s, "stopped", () => run(s, "work#2").status === "stopped");
+  assert.equal(await finished(s, "work#2"), null);
+  await s.close();
+});
+
+test("the whole list keeps an unaccepted task past its limit, once, with the last agent's report", async () => {
+  const s = await serve(FILES);
+  await begin(s, "work");
+  const session = run(s, "work#1").roles.dev!;
+  await report(s, "work#1", "b", "the plan");
+  await report(s, "work#1", "c", "Done:\n  it is red");
+  assert.ok(session);
+  const all = async () => (await s.call("GET", "/api/runs?all=1")).body.filter((r: { id: string }) => r.id === "work#1");
+  assert.equal((await all()).length, 1);
+  assert.equal((await all())[0].finished.report, "Done:\n  it is red");
+  const state = run(s, "work#1");
+  for (let n = 1; n <= 200; n++) s.f.store.createRun({ ...state, id: `plain#${n}`, process: "plain" }, n, s.clock.t + n);
+  assert.ok(!s.f.store.listRuns().some((r) => r.id === "work#1"));
+  const [kept, ...rest] = await all();
+  assert.equal(rest.length, 0);
+  await accept(s, "work#1", { on: true, ending: kept.finished.ending });
+  assert.equal((await all()).length, 0, "accepted: it ages out like any other");
   await s.close();
 });
