@@ -76,6 +76,8 @@ export interface Process {
   inbox?: boolean;
   /** `talk:` — the role that gets what the person writes to a running run, whoever's step it is */
   talk?: string;
+  /** `remark:` — the entry where an ended run takes the person's remark and goes on */
+  remark?: string;
   triggers: Trigger[];
   roles: Record<string, Role>;
   entries: Entry[];
@@ -200,14 +202,17 @@ export interface Asleep { agent: "claude" | "codex"; conversation: string; cwd: 
 
 export type SessionStatus = "active" | "completed" | "idle" | "blocked" | "closed";
 
+/** The person's words about an ended run, and the router's (empty: none). */
+export interface Remark { text: string; note: string }
+
 export type Input =
   | { kind: "start"; event?: FlowEvent; vars?: Record<string, string> }
   /** `iteration` and `attempt` pin a report to the round and attempt it was meant for (the UI sends them), so a repeated click cannot close the next one */
   | { kind: "report"; entry: string; outcome: Outcome; note?: string; evidence?: string; by: "agent" | "human" | "system"; iteration?: number; attempt?: number }
   | { kind: "skip"; entry: string; note: string }
   | { kind: "goto"; entry: string }
-  /** an ended run back to work at entry: roles not in `keep` are unbound, those in `asleep` sleep with their conversation */
-  | { kind: "reopen"; entry: string; note?: string; keep: string[]; asleep: Record<string, Asleep> }
+  /** an ended run back to work at entry: roles not in `keep` are unbound, those in `asleep` sleep with their conversation; `remark`: what the person wrote about it */
+  | { kind: "reopen"; entry: string; note?: string; keep: string[]; asleep: Record<string, Asleep>; remark?: Remark }
   | { kind: "retry"; entry: string }
   | { kind: "event"; event: FlowEvent }
   | { kind: "session"; session: string; status: SessionStatus }

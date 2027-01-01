@@ -224,9 +224,11 @@ flow route ID… --reply TEXT
 
 For the router's agent (a process with [`inbox: true`](processes.md)): says where a message the person wrote goes. The text is
 taken from flowd by its number, word for word; several numbers are joined in that order. `--start` starts a run with the
-text as its var `ask` and the note as `note`; `--to` types it to that run's agent, the note marked as the router's;
+text as its var `ask` and the note as `note`; `--to` types it to that run's agent, the note marked as the router's, and brings
+an ended run back to work when its process says where ([`remark`](processes.md#process-keys));
 `--offer` only shows the person a button that sends it there; `--reply` shows them a text. It also ends the turn on purpose,
-like `flow wait`. Refused from any other session, for a message that has already gone to a run, and for a run that has ended.
+like `flow wait`. Refused from any other session, for a message that has already gone to a run, and
+for an ended run with `--offer`, or with `--to` when its process has no `remark`.
 
 ### `flow inbox`
 

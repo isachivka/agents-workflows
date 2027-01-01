@@ -23,7 +23,7 @@ import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
 import { TERMINAL } from "./types.ts";
-import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, InboxMessage, Input, Notify, OnFail, Process, Review, RunState, RunStatus, SessionStatus, StepResult, WaitContent } from "./types.ts";
+import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, InboxMessage, Input, Notify, OnFail, Process, Remark, Review, RunState, RunStatus, SessionStatus, StepResult, WaitContent } from "./types.ts";
 
 export interface FlowdOptions {
   home: string;
@@ -1290,8 +1290,13 @@ export class Flowd {
         const run = this.store.getRun((q.to ?? q.offer)!);
         if (!run) return { error: `no run ${q.to ?? q.offer}` };
         if (this.defs.processes[run.process]?.inbox) return { error: `${run.id} is the router itself` };
-        if (TERMINAL.includes(this.rootOf(run).status)) return { error: `${run.id} has ended: start a new run and name ${run.id} in --note` };
-        const why = q.to !== undefined ? await this.fromInbox(run, text, note) : undefined;
+        const root = this.rootOf(run);
+        const ended = TERMINAL.includes(root.status);
+        const at = this.defs.processes[root.process]?.remark;
+        if (ended && (q.to === undefined || !at)) return { error: `${run.id} has ended: start a new run and name ${run.id} in --note` };
+        const why = q.to === undefined ? undefined
+          : ended ? (await this.reopen(root.id, at!, "a remark", { text, note: note ?? "" })).error
+          : await this.fromInbox(run, text, note);
         if (why) return { error: why };
         to = { state: q.to !== undefined ? "passed" : "offered", run: run.id, note, answer: null };
       }
@@ -2887,7 +2892,7 @@ export class Flowd {
    * still open stays bound; otherwise the role sleeps with its conversation and the next line the run
    * sends it wakes it with --resume. Nothing is spawned or focused here.
    */
-  private async reopen(runId: string, entry: string, note?: string): Promise<Result> {
+  private async reopen(runId: string, entry: string, note?: string, remark?: Remark): Promise<Result> {
     const run = this.store.getRun(runId);
     if (!run) return { error: `no run ${runId}` };
     if (!TERMINAL.includes(run.status)) return { error: `run ${runId} is ${run.status}, not ended: move it with goto` };
@@ -2907,7 +2912,7 @@ export class Flowd {
         else this.log(`${runId} ${role}: reopened with no ${agent} conversation found; its next line starts a fresh agent`);
       }
     }
-    const r = await this.apply(runId, { kind: "reopen", entry, note, keep, asleep });
+    const r = await this.apply(runId, { kind: "reopen", entry, note, keep, asleep, ...(remark ? { remark } : {}) });
     if (r.error) return r;
     for (const role of keep) this.endedSessions.delete(run.roles[role]!);
     this.log(`${runId}: reopened at ${entry}${keep.length ? `; kept ${keep.join(", ")}` : ""}${Object.keys(asleep).length ? `; asleep ${Object.keys(asleep).join(", ")}` : ""}`);

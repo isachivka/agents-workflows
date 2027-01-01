@@ -440,8 +440,11 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
       const ids = p.entries.map((x) => x.id);
       for (const id of [...ids.slice(ids.indexOf(input.entry)), ...(cur ? [cur.id] : [])]) {
         const old = st(id);
-        run.entries[id] = { ...blankEntry(), attempts: old.attempts, failures: old.failures, woke: old.woke };
+        // a remark is new work: small ones that branch through on_fail must not add up to the retries limit
+        run.entries[id] = { ...blankEntry(), attempts: old.attempts, failures: input.remark ? 0 : old.failures, woke: old.woke };
       }
+      // the number tells a second remark with the same words from this one's entry run again
+      if (input.remark) Object.assign(run.vars, { remark: input.remark.text, note: input.remark.note, remarks: String((Number(run.vars.remarks) || 0) + 1) });
       run.current = null;
       emit("flow.run.reopened", { entry: input.entry, note: input.note ?? "" });
       enter(input.entry);

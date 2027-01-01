@@ -108,7 +108,7 @@ export function splitStep(text: string): { summary: string; body: string; skills
   return { summary, body: m[2].trim(), skills };
 }
 
-export const PROCESS_KEYS = new Set(["label", "description", "cwd", "workspace", "window", "terminal", "repeat", "max_runs", "max_working", "hibernate", "respawn_lost", "pause_on", "triggers", "roles", "steps", "notify", "inbox", "talk"]);
+export const PROCESS_KEYS = new Set(["label", "description", "cwd", "workspace", "window", "terminal", "repeat", "max_runs", "max_working", "hibernate", "respawn_lost", "pause_on", "triggers", "roles", "steps", "notify", "inbox", "talk", "remark"]);
 export const ENTRY_KEYS = new Set(["id", "step", "role", "do", "text", "with", "wait_for", "wait", "sh", "cwd", "on_fail", "retries", "after", "detour", "timeout", "hold", "inner", "notify", "hibernate"]);
 const SESSION_ACTIONS = new Set(["clear", "compact", "type"]);
 
@@ -380,8 +380,9 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
     err("inbox: true takes the person's messages at one agent step that never ends: exactly one step with an agent role, no wait_for, no repeat, terminal: agterm");
   }
   if (raw.talk !== undefined && (typeof raw.talk !== "string" || !roles[raw.talk])) err("talk must name one of the process's roles");
+  if (raw.remark !== undefined && (typeof raw.remark !== "string" || !ids.has(raw.remark))) err("remark must name one of the process's entries");
   if (errors.length) throw new DefError(errors);
-  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(words(raw.label) ? { label: raw.label.trim() } : {}),
+  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(typeof raw.remark === "string" ? { remark: raw.remark } : {}), ...(words(raw.label) ? { label: raw.label.trim() } : {}),
     ...(byLang.length ? { label: String(byLang[0][1]).trim(), labels: Object.fromEntries(byLang.map(([lang, v]) => [lang, String(v).trim()])) } : {}), description, cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
     ...(maxWorking !== undefined ? { maxWorking: maxWorking as number } : {}),
     ...(hibernateMs !== undefined ? { hibernateMs } : {}),

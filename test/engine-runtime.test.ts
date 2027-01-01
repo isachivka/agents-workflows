@@ -604,6 +604,28 @@ steps:
   assert.match(s.send({ kind: "reopen", entry: "review", keep: [], asleep: {} }).error!, /is running, not ended: move it with goto/);
 });
 
+test("reopen with a remark: its text, note and number are vars, failures start from zero; a plain reopen keeps them", () => {
+  const s = new Sim(`
+description: d
+cwd: /tmp
+roles: {pm: {spawn: claude}, ex: {spawn: claude}}
+steps: [{step: b, role: pm}, {step: c, role: ex, on_fail: retry}]
+`, STEPS, { pm: "S1", ex: "S2" });
+  s.send({ kind: "start" }).send(rep("b")).send(rep("c", "failed", "agent", "no")).send(rep("c"));
+  assert.equal(s.run.status, "done");
+  const attempts = s.run.entries.c.attempts;
+  assert.equal(s.run.entries.c.failures, 1);
+  const again = () => { s.send({ kind: "stop" }); assert.equal(s.run.status, "stopped"); };
+  s.send({ kind: "reopen", entry: "b", keep: ["pm", "ex"], asleep: {} });
+  assert.deepEqual([s.run.entries.c.failures, s.run.vars.remarks], [1, undefined]);
+  again();
+  s.send({ kind: "reopen", entry: "b", keep: ["pm", "ex"], asleep: {}, remark: { text: "red", note: "the button" } });
+  assert.deepEqual([s.run.entries.c.failures, s.run.entries.c.attempts, s.run.vars.remark, s.run.vars.note, s.run.vars.remarks], [0, attempts, "red", "the button", "1"]);
+  again();
+  s.send({ kind: "reopen", entry: "b", keep: ["pm", "ex"], asleep: {}, remark: { text: "red", note: "" } });
+  assert.deepEqual([s.run.vars.remark, s.run.vars.note, s.run.vars.remarks], ["red", "", "2"]);
+});
+
 test("reopen keeps a role it is told to keep, and refuses an unknown entry and a nested run", () => {
   const s = new Sim(LINEAR, STEPS, { pm: "S1", ex: "S2" });
   s.send({ kind: "start" }).send(rep("b")).send(rep("c"));

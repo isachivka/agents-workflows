@@ -46,7 +46,8 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow reopen RUN --at ENTRY [--note T]  put an ended run back to work at ENTRY; its agents resume their
                                          conversations when the run next needs them
   flow route ID… --start PROCESS [--var key=value …] | --to RUN | --offer RUN | --reply TEXT  [--note T]
-                                         the router's: where the person's messages go; their text goes along by itself
+                                         the router's: where the person's messages go; their text goes along by itself;
+                                         --to brings an ended run back where its process has a remark entry
   flow inbox                             the last messages written without choosing a run, and what became of them
   flow ls [--all] [--status S[,S…]] [--process P] [--where k=v …] [--names]
                                          open runs (--all: finished ones too; up to 200 runs total, open first); --status:
