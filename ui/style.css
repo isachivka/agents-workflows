@@ -176,6 +176,8 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .endline { width: 100%; min-height: 48px; margin-top: 12px; padding: 0 16px; border: 0; border-radius: 0; background: none; color: var(--muted); font-size: 14px; text-align: left; }
 .endline:hover { color: var(--fg); text-decoration: underline; }
 .day { font-size: 13px; font-weight: 400; color: var(--muted); padding: 12px 16px 4px; }
+.ended + .ended .endline { margin-top: 0; }
+.ended + .ended::before { display: none; }
 .ended > .btn { margin: 4px 6px; font-size: 14px; font-weight: 400; }
 .listfoot { padding: 32px 16px 0; display: flex; flex-direction: column; gap: 8px; }
 .filter { position: relative; }
@@ -205,7 +207,7 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .choices > * { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; min-height: 56px; padding: 15px 18px; border: 0; border-radius: 0; background: var(--panel); color: var(--fg); text-align: left; text-decoration: none; font: inherit; line-height: 1.4; cursor: pointer; }
 .choices > * + * { border-top: 1px solid var(--ctl); }
 .choices > *:hover { background: var(--list); }
-.choices > .asks, .choices > .asks:hover { align-items: flex-start; gap: 10px; background: var(--panel); color: var(--fg); cursor: auto; }
+.choices > .asks, .choices > .asks:hover { flex: none; max-width: none; align-items: flex-start; gap: 10px; background: var(--panel); color: var(--fg); cursor: auto; }
 .choices strong { flex: 0 0 180px; font-weight: 600; }
 .choices span { flex: 1 1 200px; font-size: 15px; }
 .choices.you > :first-child { background: var(--pri); color: var(--pri-ink); }
@@ -249,6 +251,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: 15px; min
 .asks > p { margin: 0; white-space: pre-line; }
 .asks > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .asks + span { display: none; }
+.acts:has(.asks) { align-items: flex-start; }
 details.fold { border-top: 1px solid var(--line); }
 details.fold > summary { min-height: 48px; display: flex; align-items: center; font-weight: 600; cursor: pointer; list-style: none; }
 details.fold > summary::-webkit-details-marker { display: none; }

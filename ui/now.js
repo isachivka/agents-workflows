@@ -73,10 +73,19 @@ function Finished({ rows, dayStart, sel }) {
     day = d;
     const time = html`<span class="age">${moment(at, at)}</span>`;
     return html`${head}${r
-      ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${r.status === "stopped" ? html`<span class="age">${t("st.stopped")} ${moment(at, at)}</span>` : time}</a>`
+      ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${time}</a>`
       : html`<a class="item past" href="#/run/${enc(round.run)}" title=${round.note || undefined} key=${`${round.run}/${round.iteration}`}><span>${runLabel(round.run)} · ${t("run.round", { n: round.iteration })}</span>${time}</a>`}`;
   });
 }
+
+/** What ended, apart: the runs that finished and the ones the person interrupted, newest first. */
+export function endedRuns(runs, hidden) {
+  const of = (status) => runs.filter((r) => r.status === status && !hidden.has(r.process)).sort((a, b) => b.updated - a.updated);
+  return { finished: of("done"), interrupted: of("stopped") };
+}
+
+/** Whether the interrupted ones are unfolded: as the person left them, else only while one of them is the run shown. */
+export const interruptedOpen = (choice, sel) => choice ?? Boolean(sel && sel.status === "stopped");
 
 /** Where to ask for the run in the address when the list does not carry it: the list ends at 200, and an accepted task can be older. */
 export const outside = (all, arg) => (all && arg && arg !== NEW && !all.some((r) => r.id === arg) ? `/api/runs/${enc(arg)}` : null);
@@ -100,6 +109,7 @@ export function Now({ arg, hidden, onHidden }) {
   const now = useNow();
   const [older, setOlder] = useState(false);
   const [past, setPast] = useState(null);
+  const [cut, setCut] = useState(null);
   const [side, setSide] = useState(savedSide);
   const flipSide = () => { saveSide(!side); setSide(!side); };
   const dayStart = new Date(now).setHours(0, 0, 0, 0);
@@ -113,21 +123,23 @@ export function Now({ arg, hidden, onHidden }) {
   const rounds = allRounds.filter((round) => !hidden.has(processOf(round.run)));
   const waiting = piles.filter((x) => x.top.needsYou).sort((a, b) => waitingSince(a.top) - waitingSince(b.top));
   const working = piles.filter((x) => !x.top.needsYou);
-  const ended = data.filter((r) => !isOpen(r) && !hidden.has(r.process));
+  const ended = endedRuns(data, hidden);
+  const { interrupted } = ended;
   // a task is over once the person accepted it: until then it is not among what ended
-  const done = toAccept(ended);
-  const finished = ended.filter((r) => !done.includes(r));
+  const done = toAccept(ended.finished);
+  const finished = ended.finished.filter((r) => !done.includes(r));
   const today = finished.filter((r) => r.updated >= dayStart);
   // a repeating run's finished rounds sit among the finished runs, newest first
   const rows = [...(older ? finished.slice(0, 50) : today).map((r) => ({ at: r.updated, r })), ...rounds.map((round) => ({ at: round.at, round }))]
     .sort((a, b) => b.at - a.at);
   const endedToday = rows.filter((x) => x.at >= dayStart);
-  const first = (waiting[0] || working[0] || { top: done[0] || rows.map((x) => x.r).find(Boolean) }).top;
+  const first = (waiting[0] || working[0] || { top: done[0] || rows.map((x) => x.r).find(Boolean) || interrupted[0] }).top;
   // nothing waits for the person: the field is what they came for
   const writing = Boolean(inbox && inbox.on && (arg === NEW || (!arg && !waiting.length)));
   const sel = writing ? null : chosen(all, arg, one, first);
   // what ended stays folded until asked for, or until there is nothing else to show
-  const showPast = past ?? ((piles.length === 0 && done.length === 0) || Boolean(sel && !isOpen(sel) && !done.includes(sel)));
+  const showPast = past ?? ((piles.length === 0 && done.length === 0) || Boolean(sel && sel.status === "done" && !done.includes(sel)));
+  const showCut = interruptedOpen(cut, sel);
   const under = ((allPiles.find((x) => sel && x.top.id === sel.id)) || { under: [] }).under;
   const on = (r) => Boolean(sel && sel.id === r.id);
   return html`<div class=${`split${arg ? " picked" : ""}`}>
@@ -143,6 +155,10 @@ export function Now({ arg, hidden, onHidden }) {
           ? tn("now.endedToday", endedToday.length, { at: moment(endedToday[0].at, now) }) : t("now.noneToday")}</button>
         ${showPast && html`<${Finished} rows=${rows} dayStart=${dayStart} sel=${sel} />
           ${!older && finished.length > today.length && html`<button class="btn quiet" onClick=${() => setOlder(true)}>${t("now.older")}</button>`}`}
+      </section>`}
+      ${interrupted.length > 0 && html`<section class="ended cut">
+        <button type="button" class="endline" aria-expanded=${showCut} onClick=${() => setCut(!showCut)}>${t("now.interrupted")} · ${interrupted.length}</button>
+        ${showCut && html`<${Finished} rows=${interrupted.slice(0, 50).map((r) => ({ at: r.updated, r }))} dayStart=${dayStart} sel=${sel} />`}
       </section>`}
       <div class="listfoot"><${ProcessFilter} hidden=${hidden} onHidden=${onHidden} />
         ${off.length > 0 && html`<p class=${`small ${offWaiting ? "you-text" : "muted"}`}>${tn("filter.hidden", off.length)}${offWaiting ? ` · ${t("filter.hiddenWait", { n: offWaiting })}` : ""}</p>`}</div>
@@ -175,7 +191,7 @@ function Detail({ r, under, now, side, onSide, reload }) {
     ${situation(r) === "human" && d.detail && html`<p class="body">${d.detail}</p>`}
     <${Choices} r=${r} />
     <${WriteBox} r=${r} />
-    <section class="where"><h2>${live ? `${t("now.stepOf", { i: p.i, n: p.n })}: ${h.step}` : t("now.stepsOver")}</h2>
+    <section class="where"><h2>${live ? `${t("now.stepOf", { i: p.i, n: p.n })}: ${h.step}` : r.status === "stopped" ? t("now.stepOf", { i: p.i, n: p.n }) : t("now.stepsOver")}</h2>
       <${Bar} r=${r} big />
       ${under.map((u) => html`<p class="small muted" key=${u.id}>${t("stack.under")}: <a href="#/run/${enc(u.id)}">${runLabel(u.id)}</a>${thenPhrase(u) ? `, ${thenPhrase(u)}` : ""}</p>`)}
       <div class="links"><a class="tl-link" href="#/run/${enc(r.id)}">${t("now.wholeRun")}</a></div>

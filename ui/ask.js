@@ -94,7 +94,7 @@ export const terminals = (r, sessions) => Object.entries(r.roles)
 /** One row of buttons: each agent's terminal, then the PR, the thread and the issue, whichever the run has. */
 export function Places({ r }) {
   const [err, setErr] = useState(null);
-  const { data: sessions } = useData(isOpen(r) ? null : "/api/sessions", false);
+  const { data: sessions } = useData(isOpen(r) ? null : "/api/sessions", r.status === "stopped"); // its terminals close a moment after it
   const list = terminals(r, sessions);
   return html`<div class="places">${list.map(([role, sid]) => html`<button type="button" class="btn" key=${role} onClick=${focus(sid, setErr)}><${AgentIcon} agent=${r.agents[role]} />${t("act.terminalOf", { role })}</button>`)}<${WorkLinks} r=${r} cls="btn" /></div>
     <${Err} msg=${err} />`;
@@ -103,7 +103,7 @@ export function Places({ r }) {
 export function Choices({ r }) {
   const [err, setErr] = useState(null);
   const [sent, setSent] = useState(null);
-  const { data: sessions } = useData(isOpen(r) ? null : "/api/sessions", false);
+  const { data: sessions } = useData(isOpen(r) ? null : "/api/sessions", r.status === "stopped"); // its terminals close a moment after it
   const post = (path, body = {}) => () => api("POST", `/api/runs/${enc(r.id)}${path}`, body);
   const cur = currentEntry(r);
   const items = choices(r, sessions, post);
@@ -183,7 +183,7 @@ export function RunLine({ r, now, named }) {
   const h = headline(r);
   const cur = currentEntry(r);
   const since = r.needsYou ? waitingSince(r) : r.agentWait ? r.agentWait.since : cur && cur.startedAt;
-  return html`<p class="runline"><strong class=${r.needsYou ? "you-text" : isOpen(r) ? "" : "ok-text"}>${h.kind}</strong>
+  return html`<p class="runline"><strong class=${r.needsYou ? "you-text" : isOpen(r) || r.status === "stopped" ? "" : "ok-text"}>${h.kind}</strong>
     ${named && runTitle(r) && html`<span title=${r.vars.title}>${runTitle(r)}</span>`}<span><${ProcessName}>${labelOf(r)}<//>${repoName(r.vars) ? ` · ${repoName(r.vars)}` : ""}</span>
     ${isOpen(r) && since ? html`<span>${r.needsYou ? t("now.waitedFor", { d: duration(now - since) }) : duration(now - since)}</span>` : ""}</p>`;
 }

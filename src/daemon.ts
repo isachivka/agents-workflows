@@ -3083,6 +3083,7 @@ export class Flowd {
         this.log(`${run}: stopped; closing ${window} failed: ${msg(e)}`);
       } finally {
         for (const s of sessions) this.closingSessions.delete(s);
+        this.changed("runs"); // the page reads the terminals again
       }
     };
     this.background(Promise.race([close(), this.stopping]));

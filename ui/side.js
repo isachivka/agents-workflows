@@ -110,7 +110,7 @@ const zmxAttach = (sessions, sid) => {
 };
 
 export function Agents({ r, post, live }) {
-  const { data: sessions } = useData("/api/sessions", false);
+  const { data: sessions } = useData("/api/sessions", r.status === "stopped"); // its terminals close a moment after it
   const [pick, setPick] = useState({});
   // one error for the panel, shown at the role whose button caused it; the next action clears it
   const [err, setErr] = useState(null);

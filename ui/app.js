@@ -159,15 +159,15 @@ function Current({ r, e, now, live, quiet }) {
   const sid = e.role && e.role !== "human" ? r.roles[e.role] : null;
   const since = r.agentWait ? r.agentWait.since : e.startedAt;
   return html`<div class="box cur">
-    <div class="meta"><${Pill} tone=${quiet ? "you" : "work"}>${quiet ? describeRun(r).tag : t("run.now")}<//>
-      <span class="muted small">${[!quiet && r.status !== "paused" && since ? t("run.running", { d: duration(now - since) }) : "", st.attempts > 1 ? t("run.attempt", { n: st.attempts }) : ""].filter(Boolean).join(" · ")}</span></div>
+    <div class="meta"><${Pill} tone=${!live ? "calm" : quiet ? "you" : "work"}>${quiet || !live ? describeRun(r).tag : t("run.now")}<//>
+      <span class="muted small">${[live && !quiet && r.status !== "paused" && since ? t("run.running", { d: duration(now - since) }) : "", st.attempts > 1 ? t("run.attempt", { n: st.attempts }) : ""].filter(Boolean).join(" · ")}</span></div>
     <h3>${roleChip(e)}${entryPhrase(e)}</h3>
-    ${quiet ? "" : r.lineHeld ? html`<p class="you-text">${lineHeldPhrase(r.lineHeld)}</p>` : r.agentWait ? html`<p class="muted">${t("run.agentWaitNote", { note: r.agentWait.note })}</p>`
+    ${quiet || !live ? "" : r.lineHeld ? html`<p class="you-text">${lineHeldPhrase(r.lineHeld)}</p>` : r.agentWait ? html`<p class="muted">${t("run.agentWaitNote", { note: r.agentWait.note })}</p>`
       : r.heldBy ? html`<p class="muted">${holdPhrase(r.heldBy)}</p>`
       : r.waitingOn ? html`<p class="muted">${t("wait.for", { what: eventPhrase(r.waitingOn) })}</p>`
       : e.kind === "agent" && html`<p class="muted">${t("run.agentSilent")}</p>`}
     <${Err} msg=${err} />
-    ${sid && !quiet && html`<div class="acts"><button class="btn primary" onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: e.role })}</button></div>`}
+    ${sid && live && !quiet && html`<div class="acts"><button class="btn primary" onClick=${focus(sid, setErr)}><${Icon} name="terminal" />${t("act.openTerminalOf", { role: e.role })}</button></div>`}
     ${(e.kind === "agent" || e.kind === "human") && html`<${PromptFold} run=${r.id} entry=${e.id} step=${e.step} label=${e.kind === "agent" ? t("run.toldAgent") : t("proc.toldHuman")} />`}
     ${live && !quiet && html`<details class="more"><summary>${t("run.stepIn")}</summary><${ByHand} r=${r} /></details>`}
   </div>`;
