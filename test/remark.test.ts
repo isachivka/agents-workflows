@@ -249,5 +249,10 @@ test("the whole list keeps an unaccepted task past its limit, once, with the las
   assert.equal(rest.length, 0);
   await accept(s, "work#1", { on: true, ending: kept.finished.ending });
   assert.equal((await all()).length, 0, "accepted: it ages out like any other");
+  // the page that accepted it goes on from the run itself
+  const own = await finished(s, "work#1");
+  assert.deepEqual([own.accepted, own.report], [true, "Done:\n  it is red"]);
+  await accept(s, "work#1", { on: false, ending: own.ending });
+  assert.equal((await all()).length, 1, "the mark taken off: it waits again");
   await s.close();
 });

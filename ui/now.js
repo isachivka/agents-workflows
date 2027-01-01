@@ -78,8 +78,22 @@ function Finished({ rows, dayStart, sel }) {
   });
 }
 
+/** Where to ask for the run in the address when the list does not carry it: the list ends at 200, and an accepted task can be older. */
+export const outside = (all, arg) => (all && arg && arg !== NEW && !all.some((r) => r.id === arg) ? `/api/runs/${enc(arg)}` : null);
+
+/** The run to show. The one in the address, also from outside the list; null while it is on its way, as another run's buttons must
+ * not stand under its address. `first` only without an address, or when there is no such run. */
+export function chosen(all, arg, one, first) {
+  if (!outside(all, arg)) return all.find((r) => r.id === arg) || first;
+  if (one.data && one.data.id === arg) return one.data;
+  return one.error && one.error.status === 404 ? first : null;
+}
+
 export function Now({ arg, hidden, onHidden }) {
-  const { data: all, error, reload } = useData("/api/runs?all=1");
+  const { data: all, error, reload: reloadList } = useData("/api/runs?all=1");
+  const apart = outside(all, arg);
+  const one = useData(apart);
+  const reload = () => Promise.all([reloadList(), one.reload()]);
   const { data: inbox } = useData("/api/inbox", false);
   // the router works for the others: a line of its own only when it needs the person
   const data = all && all.filter((r) => !r.inbox || r.needsYou);
@@ -111,7 +125,7 @@ export function Now({ arg, hidden, onHidden }) {
   const first = (waiting[0] || working[0] || { top: done[0] || rows.map((x) => x.r).find(Boolean) }).top;
   // nothing waits for the person: the field is what they came for
   const writing = Boolean(inbox && inbox.on && (arg === NEW || (!arg && !waiting.length)));
-  const sel = writing ? null : all.find((r) => r.id === arg) || first;
+  const sel = writing ? null : chosen(all, arg, one, first);
   // what ended stays folded until asked for, or until there is nothing else to show
   const showPast = past ?? ((piles.length === 0 && done.length === 0) || Boolean(sel && !isOpen(sel) && !done.includes(sel)));
   const under = ((allPiles.find((x) => sel && x.top.id === sel.id)) || { under: [] }).under;
@@ -136,6 +150,7 @@ export function Now({ arg, hidden, onHidden }) {
     <div class="beside"><main class="detail" key=${writing ? NEW : sel ? sel.id : ""}>${writing
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Inbox} runs=${all} now=${now} />` : sel
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} reload=${reload} key=${sel.id} />`
+      : apart ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Loading} error=${one.error} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>
       ${sel && side && html`<${Grip} edge="side" /><${Side} from=${sel} now=${now} key=${sel.id} />`}</div>
   </div>`;
