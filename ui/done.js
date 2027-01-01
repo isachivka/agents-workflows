@@ -1,9 +1,9 @@
 // Finished tasks: the ones waiting for the person to accept them, in the list, and one of them with its report.
 import { html, useEffect, useState } from "./vendor/preact-htm.js";
 import { api, attempt, enc, go, Err, Loading, ProcessName } from "./lib.js";
-import { repoName } from "./pr.js";
-import { t, dayOrTime, labelOf, linked, listTitle, moment, nameOf, headline, sentences, wakePhrase } from "./text.js";
-import { Choices, Places, TextForm } from "./ask.js";
+import { dotted, repoName } from "./pr.js";
+import { t, dayOrTime, labelOf, linked, listTitle, moment, headline, sentences, wakePhrase } from "./text.js";
+import { Choices, lineTitle, Places, TextForm } from "./ask.js";
 import { forget, onSendBack, sendBack, standing, unsettled } from "./sendback.js";
 
 const FIRST = 3;
@@ -48,7 +48,7 @@ export function Unread({ error, run, reload }) {
 /** The report's line in the list. */
 function Sub({ r }) {
   const s = useStanding(r);
-  return html`<span class="sub report">${s.show === "sending" ? t("back.sending") : r.finished.report || t("done.noReport")}</span>`;
+  return html`<span class="sub report">${s.show === "sending" ? t("back.sending") : dotted(repoName(r.vars), r.finished.report || t("done.noReport"))}</span>`;
 }
 
 export function DoneList({ runs, sel, now }) {
@@ -57,7 +57,7 @@ export function DoneList({ runs, sel, now }) {
   const at = runs.findIndex((r) => sel && r.id === sel.id);
   const shown = all || at >= FIRST ? runs : runs.slice(0, FIRST);
   return html`<section class="donelist"><h2>${t("done.list")} · ${runs.length}</h2>
-    ${shown.map((r) => html`<a class="item" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}>
+    ${shown.map((r) => html`<a class="item" href="#/runs/${enc(r.id)}" title=${lineTitle(r)} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}>
       <b>${listTitle(r)}</b><span class="age">${dayOrTime(r.finished.at, now)}</span><${Sub} r=${r} /></a>`)}
     ${shown.length < runs.length && html`<button type="button" class="endline more" onClick=${() => setAll(true)}>${t("done.more", { n: runs.length - shown.length })}</button>`}
   </section>`;

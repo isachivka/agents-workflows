@@ -15,6 +15,9 @@ export const repoName = (vars) => {
   return m ? m[1] : null;
 };
 
+/** The parts there are, as one line: "Task · shop". */
+export const dotted = (...parts) => parts.filter(Boolean).join(" · ");
+
 /** An issue's page in a tracker (Jira: …/browse/KEY-12). src/cli.ts has the same rule. */
 export const isIssueUrl = (v) => /^https?:\/\/\S+\/browse\/[A-Z][A-Z0-9]*-\d+/.test(String(v));
 

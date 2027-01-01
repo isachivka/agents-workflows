@@ -3,13 +3,16 @@
 import { html, useEffect, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, enc, AgentIcon, AskButton, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
 import { DropField, Uploading, withPath } from "./drop.js";
-import { issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
+import { dotted, issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
 import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, labelOf, descriptionOf, nameOf, agentRole } from "./text.js";
 
 export const isOpen = (r) => r.status !== "done" && r.status !== "stopped";
 
 /** A run without a title: "Daily errors · 20.10 06:00" (flowd's name), plus "· round 2" once a repeating run is past its first round. */
 export const runName = (r) => `${nameOf(r) || runLabel(r.id)}${r.iteration > 1 ? ` · ${t("run.round", { n: r.iteration })}` : ""}`;
+
+/** A list line's tooltip: the run's whole name and its project. */
+export const lineTitle = (r) => dotted(nameOf(r), repoName(r.vars)) || undefined;
 
 /** The session of the agent on the current step. */
 export const stepSession = (r) => { const cur = currentEntry(r); return cur && cur.role && cur.role !== "human" ? r.roles[cur.role] : null; };

@@ -27,6 +27,13 @@ test("repoName: the project's own folder comes first; a worktree's is the branch
   assert.equal(P.repoName(undefined), null);
 });
 
+test("dotted: the parts there are, with a dot only between two", () => {
+  assert.equal(P.dotted("Task", "shop"), "Task · shop");
+  assert.equal(P.dotted(null, "shop"), "shop");
+  assert.equal(P.dotted("Task", null), "Task");
+  assert.equal(P.dotted(undefined, ""), "");
+});
+
 test("slackUrl: the slack_thread var first, else a Slack-thread-shaped var", () => {
   assert.equal(P.slackUrl({ slack_thread: "https://acme.slack.com/archives/C1/p2" }), "https://acme.slack.com/archives/C1/p2");
   assert.equal(P.slackUrl({ thread: "https://acme.slack.com/archives/C1/p2?thread_ts=1.2" }), "https://acme.slack.com/archives/C1/p2?thread_ts=1.2");

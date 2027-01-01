@@ -2,13 +2,13 @@
 import { html, useState, useEffect } from "./vendor/preact-htm.js";
 import { api, useData, useNow, enc, Icon, Loading, ProcessName } from "./lib.js";
 import { Grip } from "./grip.js";
-import { repoName } from "./pr.js";
+import { dotted, repoName } from "./pr.js";
 import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
-import { t, tn, getLang, labelOf, nameOf, listProcess, sentences, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
+import { t, tn, getLang, labelOf, listProcess, sentences, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf, toAccept } from "./text.js";
 import { DoneList, DoneTask, Lost, Returned, Unread, useStanding, Words } from "./done.js";
-import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
+import { Bar, CardLines, Choices, isOpen, lineTitle, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
 /** Rounds that ended since `since` in the given open runs. The run list only carries the current
  * round, so this reads each repeating run's events; few runs repeat, so a fetch each is fine. */
@@ -43,13 +43,18 @@ function ProcessFilter({ hidden, onHidden }) {
 }
 
 
-const ProcessLine = ({ r }) => listProcess(r) && html`<span class="process"><${ProcessName}>${listProcess(r)}<//></span>`;
+/** The run's process and its project. */
+function ProcessLine({ r }) {
+  const process = listProcess(r), repo = repoName(r.vars);
+  if (!process) return repo && html`<span class="process">${repo}</span>`;
+  return html`<span class="process"><${ProcessName}>${dotted(process, repo)}<//></span>`;
+}
 
 /** A run that needs the person: what it is about, its process and what it needs. */
 function Waiting({ r, now, on }) {
   const h = headline(r);
   const p = progress(r);
-  return html`<a class="item" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${on ? "true" : undefined}>
+  return html`<a class="item" href="#/runs/${enc(r.id)}" title=${lineTitle(r)} aria-current=${on ? "true" : undefined}>
     <b>${listTitle(r)}</b><span class="age">${duration(now - waitingSince(r))}</span>
     <${ProcessLine} r=${r} />
     <span class="sub">${h.kind} · ${situation(r) === "agentAsks" ? h.title : h.step}</span><span class="cnt">${p.i}/${p.n}</span>
@@ -57,7 +62,7 @@ function Waiting({ r, now, on }) {
 }
 
 /** A run that works on its own: its name, its process and how far along it is. */
-const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${on ? "true" : undefined}>
+const Working = ({ r, on }) => html`<a class="item line" href="#/runs/${enc(r.id)}" title=${lineTitle(r)} aria-current=${on ? "true" : undefined}>
   <span>${listTitle(r)}</span><${ProcessLine} r=${r} /><${Bar} r=${r} /></a>`;
 
 /** What ended, one quiet line each, under its day once it is not today's. */
@@ -71,9 +76,9 @@ function Finished({ rows, dayStart, sel }) {
     const d = at >= dayStart ? null : new Date(at).toLocaleDateString(getLang(), { day: "numeric", month: "long" });
     const head = d !== day && d ? html`<h3 class="day">${d}</h3>` : null;
     day = d;
-    const time = html`<span class="age">${moment(at, at)}</span>`;
+    const time = html`<span class="age">${dotted(r && repoName(r.vars), moment(at, at))}</span>`;
     return html`${head}${r
-      ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${time}</a>`
+      ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${lineTitle(r)} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${time}</a>`
       : html`<a class="item past" href="#/run/${enc(round.run)}" title=${round.note || undefined} key=${`${round.run}/${round.iteration}`}><span>${runLabel(round.run)} · ${t("run.round", { n: round.iteration })}</span>${time}</a>`}`;
   });
 }

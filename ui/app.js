@@ -222,7 +222,7 @@ function ProcessView({ p, sub, rest, runs, steps }) {
         ${p.valid && html`<section><h2>${t("proc.when")}</h2><p>${processFacts(p).join(" · ")}</p></section>`}
         ${p.openRuns.length > 0 && html`<section><h2>${t("proc.openRuns")}</h2>${p.openRuns.map((rid) => {
           const r = (runs || []).find((x) => x.id === rid);
-          return html`<p key=${rid}><a href="#/runs/${enc(rid)}">${r ? runTitle(r) || runName(r) : runLabel(rid)}</a>${r && html` <span class=${r.needsYou ? "you-text" : "muted"}>${headline(r).kind}</span>`}</p>`;
+          return html`<p key=${rid}><a href="#/runs/${enc(rid)}">${r ? runTitle(r) || runName(r) : runLabel(rid)}</a>${r && repoName(r.vars) ? html` <span class="muted">· ${repoName(r.vars)} ·</span>` : ""}${r && html` <span class=${r.needsYou ? "you-text" : "muted"}>${headline(r).kind}</span>`}</p>`;
         })}</section>`}
         ${(p.roleDefs.length > 0 || human) && html`<section><h2>${t("proc.who")}</h2><dl class="goal">
           ${p.roleDefs.map((rd) => html`<dt>${rd.name}</dt><dd>${roleLine(rd, p.cwd)}</dd>`)}

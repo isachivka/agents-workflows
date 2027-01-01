@@ -2,6 +2,7 @@
 import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, enc, Err, Loading } from "./lib.js";
 import { DropField, Uploading, withPath } from "./drop.js";
+import { repoName } from "./pr.js";
 import { t, listTitle, moment, runLabel } from "./text.js";
 
 /** The route of this page beside the list: `#/runs/new` (a run's id always has a number sign). */
@@ -43,7 +44,7 @@ export function Inbox({ runs, now }) {
 function Message({ m, runs, now }) {
   const [err, setErr] = useState(null);
   const run = m.run && runs.find((r) => r.id === m.run);
-  const link = m.run && html`<a href="#/runs/${enc(m.run)}">${run ? listTitle(run) : runLabel(m.run)}</a>`;
+  const link = m.run && html`<a href="#/runs/${enc(m.run)}">${run ? listTitle(run) : runLabel(m.run)}</a>${run && repoName(run.vars) ? ` · ${repoName(run.vars)}` : ""}`;
   return html`<li><p class="msg">${m.text}</p>
     ${m.state === "answered" ? html`<p class="msg answer">${m.answer}</p>` : html`<p class="small muted">${t(`inbox.${m.state}`)} ${link}</p>`}
     ${m.state === "offered" && html`<button type="button" class="btn" onClick=${attempt(() => api("POST", `/api/inbox/${m.id}/send`), setErr)}>${t("inbox.sendThere")}</button>`}
