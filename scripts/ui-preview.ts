@@ -118,6 +118,14 @@ steps:
   - {id: tail, wait: 20h}
   - {step: hello, role: dev, on_fail: end}
 `,
+  "processes/router.yaml": `description: Takes what you write without choosing a run and sends it on
+cwd: /tmp
+inbox: true
+roles:
+  router: {spawn: claude}
+steps:
+  - {step: hello, role: router}
+`,
   "processes/broken.yaml": "cwd: /tmp\nsteps:\n  - {step: nope, role: ghost}\n",
 };
 
@@ -190,7 +198,7 @@ const r10 = await start("tracker", { dev: "T3" });
 await f.submit({ type: "run.set", run: r10, data: { vars: { title: "Drop an unused settings flag" } }, source: "preview" });
 await report(r10, "tracker-find", "PROJ-17");
 
-const server = makeServer(f, join(ROOT, "ui"));
+const server = makeServer(f, join(ROOT, "ui"), { dropDir: join(home, "drops") });
 await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${port}`;
 // stopped, through the API the UI uses

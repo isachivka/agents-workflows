@@ -1,6 +1,7 @@
 // Writing to flows without choosing a run: one field, and under it what became of each message.
 import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, enc, Err, Loading } from "./lib.js";
+import { DropField, Uploading, withPath } from "./drop.js";
 import { t, listTitle, moment, runLabel } from "./text.js";
 
 /** The route of this page beside the list: `#/runs/new` (a run's id always has a number sign). */
@@ -14,9 +15,10 @@ export function Inbox({ runs, now }) {
   const [text, setText] = useState(draft);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const type = (x) => { draft = x; setText(x); };
   const send = attempt(async () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || uploading) return;
     setBusy(true);
     try {
       await api("POST", "/api/inbox", { text });
@@ -28,9 +30,11 @@ export function Inbox({ runs, now }) {
   const router = runs.find((r) => r.inbox && r.needsYou);
   return html`<h1>${t("inbox.title")}</h1>
     <form class="write" onSubmit=${(e) => { e.preventDefault(); send(); }}>
-      <label>${t("inbox.hint")}<textarea rows="5" value=${text} onInput=${(e) => type(e.target.value)} onKeyDown=${keys} /></label>
+      <label>${t("inbox.hint")}<${DropField} rows="5" value=${text} onText=${type} onKeyDown=${keys}
+        onPath=${(p) => type(withPath(draft, p))} onBusy=${setUploading} onError=${setErr} /></label>
+      <${Uploading} on=${uploading} />
       <${Err} msg=${err} />
-      <button class="btn primary" type="submit" disabled=${!text.trim() || busy}>${t("write.send")}</button>
+      <button class="btn primary" type="submit" disabled=${!text.trim() || busy || uploading}>${t("write.send")}</button>
     </form>
     ${router && html`<p class="you-text">${t("inbox.stuck")} <a href="#/runs/${enc(router.id)}">${t("inbox.look")}</a></p>`}
     ${data.messages.length > 0 && html`<ul class="msgs" aria-label=${t("inbox.sent")}>${data.messages.map((m) => html`<${Message} m=${m} runs=${runs} now=${now} key=${m.id} />`)}</ul>`}`;

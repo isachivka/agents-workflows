@@ -52,7 +52,7 @@ function Run({ arg: id }) {
     <${Err} msg=${err} />
     <${CardLines} card=${r.card} done />
     ${live && r.parent && html`<${AfterThis} r=${r} />`}
-    ${r.needsYou ? html`<${Decide} key=${r.current} r=${r} now=${now} />` : html`<${WriteBox} r=${r} />`}
+    ${r.needsYou ? html`<${Decide} key=${r.current} r=${r} now=${now} />` : html`<${WriteBox} r=${r} key=${r.id} />`}
     <div class="cols">
       <section class="main-col"><h2>${live ? t("now.stepOf", { i: p.i, n: p.n }) : t("proc.stepsTitle")}</h2>
         <${Timeline} r=${r} now=${now} live=${live} quiet=${Boolean(situation(r))} /></section>
@@ -75,7 +75,7 @@ function Decide({ r, now }) {
     <${Said} r=${r} />
     ${situation(r) === "human" && cur && html`<${PromptFold} run=${r.id} entry=${cur.id} step=${cur.step} label=${t("proc.toldHuman")} />`}
     <${Choices} r=${r} />
-    <${WriteBox} r=${r} />
+    <${WriteBox} r=${r} key=${r.id} />
     ${cur && situation(r) !== "nest" && html`<${OtherOptions} r=${r} cur=${cur} />`}
   </section>`;
 }

@@ -2,6 +2,7 @@
 // box to write to its agent, and how far along its steps it is.
 import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, enc, AgentIcon, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
+import { DropField, Uploading, withPath } from "./drop.js";
 import { issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
 import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, labelOf, nameOf, agentRole } from "./text.js";
 
@@ -127,18 +128,21 @@ export function WriteBox({ r }) {
   const [text, setText] = useState("");
   const [err, setErr] = useState(null);
   const [sent, setSent] = useState(false);
+  const [uploading, setUploading] = useState(false);
   if (!isOpen(r) || r.status === "queued" || !(Object.values(r.roles).some(Boolean) || (r.asleep || []).length)) return null;
   const send = attempt(async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || uploading) return;
     await api("POST", `/api/runs/${enc(r.id)}/message`, { text });
     setText("");
     setSent(true);
   }, setErr);
   return html`<form class="write" onSubmit=${(e) => { e.preventDefault(); send(); }}>
-    <label>${t("write.label")}<textarea rows="2" value=${text} onInput=${(e) => { setText(e.target.value); setSent(false); }}
-      onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}></textarea></label>
+    <label>${t("write.label")}<${DropField} rows="2" value=${text} onText=${(x) => { setText(x); setSent(false); }}
+      onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}
+      onPath=${(p) => { setText((x) => withPath(x, p)); setSent(false); }} onBusy=${setUploading} onError=${setErr} /></label>
+    <${Uploading} on=${uploading} />
     <${Err} msg=${err} />
-    <button class="btn" type="submit" disabled=${!text.trim()}>${t("write.send")}</button>
+    <button class="btn" type="submit" disabled=${!text.trim() || uploading}>${t("write.send")}</button>
     ${sent && html`<p class="sent" role="status">${t("write.sent")}</p>`}
   </form>`;
 }
