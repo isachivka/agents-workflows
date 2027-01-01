@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadDefs } from "../src/defs.ts";
+import { renderTemplate } from "../src/template.ts";
 import { PluginHost } from "../src/plugins.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,6 +20,15 @@ test("the shipped examples are valid against the built-in plugins", async () => 
   assert.equal(defs.processes.router.inbox, true);
   assert.equal(defs.processes.task.talk, "dev");
   assert.equal(defs.processes.task.remark, "take-remark");
+});
+
+test("task-grill tells a first round from a remark by the remarks var, and renders in both", () => {
+  const body = loadDefs(join(ROOT, "examples"), new Set(), new Set()).steps["task-grill"].body;
+  for (const vars of [{ task_dir: "/t", project: "/p" }, { task_dir: "/t", project: "/p", remarks: "2" }]) {
+    const text = renderTemplate(body, { vars });
+    assert.match(text, /not there: the first round\. The request is all of `ask\.md`/);
+    assert.match(text, /`remarks=<n>`: the task had ended/);
+  }
 });
 
 /** A finished task's folder, and the sample's take-remark run on it as flowd does, with a fake `flow` on PATH. */

@@ -3,9 +3,12 @@ summary: Claude works out what is asked, and asks back only if the plan cannot b
 ---
 The person's request, word for word, is `{{vars.task_dir}}/ask.md`. Everything in this task is measured against it.
 If `{{vars.task_dir}}/note.md` is there, the router added it: context, such as an earlier task this follows, not the person's words.
-`ask.md` ends with a `## Remark`: the task had ended, and the person came back with it. The last remark is what is asked now; what
-stands above it is done, and is there to understand it. The brief, the plan and the rest of each earlier round are in
-`{{vars.task_dir}}/before-<n>/`, its pull request and worktree in `vars` there. You may not remember that work: then read them.
+Look for `remarks` among the vars `flow show` prints:
+- not there: the first round. The request is all of `ask.md`, whatever headings it has.
+- `remarks=<n>`: the task had ended, and the person came back with remark <n>, filed under the last `## Remark <n>` of `ask.md`. That is
+  what is asked now; what stands above it is done, and is there to understand it. The brief, the plan and the rest of the round
+  before are in `{{vars.task_dir}}/before-<n>/`, its pull request and worktree in `vars` there. You may not remember that work: then read them.
+
 You are in the project, `{{vars.project}}`. Change no project file in this step.
 
 1. Read the request, the project's CLAUDE.md or AGENTS.md, and the code it touches, until you can say how it works today.
