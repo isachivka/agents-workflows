@@ -2272,9 +2272,10 @@ test("the extra quiet: a confirmed end closes only after zmxQuietMs, and a new t
   await f.close();
 });
 
-test("stopped and needs-human runs keep their zmx agents, and /api/sessions still lists them", async () => {
+test("a run that stops for the person keeps its zmx agent, and /api/sessions still lists it", async () => {
   const { f, zmx } = await zmxRunDone();
-  await f.submit({ type: "run.stop", run: "z#1", data: {}, source: "ui" });
+  await f.submit({ type: "run.halt", run: "z#1", data: { reason: "stuck" }, source: "flowd" });
+  assert.equal(f.store.getRun("z#1")!.status, "needs-human");
   await f.submit(cs("zmx:Z1", "completed"));
   await f.tickNow();
   assert.deepEqual(closes(zmx), []);
@@ -2566,13 +2567,15 @@ test("a hung session list holds no tick and is not asked again while out; a sess
   await f.submit(start("z"));
   await f.submit({ type: "role.bind", run: "z#2", data: { role: "pm", session: "zmx:Z1", by: "human" }, source: "ui" });
   assert.equal(f.store.getRun("z#2")!.roles.pm, "zmx:Z1");
-  list.answer([]); // the late answer: zmx:Z1 missing, but it was bound after the question
+  assert.equal(list.asked(), 2, "the stop asked for itself: what may it close");
+  list.answer([]); // the tick's late answer: zmx:Z1 missing, but it was bound after the question
+  list.answer([]); // the stop's
   await settle(f);
   assert.equal(f.store.getRun("z#2")!.roles.pm, "zmx:Z1");
   assert.notEqual(f.store.sessionStatus("zmx:Z1"), "closed");
   // the next asking is a fresh question: now it really is gone
   await f.tickNow();
-  assert.equal(list.asked(), 2);
+  assert.equal(list.asked(), 3);
   list.answer([]);
   await settle(f);
   assert.equal(f.store.getRun("z#2")!.roles.pm, null);

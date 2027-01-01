@@ -219,6 +219,7 @@ export async function startFlowd(home: string, opts: Partial<FlowdOptions> = {})
     // the folder-trust screen is polled in real time, 30 times: a second apart, a test spawning into an
     // untrusted folder would wait 30 s for it at close
     trustPollMs: 1,
+    pauseKeyDelayMs: 1, // between an agent's Esc and what follows it
     draftKeyMs: 1, // between a stale draft's Ctrl+U and the next reading
     claudeConfig: join(home, "no-claude.json"), // never the real ~/.claude.json
     claudeDir: join(home, "claude"), // nor ~/.claude

@@ -234,6 +234,8 @@ export class Flowd {
   private pausedProcesses = new Set<string>();
   /** hibernate: sessions of runs that ended, closed once their agent's last turn is over */
   private endedSessions = new Map<string, string>();
+  /** sessions a stop is closing now */
+  private closingSessions = new Set<string>();
   /** sessions told to stop by a switch: the turn the stop line starts is theirs to finish, not stopped again */
   private stoppedSessions = new Set<string>();
   /** when flows was switched off (nothing new starts, runs pause, events wait), or null while it is on */
@@ -960,7 +962,7 @@ export class Flowd {
         return r;
       }
       case "run.stop":
-        return this.apply(run, { kind: "stop" });
+        return this.stopRun(run);
       case "run.set":
         return this.apply(run, { kind: "set", vars: stringVars(d.vars) });
       case "run.ping":
@@ -977,6 +979,10 @@ export class Flowd {
           if (taken && taken.run.id !== run) return { error: `session ${session} is already bound to ${taken.run.id}` };
         }
         const bound = await this.apply(run, { kind: "bind", role: String(d.role ?? ""), session, by });
+        // its terminal was still opening when the run was stopped
+        if (bound.error && session && by === "spawn" && this.store.getRun(run)?.status === "stopped") {
+          this.background(Promise.race([this.closeStopped(run, new Set([run]), [session], new Set()), this.stopping]));
+        }
         if (session && !bound.error) this.store.dropZmxClose(session); // bound again: not the ended run's to close
         return bound;
       }
@@ -1862,9 +1868,10 @@ export class Flowd {
     const asked = before && this.waitContent(before)?.file;
     if (asked && asked !== this.waitContent(res.run)?.file) this.dropCallFile(asked);
     if (TERMINAL.includes(res.run.status)) {
-      // a hibernating process does not keep agents of an ended run: they close once idle (hibernate())
+      // a hibernating process does not keep agents of a finished run: they close once idle (hibernate()); a stop
+      // closes what is flowd's to close itself, and what it leaves open stays (stopRun)
       const p = this.defs.processes[res.run.process];
-      if (before && !TERMINAL.includes(before.status) && p && p.terminal !== "zmx" && !res.run.parent
+      if (before && !TERMINAL.includes(before.status) && res.run.status === "done" && p && p.terminal !== "zmx" && !res.run.parent
         && (p.hibernateMs !== undefined || p.entries.some((e) => e.hibernateMs !== undefined))) {
         for (const s of Object.values(res.run.roles)) if (s && !s.includes(":")) this.endedSessions.set(s, runId);
       }
@@ -2988,6 +2995,99 @@ export class Flowd {
     }
   }
 
+  /**
+   * The person ends a run: it and every run nested in it stop, in this one event, then their agents are interrupted
+   * and the terminals flowd opened for them close (closeStopped), beside the event chain.
+   */
+  private async stopRun(runId: string): Promise<Result> {
+    const set = new Set([runId]);
+    for (const id of set) for (const c of this.store.childrenOf(id)) set.add(c.id); // a set also walks what is added meanwhile
+    const held = new Set([...set].flatMap((id) => Object.values(this.store.getRun(id)?.roles ?? {})).filter((s): s is string => Boolean(s)));
+    // whose turn it is now: an agent working for a run outside the set is not interrupted
+    const working = new Set([...held].filter((s) => set.has(this.store.runBySession(s)?.run.id ?? "")));
+    const res = await this.apply(runId, { kind: "stop" });
+    if (res.error) return res;
+    for (const id of set) if (id !== runId) await this.apply(id, { kind: "stop" });
+    this.background(Promise.race([this.closeStopped(runId, set, [...held], working), this.stopping]));
+    return res;
+  }
+
+  /** The newest bind of a session in these runs, when it was flowd's own spawn for one of them. */
+  private spawnedFor(session: string, runs: Iterable<string>): { token: string | null } | null {
+    const last = [...runs].map((id) => this.store.lastBindIn(id, session)).filter((b) => b !== null).sort((a, b) => b.id - a.id)[0];
+    return last?.by === "spawn" ? last : null;
+  }
+
+  /**
+   * Interrupts the stopped runs' agents (`working`, those mid-turn) and closes the terminals flowd opened for
+   * them. Everything that is not surely theirs stays open: bound by hand, lent, taken by an open run, a window
+   * with another half in it, a zmx session without the spawn's token.
+   */
+  private async closeStopped(run: string, set: Set<string>, held: string[], working: Set<string>): Promise<void> {
+    const list = async (term: Terminal): Promise<SessionInfo[]> => {
+      try { return await term.tree(); } catch (e) { this.log(`${run}: stopped; the session list did not come: ${msg(e)}`); return []; }
+    };
+    const midTurn = held.filter((s) => working.has(s) && ["active", "blocked"].includes(this.store.sessionStatus(s) ?? ""));
+    const interrupt = async (session: string) => {
+      this.lastTyped.set(session, this.now()); // a line of the run that lent it waits its gap
+      try {
+        await this.termOf(session).press(session, "\x1b");
+        this.log(`${run}: stopped; interrupted its agent in ${session}`);
+      } catch (e) {
+        this.log(`${run}: could not interrupt the agent in ${session}: ${msg(e)}`);
+      }
+    };
+    // agterm's at once, before the run that lent the agent types its next line; zmx's once the session is seen to be that one
+    const keys = midTurn.filter((s) => !s.startsWith("zmx:")).map(interrupt);
+    const zmxTurns = midTurn.filter((s) => s.startsWith("zmx:"));
+    if (zmxTurns.length && this.zmx) {
+      const live = await list(this.zmx);
+      if (this.closing) return;
+      for (const s of zmxTurns) {
+        const info = live.find((x) => x.id === s);
+        const spawned = this.spawnedFor(s, new Set([...set, ...this.store.runsHolding(s)]));
+        if (info && (!spawned || (spawned.token !== null && info.labels?.flows_spawn === spawned.token))) keys.push(interrupt(s));
+      }
+    }
+    await Promise.all(keys);
+    if (keys.length) await new Promise((r) => setTimeout(r, this.o.pauseKeyDelayMs ?? 1_000));
+    if (this.closing) return;
+    const ours = held.filter((s) => this.spawnedFor(s, set));
+    const [zmx, agterm] = [ours.filter((s) => s.startsWith("zmx:")), ours.filter((s) => !s.startsWith("zmx:"))];
+    const live = [...(agterm.length ? await list(this.agterm) : []), ...(zmx.length && this.zmx ? await list(this.zmx) : [])];
+    if (this.closing) return;
+    // the last look and the start of the close are one step of the chain: no bind and no reopen comes between them
+    await this.enqueue(async () => {
+      if (this.closing) return;
+      for (const session of ours) {
+        const window = session.replace(/:right$/, "");
+        const halves = live.filter((x) => x.id === window || x.id === `${window}:right`);
+        if (!halves.some((x) => x.id === session) || halves.some((x) => this.closingSessions.has(x.id))) continue;
+        const free = halves.every((x) => {
+          const spawned = this.spawnedFor(x.id, set);
+          return spawned && !this.store.runBySession(x.id) && (!x.id.startsWith("zmx:") || (spawned.token !== null && x.labels?.flows_spawn === spawned.token));
+        });
+        if (free) this.closeWindow(run, window, halves.map((x) => x.id));
+      }
+    });
+  }
+
+  /** Starts the close and does not wait for it; until it is over `reopen` takes none of these for a live session. */
+  private closeWindow(run: string, window: string, sessions: string[]): void {
+    for (const s of sessions) this.closingSessions.add(s);
+    const close = async () => {
+      try {
+        await this.termOf(window).close?.(window);
+        this.log(`${run}: stopped; closed its agent in ${window}`);
+      } catch (e) {
+        this.log(`${run}: stopped; closing ${window} failed: ${msg(e)}`);
+      } finally {
+        for (const s of sessions) this.closingSessions.delete(s);
+      }
+    };
+    this.background(Promise.race([close(), this.stopping]));
+  }
+
   /** `pause_on` back on: the runs the switch paused go on; one stopped mid-step is told to carry on. */
   private async resumeProcess(name: string): Promise<void> {
     if (this.pausedProcesses.delete(name)) this.log(`${name}: resumed by its switch`);
@@ -3087,7 +3187,8 @@ export class Flowd {
     const p = this.defs.processes[run.process];
     if (!p) return { error: `run ${runId} cannot be reopened: process ${run.process} is invalid or missing` };
     if (!run.parent && !p.entries.some((e) => e.id === entry)) return { error: `no entry ${entry} in ${p.name}` };
-    const live = new Set((await this.sessions().catch(() => [])).map((x) => x.id));
+    const going = new Set(this.closingSessions); // as of before the list: what closes meanwhile may still be on it
+    const live = new Set((await this.sessions().catch(() => [])).map((x) => x.id).filter((s) => !going.has(s)));
     const keep: string[] = [];
     const asleep: Record<string, Asleep> = {};
     if (!run.parent) {
