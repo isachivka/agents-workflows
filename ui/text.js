@@ -524,6 +524,9 @@ export function describeRun(r) {
 /** What a process is called in the page's language; takes a process or a run of it. */
 export const labelOf = (x) => (x.labels && x.labels[lang]) || x.label || x.process || x.name;
 
+/** What a process does, in the page's language. */
+export const descriptionOf = (p) => (p.descriptions && p.descriptions[lang]) || p.description || "";
+
 /** flowd's name of a run ("title · process", or "process · date"), its process in the page's language. */
 export function nameOf(r) {
   const own = labelOf(r);

@@ -4,7 +4,7 @@ import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, enc, AgentIcon, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
 import { DropField, Uploading, withPath } from "./drop.js";
 import { issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
-import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, labelOf, nameOf, agentRole } from "./text.js";
+import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, labelOf, descriptionOf, nameOf, agentRole } from "./text.js";
 
 export const isOpen = (r) => r.status !== "done" && r.status !== "stopped";
 
@@ -159,7 +159,7 @@ function NestPicker({ r, cur, setErr }) {
   const start = attempt(() => api("POST", `/api/runs/${enc(r.id)}/nest`, { process: chosen }), setErr);
   const skip = attempt(() => api("POST", `/api/runs/${enc(r.id)}/entries/${enc(cur.id)}/skip`, { note: t("nest.skipNote") }), setErr);
   return html`<label class="field small">${t("nest.pick")}
-      <select onChange=${(e) => setPick(e.target.value)}>${list.map((p) => html`<option value=${p.name} selected=${p.name === chosen}>${labelOf(p)}${p.description ? ` — ${shortText(p.description)}` : ""}</option>`)}</select></label>
+      <select onChange=${(e) => setPick(e.target.value)}>${list.map((p) => html`<option value=${p.name} selected=${p.name === chosen}>${labelOf(p)}${descriptionOf(p) ? ` — ${shortText(descriptionOf(p))}` : ""}</option>`)}</select></label>
     <button class="btn primary" disabled=${!chosen} onClick=${start}>${t("nest.start", { role: cur.role })}</button>
     <button class="btn quiet" onClick=${skip}>${t("nest.skip")}</button>`;
 }

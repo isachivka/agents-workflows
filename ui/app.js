@@ -1,7 +1,7 @@
 import { html, render, useState, useEffect, useRef } from "./vendor/preact-htm.js";
 import { api, load, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, Icon, Err, Loading, ProcessName } from "./lib.js";
 import { repoName } from "./pr.js";
-import { t, setLang, getLang, labelOf, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
+import { t, setLang, getLang, labelOf, descriptionOf, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
   entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase, lineHeldPhrase, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
 import { CardLines, Choices, isOpen, runName, Said, WorkLinks, WriteBox } from "./ask.js";
 import { needs, later } from "./first.js";
@@ -199,7 +199,7 @@ function Processes({ arg: name, sub, rest }) {
   return html`<div class=${`split${name ? " picked" : ""}`}>
     <aside class="list" aria-label=${t("nav.processes")}>
       ${list.map((x) => html`<a class="item proc" href="#/process/${enc(x.name)}" aria-current=${p && p.name === x.name ? "true" : undefined} key=${x.name}>
-        <b><${ProcessName}>${labelOf(x)}<//></b><span class="cnt">${x.openRuns.length || ""}</span><span class=${`sub${x.valid ? "" : " you-text"}`}>${x.valid ? x.description : t("proc.invalid")}</span></a>`)}
+        <b><${ProcessName}>${labelOf(x)}<//></b><span class="cnt">${x.openRuns.length || ""}</span><span class=${`sub${x.valid ? "" : " you-text"}`}>${x.valid ? descriptionOf(x) : t("proc.invalid")}</span></a>`)}
     </aside><${Grip} edge="list" />
     <main class="detail" key=${p ? p.name : ""}><a class="back" href="#/processes">← ${t("proc.all")}</a>
       ${p ? html`<${ProcessView} p=${p} sub=${sub} rest=${rest} runs=${runs} steps=${steps} key=${p.name} />`
@@ -217,7 +217,7 @@ function ProcessView({ p, sub, rest, runs, steps }) {
       <div><h1><${ProcessName} size=${28}>${labelOf(p)}<//></h1></div>
       ${p.valid && html`<button class="btn primary" onClick=${() => go("start", p.name)}>${t("act.start")}</button>`}
     </section>
-    ${p.description && html`<p class="body">${p.description}</p>`}
+    ${descriptionOf(p) && html`<p class="body">${descriptionOf(p)}</p>`}
     <${DefErrors} p=${p} />
     <div class=${`read${at >= 0 ? " open" : ""}`}>
       <div class="readl">
@@ -340,7 +340,7 @@ function StartForm({ arg: name }) {
   }, setErr);
   return html`
     <a class="back small" href="#/process/${enc(name)}">← <${ProcessName}>${labelOf(p)}<//></a>
-    <section class="head"><div><h1>${t("start.title", { name: labelOf(p) })}</h1>${p.description && html`<p class="lead">${p.description}</p>`}</div></section>
+    <section class="head"><div><h1>${t("start.title", { name: labelOf(p) })}</h1>${descriptionOf(p) && html`<p class="lead">${descriptionOf(p)}</p>`}</div></section>
     ${p.roles.length > 0 && html`<div class="box form">${p.roles.map((role) => html`<label class="field">${t("start.who", { role })}
       <select value=${bind[role] || ""} onChange=${(e) => setBind({ ...bind, [role]: e.target.value })}>
         <option value="">${t("start.newTerminal")}</option>

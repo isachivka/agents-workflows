@@ -226,6 +226,17 @@ test("listTitle: no leading ticket key or tags; without a title, the process", (
   assert.equal(of(""), "Bugs");
 });
 
+test("a process described in two languages is described in the page's", () => {
+  const p = { description: "Finds errors", descriptions: { en: "Finds errors", ru: "Ищет ошибки" } };
+  T.setLang("ru");
+  assert.equal(T.descriptionOf(p), "Ищет ошибки");
+  assert.equal(T.descriptionOf({ description: "Finds errors", descriptions: { en: "Finds errors" } }), "Finds errors", "not written in the page's language");
+  assert.equal(T.descriptionOf({ description: "Finds errors", descriptions: null }), "Finds errors");
+  T.setLang("en");
+  assert.equal(T.descriptionOf(p), "Finds errors");
+  assert.equal(T.descriptionOf({ description: "", descriptions: null }), "");
+});
+
 test("a process named in two languages goes by the page's language, and so do the names of its runs", () => {
   const labels = { ru: "Ошибки", en: "Errors" };
   T.setLang("en");
