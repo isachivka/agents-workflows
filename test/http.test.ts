@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:http";
-import { writeFileSync, readFileSync, existsSync } from "node:fs";
+import { writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOGIN_ON, STEP_FILES, proc, settle, resetSubs } from "./daemon-helpers.ts";
@@ -568,5 +568,60 @@ test("a message from the run's page is typed into its agent; an ended run or one
   await s.call("POST", "/api/runs/p%231/stop");
   const gone = await s.call("POST", "/api/runs/p%231/message", { text: "x" });
   assert.deepEqual([gone.status, gone.body.error], [409, "p#1 has ended"]);
+  await s.close();
+});
+
+const PNG = Buffer.from("89504e470d0a1a0a00000000", "hex");
+const drop = JSON.stringify({ name: "shot.png", data: PNG.toString("base64") });
+const dropped = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []);
+
+test("a dropped image is kept and its path comes back; what is not one is refused", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  const r = await s.call("POST", "/api/drops", drop);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(Object.keys(r.body), ["path"]);
+  assert.ok(r.body.path.startsWith(`${s.dropDir}/`) && r.body.path.endsWith("/shot.png"), r.body.path);
+  assert.deepEqual(readFileSync(r.body.path), PNG);
+  for (const b of [{}, { name: "a.png" }, { name: 1, data: "x" }]) assert.equal((await s.call("POST", "/api/drops", b)).status, 400);
+  const text = await s.call("POST", "/api/drops", { name: "a.png", data: Buffer.from("text").toString("base64") });
+  assert.deepEqual([text.status, /PNG, JPEG/.test(text.body.error)], [400, true]);
+  const big = await s.call("POST", "/api/drops", { name: "a.png", data: Buffer.concat([PNG, Buffer.alloc(16 * 1024 * 1024)]).toString("base64") });
+  assert.deepEqual([big.status, /at most 16 MB/.test(big.body.error)], [413, true]);
+  const most = await s.call("POST", "/api/drops", { name: "a.png", data: Buffer.concat([PNG, Buffer.alloc(16 * 1024 * 1024 - PNG.length)]).toString("base64") });
+  assert.equal(most.status, 200, "16 MB itself goes through");
+  assert.equal(dropped(s.dropDir).length, 2);
+  await s.close();
+});
+
+test("a drop's body past the limit is refused while it still comes in, with no length announced", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO });
+  const u = new URL(s.base);
+  const chunk = Buffer.alloc(1024 * 1024, "A");
+  let sent = 0;
+  const answer = await new Promise<{ status?: number; body: string }>((resolve, reject) => {
+    const req = request({ host: u.hostname, port: u.port, path: "/api/drops", method: "POST", headers: { "content-type": "application/json" } }, (res) => {
+      let body = "";
+      res.on("data", (d) => (body += d)).on("end", () => { resolve({ status: res.statusCode, body }); req.destroy(); });
+    });
+    // never ended: an answer can only come from a server that did not wait for the end
+    const more = () => { if (!req.destroyed && sent < 40) { sent++; req.write(chunk, () => setImmediate(more)); } };
+    req.on("error", reject);
+    req.write('{"name":"a.png","data":"');
+    more();
+  });
+  assert.equal(answer.status, 413);
+  assert.match(answer.body, /at most 16 MB/);
+  assert.deepEqual(dropped(s.dropDir), []);
+  await s.close();
+});
+
+test("a drop passes the same guards as any write, and nothing is kept when one refuses it", async () => {
+  const s = await serve({ ...STEP_FILES, ...TWO, ...LOGIN_ON }, {}, { publicUrl: "https://flows.example.net" });
+  const json = { "content-type": "application/json" };
+  assert.equal(await rawRequest(s.base, "/api/drops", { "content-type": "text/plain" }, drop), 415);
+  assert.equal(await rawRequest(s.base, "/api/drops", { ...json, origin: "https://evil.example" }, drop), 403);
+  assert.equal(await rawRequest(s.base, "/api/drops", { ...json, host: "evil.example" }, drop), 403);
+  assert.equal(await rawRequest(s.base, "/api/drops", { ...json, host: "flows.example.net", origin: "https://flows.example.net" }, drop), 401);
+  assert.deepEqual(dropped(s.dropDir), []);
   await s.close();
 });

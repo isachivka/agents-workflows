@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { parse, stringify } from "yaml";
+import { DROP_BYTES, DROP_ROOT, saveDrop } from "./drops.ts";
 import { CORE_EVENTS, deleteDef, readDef, splitStep, writeDef, type DefKind } from "./defs.ts";
 import { agentOf } from "./skills.ts";
 import type { Flowd, Result } from "./daemon.ts";
@@ -56,9 +57,18 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readBody(req: IncomingMessage): Promise<Body> {
+async function readBody(req: IncomingMessage, max = Infinity): Promise<Body> {
   const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
+  let size = 0;
+  for await (const c of req.iterator({ destroyOnReturn: false })) {
+    size += (c as Buffer).length;
+    if (size > max) {
+      // the rest is read and thrown away: a connection closed on unread data is reset, and the refusal is lost with it
+      req.resume();
+      throw new HttpError(413, { error: "the image is too big: at most 16 MB" });
+    }
+    chunks.push(c as Buffer);
+  }
   const text = Buffer.concat(chunks).toString("utf8").trim();
   if (!text) return {};
   try {
@@ -153,6 +163,10 @@ function defRoutes(f: Flowd, kind: DefKind): [string, RegExp, Handler][] {
   ];
 }
 
+const DROPS = "/api/drops";
+/** a dropped image in base64, and room for its name */
+const DROP_BODY = Math.ceil(DROP_BYTES / 3) * 4 + 4096;
+
 const SESSION = "flows_session";
 const SESSION_DAYS = 30;
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -241,7 +255,7 @@ function stream(f: Flowd, req: IncomingMessage, res: ServerResponse): void {
   });
 }
 
-export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publicUrl?: string; publicFrom?: string[] } = {}): Server {
+export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publicUrl?: string; publicFrom?: string[]; dropDir?: string } = {}): Server {
   const pub = opts.publicUrl ? new URL(opts.publicUrl) : undefined;
   const submit = async (e: Parameters<Flowd["submit"]>[0]) => refusedIfError(await f.submit(e));
   const routes: [string, RegExp, Handler][] = [
@@ -280,6 +294,12 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
     ["POST", /^\/api\/inbox\/(\d+)\/send$/, async ([id]) => {
       const r = await f.sendOffered(Number(id));
       if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
+    ["POST", new RegExp(`^${DROPS}$`), (_p, b) => {
+      if (typeof b.name !== "string" || typeof b.data !== "string") throw new HttpError(400, { error: "send {name, data}: the file's name and its bytes in base64" });
+      const r = saveDrop(opts.dropDir ?? DROP_ROOT, b.name, Buffer.from(b.data, "base64"));
+      if ("error" in r) throw new HttpError(r.status, { error: r.error });
       return r;
     }],
     ["POST", /^\/api\/route$/, async (_p, b) => {
@@ -456,7 +476,7 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
         if (method !== "GET" && method !== "DELETE" && !/^application\/json\b/.test(req.headers["content-type"] ?? "")) {
           throw new HttpError(415, { error: "send the body as application/json" });
         }
-        const body = method === "GET" || method === "DELETE" ? {} : await readBody(req);
+        const body = method === "GET" || method === "DELETE" ? {} : await readBody(req, url.pathname === DROPS ? DROP_BODY : undefined);
         const out = await handler(m.slice(1).map((part) => decodePart(part, url.pathname)), body, url.searchParams, res);
         return send(res, 200, out ?? {});
       }

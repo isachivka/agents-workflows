@@ -12,12 +12,13 @@ const open = new Set<() => Promise<void>>();
 after(() => Promise.all([...open].map((c) => c())));
 
 export async function serve(files: Record<string, string>, opts: Partial<FlowdOptions> = {}, http: { lan?: boolean; publicUrl?: string; publicFrom?: string[] } = {}) {
+  const dropDir = join(mkdtempSync(join(tmpdir(), "flows-drops-")), "drops");
   const home = makeHome(files);
   const { f, agterm, clock } = await startFlowd(home, opts);
   const ui = mkdtempSync(join(tmpdir(), "flows-ui-"));
   writeFileSync(join(ui, "index.html"), "<!doctype html><title>flows</title>");
   writeFileSync(join(ui, "app.js"), "export {};\n");
-  const server = makeServer(f, ui, http);
+  const server = makeServer(f, ui, { ...http, dropDir });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, path: string, body?: unknown) => {
@@ -37,5 +38,5 @@ export async function serve(files: Record<string, string>, opts: Partial<FlowdOp
     await f.close();
   };
   open.add(close);
-  return { f, agterm, clock, home, base, call, close, ui };
+  return { f, agterm, clock, home, base, call, close, ui, dropDir };
 }

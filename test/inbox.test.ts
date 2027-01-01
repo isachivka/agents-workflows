@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./http-helpers.ts";
 import { settle, STEP_FILES } from "./daemon-helpers.ts";
@@ -141,4 +141,32 @@ test("inbox: true wants one endless agent step, talk: a declared role", () => {
   assert.throws(() => p("inbox: true\nrepeat: true"), /exactly one step/);
   assert.throws(() => p("inbox: true", "[{step: b, role: human}]"), /exactly one step/);
   assert.throws(() => p("talk: z"), /talk must name one of/);
+});
+
+test("a dropped image's path reaches the agent through the router, for new work and for a run under way", async () => {
+  const s = await serve(FILES);
+  const png = Buffer.from("89504e470d0a1a0a0102030405", "hex");
+  const text = async (words: string) => {
+    const r = await s.call("POST", "/api/drops", { name: "Screen shot.png", data: png.toString("base64") });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return `${words}\n${r.body.path}`;
+  };
+  const bytes = (said: string) => readFileSync(said.split("\n").find((l) => l.startsWith(s.dropDir))!);
+  const first = await text("the button is off");
+  await write(s, first);
+  const router = s.f.store.getRun("router#1")!.roles.router!;
+  assert.equal((await s.call("POST", "/api/route", { session: router, ids: [1], start: "work" })).status, 200);
+  const run = s.f.store.getRun("work#1")!;
+  assert.equal(run.vars.ask, first);
+  assert.deepEqual(bytes(run.vars.ask), png);
+  const second = await text("and here");
+  await write(s, second);
+  assert.equal((await s.call("POST", "/api/route", { session: router, ids: [2], to: "work#1" })).status, 200);
+  await later(s);
+  const dev = s.f.store.getRun("work#1")!.roles.dev!;
+  await idle(s, dev);
+  const line = s.agterm.calls.find((c) => c.startsWith(`type ${dev} The person wrote in flows`)) ?? "";
+  assert.ok(line.includes(`(work#1):\n${second}\n`), typed(s));
+  assert.deepEqual(bytes(line), png);
+  await s.close();
 });
