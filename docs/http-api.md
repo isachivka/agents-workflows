@@ -41,12 +41,14 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/api/runs` | `?all=1` adds finished runs; `?status=` keeps only those statuses (below) | `RunSummary[]`: without a query every open run, oldest first; with `?all=1` one list of at most 200, open runs first, each group by last update, newest first — older finished runs are not returned. 400 `{error}` for an unknown status |
+| GET | `/api/runs` | `?all=1` adds finished runs; `?status=` keeps only those statuses (below) | `RunSummary[]`: without a query every open run, oldest first; with `?all=1` one list of at most 200, open runs first, each group by last update, newest first — older finished runs are not returned, except the ones the person still has to accept ([Finished tasks](concepts.md#finished-tasks)), which follow the list. 400 `{error}` for an unknown status |
 | POST | `/api/runs` | `{process, bind?: {role: session}, vars?: {key: value}, inner?: [process \| "none", …]}` (vars are set before the first entry; `inner`: what runs in its `inner` entry, then in that one's — see "Nested runs" in processes.md) | `{run}`, plus `queued: {position, open, max}` when the process was at `max_runs` and the run waits in line |
 | GET | `/api/runs/:id` | | `RunSummary` plus `entries` (per-entry state), `events` (newest first) and `sessions` (`{sessionId: agterm status}`) |
 | POST | `/api/runs/:id/pause` · `/resume` · `/stop` | | `{run}` |
 | POST | `/api/runs/:id/ping` | | `{run}`; types a request to nudge whoever the current step waits on (a review, a merge) into the step's agent, or any agent of the run with a session for a human step; the run does not change. Refused (409) unless the run is running and its current step waits for an event |
 | POST | `/api/runs/:id/message` | `{text}` | `{run}`; types what the person wrote on the run's page into its agent once its turn ends, like a reply in the run's messenger conversation: to the agent of the current step, else to the one that worked last. 409 when the run has ended or has no agent yet |
+| POST | `/api/runs/:id/accept` | `{on, ending}` | `{run}`; the person accepts a finished task, or with `on: false` takes that back ([Finished tasks](concepts.md#finished-tasks)). `ending` is the run's `finished.ending`. 409 `{error, code: "moved"}` when the run went back to work or ended again since; 409 without a code for a run that is not accepted at all |
+| POST | `/api/runs/:id/remark` | `{text, ending}` | `{run}`; a finished task back to work at its process's `remark` entry, `text` kept as it is. 400 for an empty text; 409 as for `accept`, and with `code: "off"` while flows is off |
 | GET | `/api/inbox` | | `{on, messages}`: `on` is whether a process takes messages (`inbox: true`), `messages` the last 50, newest first: `{id, text, created, state, run, note, answer}`, `state` one of `new`, `started`, `passed`, `offered`, `answered` |
 | POST | `/api/inbox` | `{text}` | `{id}`; keeps what the person wrote without choosing a run and types it to the router ([The router](concepts.md#the-router)). 409 with no such process or while flows is off |
 | POST | `/api/inbox/:id/send` | | `{run}`; the person sends an `offered` message to its run |
@@ -67,14 +69,14 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 **Runs by status.** `GET /api/runs?status=queued` (several: `status=queued,paused`). The statuses are
 `queued`, `running`, `paused`, `needs-human` (open) and `done`, `stopped` (finished). With only open
 statuses the filter runs over every open run (no limit, oldest first). With `done` or `stopped` among
-them it runs over the `?all=1` list, so a finished run past that list's 200 is not returned; open runs
+them it runs over the list of 200, so a finished run past it is not returned; open runs
 asked for in the same request come in that list's order. `all` is ignored when `status` is given; an empty
 `status=` (or empty items, `status=queued,`) is no filter. An unknown status is
 `400 {"error": "unknown run status \"x\": use queued, running, paused, needs-human, done or stopped"}`.
 `flow ls --status` sends the same parameter.
 
 `RunSummary`: `{id, name, label, labels, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
-waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, lineHeld, queue, inbox, agents, resumable, created, updated, plan}`, where `created` and
+waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, lineHeld, queue, finished, inbox, agents, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `labels` that name in each language it was written in (`{en, ru}`, `null` when there is only one), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
 `{id, kind, role, detour, waitFor, status, step, summary, summaries, do, startedAt, note, onFail, after, waitMs, sh, child}`
@@ -84,7 +86,9 @@ current entry's agent declared a wait (else `null`), `waitUntil` is when a pause
 `heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `lineHeld` is
 `{role, reason, since}` once a line for one of its agents has waited 10 minutes (`reason`: `covered`, `draft`, `unclear`, `unreachable` or
 `missing`; else `null`), `queue`
-is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `inbox` is true for the router's run, `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
+is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `finished`
+is `{ending, at, accepted, report}` for a run that is `done`, not nested, and whose process has [`remark`](processes.md#process-keys) (`ending`: the id of
+its last `flow.run.done` event, `at` when that was, `report` the note of the agent step that finished last, or `null`; else `null`), `inbox` is true for the router's run, `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
 lists the roles a `restore` can bring back, `card` is `{texts, made}` (`texts`: `{goal, now, done}` under `ru` and under `en`, `done` may be `null`; `made` is ms) and `said` the end
 of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `review` the id of the
 open `flow review` the run waits on (else `null`), `parent` is the run a nested run works in (else

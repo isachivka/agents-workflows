@@ -313,6 +313,20 @@ the end of the agent's last message, verbatim.
   role's terminal. Codex agents and sessions outside flows have no card.
 - **A failure** keeps the old card and never holds the run; `GET /api/cards` says what went wrong.
 
+## Finished tasks
+
+A finished run of a process with [`remark`](processes.md#process-keys) (the sample `task`) waits for the person to look at what it did. The
+home screen lists such runs under "Done", right after the ones that wait for the person, with their agent's report: the note of
+the agent step that finished last. Three show at first; none is left out, however old. The person
+
+- **accepts** it: the run moves to what finished today, or earlier, where the mark can be taken off again;
+- or writes **what is still to do**: the same run goes back to work at the `remark` entry with these words in `vars.remark`, as
+  after a remark through [the router](#the-router), `vars.note` empty.
+
+An acceptance is for one ending of the run. A task that went back to work and ended again waits again. A page that still shows an
+earlier ending is refused and reads the list anew; what was typed stays in the field. While flows is off a task can be
+accepted, not sent back. Nested runs and runs of other processes are never in this list.
+
 ## The router
 
 One process may declare [`inbox: true`](processes.md): it takes what the person writes on the home screen without choosing a
