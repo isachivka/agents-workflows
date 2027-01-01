@@ -85,7 +85,7 @@ run has no `pr`, the UI falls back to the first variable holding a PR-shaped URL
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `label` | string or `{en, ru}` | the process name | What a person calls it, in their language (`Frontend errors, daily`), or in both of the UI's languages: `{en: Daily errors, ru: Ошибки за день}`. The UI shows the one in its own language; the first one written is the name everywhere else, and in the UI when its language is missing. The UI shows it for the process, and a run's name is built from it: `<title> · <label>`, or `<label> · DD.MM HH:MM` (when the run was created) for a run without a title. A messenger's conversation for the run carries that name. |
-| `description` | string | required | One line, shown in the UI. |
+| `description` | string or `{en, ru}` | required | One line that says what it does, shown in the UI, or one in both of the UI's languages: `{en: Finds errors, ru: Ищет ошибки}`. The UI shows the one in its own language; the first one written is the description everywhere else, and in the UI when its language is missing. |
 | `cwd` | string | required | Working directory of spawned agents. `~` is expanded. |
 | `workspace` | string | the process name | The agterm workspace its roles spawn into, free text (`Log sync`). Several processes may share one. |
 | `window` | string | the window that holds `workspace`, else the frontmost | The agterm window, by name, its roles spawn into (`Reels`): a factory's sessions stay out of the window the person works in. When no open window has that name, flowd makes one, minimized to the Dock, so it never comes in front; a closed window of that name (its sessions are gone) is deleted first. Not for `terminal: zmx`. |
@@ -336,7 +336,7 @@ name the entry as `steps[N]` (counting from 1) or by id:
 | step id, process name | `step id X must match …`, `process name X must match …` |
 | step frontmatter | `missing --- frontmatter --- block`, `frontmatter must be a mapping`, `unknown key X`, `summary is required`, `skills must be a list of skill names (deliver, plugin:skill)`, `body is empty` |
 | YAML | `yaml: …`, `a process file must be a YAML mapping` |
-| process keys | `unknown key X`, `description is required`, `cwd is required`, `repeat must be true or false`, `max_runs must be an integer >= 1`, `workspace must be a name`, `terminal must be agterm or zmx` |
+| process keys | `unknown key X`, `description is required`, `description must be a line, or one in each language: {en: …, ru: …}`, `cwd is required`, `repeat must be true or false`, `max_runs must be an integer >= 1`, `workspace must be a name`, `terminal must be agterm or zmx` |
 | roles | `roles must be a mapping`, `role name human is reserved`, `role X: spawn is required`, `role X: cwd must be a string`, `role X: unknown key Y` |
 | beside | `role X: beside names no role Y`, `role X: beside Y, which itself runs beside another role`, `role X: beside Y, whose split pane role Z already takes`, `role X: beside needs terminal: agterm (zmx sessions have no split pane)` |
 | codex | `steps[N]: do: compact needs a Claude agent; role X runs codex`, `role X runs codex, which needs terminal: agterm (its turns reach flowd through agterm)` |

@@ -1,5 +1,7 @@
 label: {en: "Task", ru: "Задача"}
-description: 'Sample — any request in your own words, to its end: Claude works out what is asked and plans, Codex argues and trims, you approve the plan, then work, a check and the project''s own ending. Start: flow start task --var project=/abs/path --var title="…" --var ask="…"'
+description:
+  en: 'Sample — any request in your own words, to its end: Claude works out what is asked and plans, Codex argues and trims, you approve the plan, then work, a check and the project''s own ending. Start: flow start task --var project=/abs/path --var title="…" --var ask="…"'
+  ru: 'Пример — любая просьба своими словами, до самого конца: Claude выясняет, что нужно, и пишет план, Codex спорит и убирает лишнее, ты одобряешь план, дальше работа, проверка и завершение по правилам проекта. Запуск: flow start task --var project=/abs/path --var title="…" --var ask="…"'
 cwd: "~"
 workspace: Tasks
 max_working: 4
