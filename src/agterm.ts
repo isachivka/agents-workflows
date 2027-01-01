@@ -447,3 +447,51 @@ export function realAgterm(
   };
   return a;
 }
+
+/** The name of the row `pinPage` keeps. */
+const ROW = "flows";
+
+/**
+ * Makes an open session the first row of agterm's sidebar, named `flows`, with `url` shown over its left pane.
+ * What runs in the session goes on: it is never closed or restarted, and no session is made. Safe to repeat.
+ * `socket`: the agterm to act on; agtermctl reads no variable for it and would take the default one.
+ */
+export async function pinPage(session: string, url: string, o: { bin?: string; socket?: string; pollMs?: number; waitMs?: number } = {}): Promise<void> {
+  const ctl = (...args: string[]) => run(o.bin ?? (process.env.FLOWS_AGTERMCTL || "agtermctl"), [...args, ...(o.socket ? ["--socket", o.socket] : [])]);
+  const href = new URL(url).href;
+  const look = async () => {
+    const windows: { id: string; open: boolean }[] = JSON.parse(await ctl("window", "list", "--json"))?.result?.windows ?? [];
+    for (const w of windows.filter((x) => x.open)) {
+      const spaces: { name?: string; sessions?: any[] }[] = JSON.parse(await ctl("tree", "--json", "--window", w.id))?.result?.tree?.workspaces ?? [];
+      const row = spaces.flatMap((s) => s.sessions ?? []).find((s) => s.id === session);
+      // the top-level sessions are the one container without a name
+      if (row) return { window: w.id, row, first: spaces.find((s) => !s.name)?.sessions?.[0]?.id as string | undefined };
+    }
+    throw new Error(`the router's session ${session} is not open in agterm`);
+  };
+  const pageOf = (row: any) => (row.htmlOverlays ?? []).find((p: any) => p.pane === "left" && p.url && new URL(p.url).href === href);
+
+  const { window, row, first } = await look();
+  const act = (...args: string[]) => ctl(...args, "--target", session, "--window", window);
+  const page = pageOf(row);
+  if (!page && (row.overlay || (row.paneOverlays ?? []).includes("left"))) throw new Error(`something else is open over the ${ROW} row: close it, then run flow sidebar`);
+  if (first !== session) await act("session", "move", ...(first ? ["--before", first] : ["root"]));
+  if (row.name !== ROW) await act("session", "rename", ROW);
+  if (!page) await act("session", "overlay", "open", "--url", href, "--pane", "left", "--js", "--persistent");
+  else if ((row.hiddenOverlays ?? []).includes("left")) await act("session", "overlay", "show", "--pane", "left");
+
+  // an open that succeeded says only that agterm took the page
+  let reloaded = false;
+  for (let until = Date.now() + (o.waitMs ?? 30_000); ;) {
+    const now = pageOf((await look()).row);
+    if (now?.state === "loaded") return;
+    if (now?.state === "failed" && !reloaded) {
+      reloaded = true;
+      await act("session", "overlay", "reload", "--pane", "left");
+      until = Date.now() + (o.waitMs ?? 30_000);
+    } else if (now?.state === "failed" || Date.now() > until) {
+      throw new Error(`the ${ROW} page did not load: ${now?.error ?? (now ? "still loading" : "it was closed")}`);
+    }
+    await new Promise((r) => setTimeout(r, o.pollMs ?? 200));
+  }
+}

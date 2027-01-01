@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { realAgterm, shq, agentLine, expandHome } from "../src/agterm.ts";
+import { pinPage, realAgterm, shq, agentLine, expandHome } from "../src/agterm.ts";
 
 function fakeAgtermctl() {
   const dir = mkdtempSync(join(tmpdir(), "flows-agterm-"));
@@ -436,4 +436,98 @@ test("a banner goes to the session, a split pane's to its session; only a repeat
   // held back because the person is looking at the session: they see the question
   assert.equal(await banner(`echo '{"ok":true,"result":{"text":"the session is in front"}}'`).a.notify!("S1", { title: "t", body: "b", sound: false }), true);
   await assert.rejects(banner("echo 'no such session' >&2; exit 1").a.notify!("S1", { title: "t", body: "b", sound: false }), /no such session/);
+});
+
+/** An agtermctl whose tree the test writes: the n-th read answers the n-th tree, the last one from then on. */
+function fakeSidebar(...trees: unknown[][]) {
+  const dir = mkdtempSync(join(tmpdir(), "flows-sidebar-")), log = join(dir, "log"), bin = join(dir, "agtermctl");
+  trees.forEach((workspaces, i) => writeFileSync(join(dir, `tree.${i + 1}`), JSON.stringify({ result: { tree: { workspaces } } })));
+  writeFileSync(bin, `#!/bin/sh
+for a in "$@"; do printf '[%s]' "$a" >> '${log}'; done; echo >> '${log}'
+case "$1" in
+  window) echo '{"result":{"windows":[{"id":"W0","name":"shut","open":false},{"id":"W1","name":"main","open":true}]}}' ;;
+  tree) n=$(cat '${dir}/n' 2>/dev/null || echo 0); [ $n -lt ${trees.length} ] && n=$((n+1)); echo $n > '${dir}/n'; cat '${dir}/tree.'$n ;;
+  *) [ -n "$FAKE_FAIL" ] && { echo boom >&2; exit 3; }; echo '{"ok":true}' ;;
+esac
+`);
+  chmodSync(bin, 0o755);
+  const pin = (waitMs = 10_000) => pinPage("R", "http://127.0.0.1:7420", { bin, socket: "/s k", pollMs: 1, waitMs });
+  const all = () => readFileSync(log, "utf8").trim().split("\n");
+  /** what changed something, without the socket and the window every call carries */
+  const acts = () => all().filter((l) => !/^\[(window|tree)\]/.test(l)).map((l) => l.replace("[--target][R][--window][W1][--socket][/s k]", ""));
+  return { pin, all, acts };
+}
+const PAGE = { pane: "left", url: "http://127.0.0.1:7420/", state: "loaded" };
+const row = (o: object = {}) => ({ id: "R", name: "flows", htmlOverlays: [PAGE], paneOverlays: ["left"], ...o });
+const top = (...sessions: object[]) => ({ id: "ROOT", name: "", sessions });
+const space = (...sessions: object[]) => ({ id: "WS", name: "Tasks", sessions });
+const HUB = { id: "HUB", name: "hub" };
+const OPEN = "[session][overlay][open][--url][http://127.0.0.1:7420/][--pane][left][--js][--persistent]";
+
+test("pinPage takes a session out of its workspace to the top, names it and opens the page over its pane", async () => {
+  const f = fakeSidebar([space({ id: "A" }, { id: "R", name: "Router" }), top(HUB)], [space({ id: "A" }), top(row(), HUB)]);
+  await f.pin();
+  assert.deepEqual(f.acts(), ["[session][move][--before][HUB]", "[session][rename][flows]", OPEN]);
+  assert.ok(f.all().every((l) => l.endsWith("[--socket][/s k]")), "every call goes to the agterm that asked");
+});
+
+test("pinPage: not the first top-level session, and none there yet", async () => {
+  const second = fakeSidebar([top(HUB, row())]);
+  await second.pin();
+  assert.deepEqual(second.acts(), ["[session][move][--before][HUB]"]);
+  for (const spaces of [[space(row())], [space(row()), top()]]) {
+    const none = fakeSidebar(spaces);
+    await none.pin();
+    assert.deepEqual(none.acts(), ["[session][move][root]"]);
+  }
+});
+
+test("pinPage changes nothing when all is in place", async () => {
+  const f = fakeSidebar([space({ id: "A" }), top(row(), HUB)]);
+  await f.pin();
+  assert.deepEqual(f.acts(), []);
+});
+
+test("pinPage shows a hidden page, and leaves something else in its place alone", async () => {
+  const hidden = fakeSidebar([top(row({ hiddenOverlays: ["left"] }))], [top(row())]);
+  await hidden.pin();
+  assert.deepEqual(hidden.acts(), ["[session][overlay][show][--pane][left]"]);
+  for (const other of [{ htmlOverlays: [{ ...PAGE, url: "http://localhost:3000/" }] }, { htmlOverlays: [] }, { htmlOverlays: [], paneOverlays: [], overlay: true }]) {
+    const taken = fakeSidebar([top(row(other))]);
+    await assert.rejects(taken.pin(), /something else is open over the flows row: close it/);
+    assert.deepEqual(taken.acts(), []);
+  }
+});
+
+test("pinPage waits for the page, reloads a failed one once, then says so", async () => {
+  const at = (state: string) => [top(row({ htmlOverlays: [{ ...PAGE, state, error: state === "failed" ? "refused" : undefined }] }))];
+  const again = fakeSidebar(at("loading"), at("loading"), at("failed"), at("loading"), at("loaded"));
+  await again.pin();
+  assert.deepEqual(again.acts(), ["[session][overlay][reload][--pane][left]"]);
+  const dead = fakeSidebar(at("failed"));
+  await assert.rejects(dead.pin(), /the flows page did not load: refused/);
+  assert.equal(dead.acts().length, 1);
+  await assert.rejects(fakeSidebar(at("loading")).pin(1), /the flows page did not load: still loading/);
+});
+
+test("pinPage never makes a session: one that is gone, or an agtermctl that fails, is an error", async () => {
+  const gone = fakeSidebar([top(HUB)]);
+  await assert.rejects(gone.pin(), /the router's session R is not open in agterm/);
+  assert.deepEqual(gone.acts(), []);
+  process.env.FAKE_FAIL = "1";
+  try {
+    await assert.rejects(fakeSidebar([top(HUB, row())]).pin(), /agtermctl session move: boom/);
+  } finally {
+    delete process.env.FAKE_FAIL;
+  }
+});
+
+test("userInput: a page over the left pane holds no line, one over the whole session does", async () => {
+  const f = fakeAgtermctl();
+  const tree = (o: object) => f.set("tree", JSON.stringify({ result: { tree: { workspaces: [top({ id: "R", name: "flows", surfaces: [{ id: "surface:R:left", kind: "left" }], ...o })] } } }));
+  f.set("col", "2");
+  tree({ overlay: false, paneOverlays: ["left"], htmlOverlays: [PAGE] });
+  assert.equal(await realAgterm(f.bin).userInput("R"), false);
+  tree({ overlay: true });
+  assert.equal(await realAgterm(f.bin).userInput("R"), true);
 });
