@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Flowd, type FlowdOptions } from "../src/daemon.ts";
-import { EMPTY_INPUT_COLUMN, agentLine, type ReviewOpts, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "../src/agterm.ts";
+import { EMPTY_INPUT_COLUMN, agentLine, type Hold, type ReviewOpts, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "../src/agterm.ts";
 import type { DraftBox } from "../src/input.ts";
 
 /** A Claude Code draft as the attributed reading gives it, the caret at its end unless said otherwise. */
@@ -37,12 +37,13 @@ export class FakeAgterm implements Terminal {
     return id;
   }
   async type(session: string, text: string): Promise<void> {
+    if (this.down) throw new Error("no agterm");
     if (this.failType > 0) { this.failType--; throw new Error("session gone"); }
     this.calls.push(`type ${session} ${text}`);
   }
   async focus(session: string): Promise<void> { this.calls.push(`focus ${session}`); }
   async close(session: string): Promise<void> { this.calls.push(`close ${session}`); this.sessions = this.sessions.filter((s) => s.id !== session); }
-  async tree(): Promise<SessionInfo[]> { this.trees++; return this.sessions; }
+  async tree(): Promise<SessionInfo[]> { this.trees++; if (this.down) throw new Error("no agterm"); return this.sessions; }
   /** caret column per surface; a missing surface reads as an empty input box */
   columns = new Map<string, number>();
   async cursorColumn(surface: string): Promise<number> {
@@ -64,16 +65,20 @@ export class FakeAgterm implements Terminal {
     if (rows.length === 0 || (rows.length === 1 && rows[0] === "")) this.boxes.set(session, { state: "placeholder", rows: ["Try something"], caret: [2, 0], atEnd: false });
     else this.boxes.set(session, draftBox(rows));
   }
-  async userInput(session: string): Promise<boolean> {
+  /** agterm stopped: neither its list nor an input box can be read, nothing can be typed */
+  down = false;
+  async userInput(session: string): Promise<Hold | null> {
+    if (this.down) return "unreachable";
     const info = this.sessions.find((s) => s.id === session);
-    if (info?.overlay) return true;
+    if (!info) return "missing";
+    if (info.overlay) return "covered";
     const box = this.boxes.get(session);
-    if (box) return box.state === "draft" || box.state === "unknown";
-    if (!info?.surface) return false;
+    if (box) return box.state === "draft" ? "draft" : box.state === "unknown" ? "unclear" : null;
+    if (!info.surface) return null;
     try {
-      return (await this.cursorColumn(info.surface)) > EMPTY_INPUT_COLUMN;
+      return (await this.cursorColumn(info.surface)) > EMPTY_INPUT_COLUMN ? "draft" : null;
     } catch {
-      return false;
+      return "unreachable";
     }
   }
   /** open reviews by id: what ends each one's wait, one per waiter */

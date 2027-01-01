@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { EMPTY_INPUT_COLUMN, boxOfRows, holdsLine, run, shq, type SessionInfo, type Terminal } from "./agterm.ts";
+import { EMPTY_INPUT_COLUMN, boxOfRows, holdOf, holdsLine, run, shq, type Hold, type SessionInfo, type Terminal } from "./agterm.ts";
 import { readDraftBox, readInput, sameLine, type DraftBox, type Input } from "./input.ts";
 
 /**
@@ -19,7 +19,7 @@ async function screenVia(bin: string, dir: string, name: string): Promise<{ vt: 
 }
 async function inputVia(bin: string, dir: string, name: string): Promise<Input | null> {
   const s = await screenVia(bin, dir, name);
-  return s && readInput(s.vt, s.col, s.row, s.visible);
+  return s && { ...readInput(s.vt, s.col, s.row, s.visible), col: s.col };
 }
 async function draftBoxVia(bin: string, dir: string, name: string): Promise<DraftBox | null> {
   const s = await screenVia(bin, dir, name);
@@ -121,7 +121,8 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
       // several lines arrive as a paste, whose first Return Claude swallows: Return again while it is still there
       for (let i = 0; i < 3; i++) {
         await new Promise((r) => setTimeout(r, o.submitDelayMs ?? 500));
-        if (!(await t.userInput(session))) return;
+        const hold = await t.userInput(session);
+        if (hold !== "draft" && hold !== "unclear") return;
         await zmx(["type", nameOf(session)], "\r");
       }
     },
@@ -135,14 +136,15 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
       try {
         // with attributes: a draft, or anything not surely empty or a suggestion, holds the line
         const vt = await input(session);
-        if (vt && vt.state !== "none") return vt.state === "draft" || vt.state === "unknown";
+        if (vt && vt.state !== "none") return holdOf(vt);
         // header: <revision> <cols> <rows> <cursorCol> <cursorRow> <cursorVisible>
         const s = await screen(session);
-        if (Number(s.header[3]) > EMPTY_INPUT_COLUMN) return true;
+        if (Number(s.header[3]) > EMPTY_INPUT_COLUMN) return "draft";
         // not a Claude input box: the caret was the rule; plain text only: a box of several rows is held
-        return vt ? false : boxOfRows(s.text);
+        return !vt && boxOfRows(s.text) ? "draft" : null;
       } catch {
-        return false; // cannot tell: deliver as before
+        const list = await t.tree().catch(() => null);
+        return list && !list.some((s) => s.id === session) ? "missing" : "unreachable";
       }
     },
     async inputBox(session) {

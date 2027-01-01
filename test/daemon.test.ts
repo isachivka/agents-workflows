@@ -773,10 +773,13 @@ test("a line waits while the caret is past the prompt or an overlay is open; a s
   await f.close();
 });
 
-test("an unreadable caret does not hold the line", async () => {
+test("an unreadable caret holds the line: it goes out once, when the caret reads as free", async () => {
   const { f, agterm } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
-  agterm.columns.set("surface:S1:left", -1);
+  agterm.columns.set("surface:S1:left", -1); // type itself would work
   await f.submit(start("p", { pm: "S1" }));
+  await settle(f);
+  assert.deepEqual(agterm.typed(), []);
+  agterm.columns.set("surface:S1:left", 2);
   await settle(f);
   assert.equal(agterm.typed().length, 1);
   await f.close();

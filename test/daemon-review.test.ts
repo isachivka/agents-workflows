@@ -152,6 +152,7 @@ test("refused with what to do: no file, a flag for a revision, no step, zmx, no 
 
 test("HTTP: a review needs a note and a well-formed diff", async () => {
   const s = await serve({ ...STEP_FILES, ...TWO });
+  s.agterm.addSession("S9");
   await s.call("POST", "/api/runs", { process: "p", bind: { pm: "S9" } });
   await settle(s.f);
   assert.equal((await s.call("POST", "/api/review", { session: "S9", file: "/x" })).status, 400);

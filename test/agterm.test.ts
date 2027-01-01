@@ -25,7 +25,7 @@ case "$1 $2" in
   "window new") echo '{"ok":true,"result":{"id":"W-NEW"}}' ;;
   "session text") pick screen '➜ ~' ;;
   "session new") echo '{"ok":true,"result":{"id":"S-NEW"}}' ;;
-  "surface cursor") [ -f '${dir}/nocursor' ] && exit 4; echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":'$(pick col 7)'}}}' ;;
+  "surface cursor") [ -f '${dir}/nocursor' ] && exit 4; [ -f '${dir}/undrawn' ] && { echo 'Error: surface not available: surface:S1:left' >&2; exit 1; }; echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":'$(pick col 7)'}}}' ;;
   "tree --json") [ -f '${dir}/tree' ] && { cat '${dir}/tree'; exit 0; }; echo '{"ok":true,"result":{"tree":{"workspaces":[{"name":"W","sessions":[{"id":"S1","name":"one","cwd":"/x","status":"active","title":"t","surfaces":[{"id":"surface:S1:right","kind":"right"},{"id":"surface:S1:left","kind":"left"}]},{"id":"S2","name":"two","cwd":"/y"},{"id":"S3","name":"three","cwd":"/z","status":"active","statusPane":"right","hasSplit":true,'"$shell"'"surfaces":[{"id":"surface:S3:left","kind":"left"},{"id":"surface:S3:right","kind":"right"}]}]}]}}}' ;;
 esac
 `);
@@ -183,15 +183,43 @@ test("agtermctl exiting before it reads its stdin (EPIPE) is no crash", async ()
   await realAgterm("/usr/bin/true", 0).type("S1", "y".repeat(4_000_000));
 });
 
-test("userInput: the caret past the prompt is the user typing; no surface or an error reads as not", async () => {
+test("userInput: the caret past the prompt is a draft; a session without a surface is free; no answer or no such session holds", async () => {
   const f = fakeAgtermctl();
-  assert.equal(await realAgterm(f.bin).userInput("S1"), true); // column 7
-  assert.equal(await realAgterm(f.bin).userInput("S2"), false); // no left surface
+  assert.equal(await realAgterm(f.bin).userInput("S1"), "draft"); // column 7
+  assert.equal(await realAgterm(f.bin).userInput("S2"), null); // no left surface
+  assert.equal(await realAgterm(f.bin).userInput("S9"), "missing");
   process.env.FAKE_FAIL = "1";
   try {
-    assert.equal(await realAgterm(f.bin).userInput("S1"), false);
+    assert.equal(await realAgterm(f.bin).userInput("S1"), "unreachable");
   } finally {
     delete process.env.FAKE_FAIL;
+  }
+  f.set("nocursor", ""); // the list came, the caret did not
+  assert.equal(await realAgterm(f.bin).userInput("S1"), "unreachable");
+});
+
+// Live on 2027-01-01: a hidden split pane agterm had not drawn since its restart gives no caret, for good.
+test("userInput: a pane not drawn yet does not hold the line; its zmx daemon's caret decides", async () => {
+  const f = fakeAgtermctl();
+  f.set("undrawn", "");
+  assert.equal(await realAgterm(f.bin).userInput("S1"), null);
+  await withDaemon(async (d, g) => {
+    g.set("undrawn", "");
+    d.set(["codex", "› "], 2, 1);
+    assert.equal(await realAgterm(g.bin, 0).userInput("S4"), null);
+    d.set(["codex", "› a note"], 8, 1);
+    assert.equal(await realAgterm(g.bin, 0).userInput("S4"), "draft");
+  });
+});
+
+test("type presses no second Enter after a paste over a page, without an answer, or in a session that is gone", async () => {
+  for (const set of [(f: ReturnType<typeof fakeAgtermctl>) => f.set("tree", TREE4.replace('"cwd":"/w"', '"cwd":"/w","overlay":true')),
+    (f: ReturnType<typeof fakeAgtermctl>) => { f.set("tree", TREE4); f.set("nocursor", ""); },
+    (f: ReturnType<typeof fakeAgtermctl>) => f.set("tree", TREE4.replace('"S4"', '"S9"'))]) {
+    const f = fakeAgtermctl();
+    set(f);
+    await realAgterm(f.bin, 0).type("S4", "one\ntwo");
+    assert.equal(f.calls().split("[session][type][--stdin][--target][S4]<\n>").length - 1, 1, f.calls());
   }
 });
 
@@ -289,11 +317,11 @@ test("userInput: a draft that wraps holds the line even with the caret at a line
     return realAgterm(f.bin, 0).userInput("S4");
   };
   const long = "please also check the reviewer's last comment about the retry loop, and keep the old flag";
-  assert.equal(await input(`${RULE}\n❯ ${long.slice(0, 40)}\n  ${long.slice(40)}\n${RULE}\n`, "2"), true);
-  assert.equal(await input(`${RULE}\n❯ first line of a note\n  \n${RULE}\n`, "2"), true);
-  assert.equal(await input(claude('Try "fix lint errors"'), "2"), false);
-  assert.equal(await input(claude(""), "2"), false);
-  assert.equal(await input(claude("short"), "7"), true);
+  assert.equal(await input(`${RULE}\n❯ ${long.slice(0, 40)}\n  ${long.slice(40)}\n${RULE}\n`, "2"), "draft");
+  assert.equal(await input(`${RULE}\n❯ first line of a note\n  \n${RULE}\n`, "2"), "draft");
+  assert.equal(await input(claude('Try "fix lint errors"'), "2"), null);
+  assert.equal(await input(claude(""), "2"), null);
+  assert.equal(await input(claude("short"), "7"), "draft");
 });
 
 
@@ -344,11 +372,11 @@ test("with the pane's attributes: a one-row draft with the caret at its start ho
     d.set(rows, col, row, visible);
     return realAgterm(f.bin, 0).userInput("S4");
   });
-  assert.equal(await input(box(G + "fix the flag too"), 2, 2), true); // Ctrl-A: the column alone read it empty
-  assert.equal(await input(box(G + "a long draft that", "  wraps on"), 2, 3), true);
-  assert.equal(await input(box(G + DIMT("Try running the tests and"), "  " + DIMT("fix what fails")), 2, 2), false);
-  assert.equal(await input(box(G), 2, 2), false);
-  assert.equal(await input(box(G + DIMT("Try this")), 2, 2, 0), true); // the caret hidden: unknown, held
+  assert.equal(await input(box(G + "fix the flag too"), 2, 2), "draft"); // Ctrl-A: the column alone read it empty
+  assert.equal(await input(box(G + "a long draft that", "  wraps on"), 2, 3), "draft");
+  assert.equal(await input(box(G + DIMT("Try running the tests and"), "  " + DIMT("fix what fails")), 2, 2), null);
+  assert.equal(await input(box(G), 2, 2), null);
+  assert.equal(await input(box(G + DIMT("Try this")), 2, 2, 0), "unclear"); // the caret hidden
 });
 
 test("with the pane's attributes: Enter again only for a draft that is exactly flowd's line", async () => {
@@ -534,7 +562,7 @@ test("userInput: a page over the left pane holds no line, one over the whole ses
   const tree = (o: object) => f.set("tree", JSON.stringify({ result: { tree: { workspaces: [top({ id: "R", name: "flows", surfaces: [{ id: "surface:R:left", kind: "left" }], ...o })] } } }));
   f.set("col", "2");
   tree({ overlay: false, paneOverlays: ["left"], htmlOverlays: [PAGE] });
-  assert.equal(await realAgterm(f.bin).userInput("R"), false);
+  assert.equal(await realAgterm(f.bin).userInput("R"), null);
   tree({ overlay: true });
-  assert.equal(await realAgterm(f.bin).userInput("R"), true);
+  assert.equal(await realAgterm(f.bin).userInput("R"), "covered");
 });

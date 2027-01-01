@@ -2269,10 +2269,12 @@ export class Flowd {
       if (busy === "active" || busy === "blocked") continue; // mid-turn, or at a permission prompt
       if (this.now() - (this.lastTyped.get(session) ?? -Infinity) < (this.o.gapMs ?? 2_000)) continue;
       try {
-        if (await this.termOf(session).userInput(session)) {
-          held.add(session);
+        const hold = await this.termOf(session).userInput(session);
+        if (hold) {
           // the line stays queued, retried on the next flush; a draft nobody touched for draftClearMs is cleared first
-          if (!(await this.handOver(run, row, session))) continue;
+          const box = hold === "draft" || hold === "unclear";
+          if (box) held.add(session); // anything else ends a draft's clock: it was not seen untouched all along
+          if (!box || !(await this.handOver(run, row, session))) continue;
         }
         // before the line too: the agent's active may come before type() returns
         if (Object.values(run.entries).some((e) => e.wait && !e.wait.parked)) await this.enqueue(() => this.apply(run.id, { kind: "typing", role: row.role }));

@@ -33,6 +33,16 @@ export interface SpawnOpts {
   labels?: Record<string, string>;
 }
 
+/**
+ * Why nothing may be typed into a session. `covered`: a window is open over it. `draft`: its input holds text,
+ * or maybe does. `unclear`: the input box reads as neither empty nor a draft. `unreachable`: the terminal did not
+ * answer. `missing`: it did, and has no such session.
+ */
+export type Hold = "covered" | "draft" | "unclear" | "unreachable" | "missing";
+
+/** What an input box read with its attributes holds a line back for. */
+export const holdOf = (box: Input): Hold | null => (box.state === "draft" ? "draft" : box.state === "unknown" ? "unclear" : null);
+
 /** Where agents run: agterm, or zmx (src/zmx.ts). */
 export interface Terminal {
   spawn(o: SpawnOpts): Promise<string>;
@@ -43,11 +53,8 @@ export interface Terminal {
   text(session: string): Promise<string>;
   /** raw keystrokes, no Enter added (e.g. `\x1b[B` for Down, `\r` for Enter) */
   press(session: string, keys: string): Promise<void>;
-  /**
-   * The user is typing in the session (the caret is past the prompt), or something covers it:
-   * typing now would land on top. Cannot tell → false.
-   */
-  userInput(session: string): Promise<boolean>;
+  /** What keeps a line from being typed into the session now; null: its input is free. */
+  userInput(session: string): Promise<Hold | null>;
   /**
    * The input box read with attributes, the caret and whether it is at the draft's end, for clearing a stale
    * draft; null when it cannot be read that way (no attributes, an overlay, a turn under way).
@@ -303,7 +310,8 @@ export function realAgterm(
       // composer still holds the text, Enter again (an empty composer, a turn under way, takes none)
       for (let i = 0; i < 3; i++) {
         await new Promise((r) => setTimeout(r, submitDelayMs));
-        if (!(await a.userInput(session))) return;
+        const hold = await a.userInput(session);
+        if (hold !== "draft" && hold !== "unclear") return;
         await run(bin, typeArgs, "\n");
       }
     },
@@ -430,18 +438,28 @@ export function realAgterm(
     async userInput(session) {
       try {
         const info = (await a.tree()).find((s) => s.id === session);
-        if (info?.overlay) return true;
-        if (!info?.surface) return false;
+        if (!info) return "missing";
+        if (info.overlay) return "covered";
+        if (!info.surface) return null;
         // with the pane's attributes: a draft, or anything not surely empty or a suggestion, holds the line
         const vt = await paneInput(info);
-        if (vt && vt.state !== "none") return vt.state === "draft" || vt.state === "unknown";
-        if ((await a.cursorColumn(info.surface)) > EMPTY_INPUT_COLUMN) return true;
-        if (vt) return false; // not a Claude input box (Codex, a shell): the caret was the rule
+        if (vt && vt.state !== "none") return holdOf(vt);
+        let column: number;
+        try {
+          column = await a.cursorColumn(info.surface);
+        } catch (e) {
+          if (!/surface not available/.test((e as Error).message)) throw e;
+          // not drawn since agterm started (a hidden split pane): nobody types in it, and it gives no caret
+          // for as long as it stays hidden. What its zmx daemon says stands
+          return (vt?.col ?? 0) > EMPTY_INPUT_COLUMN ? "draft" : null;
+        }
+        if (column > EMPTY_INPUT_COLUMN) return "draft";
+        if (vt) return null; // not a Claude input box (Codex, a shell): the caret was the rule
         // plain text only: the caret at a wrapped row's start says nothing, and a box of several rows
         // may be a long draft as well as a wrapped suggestion: held, as maybe a draft
-        return boxOfRows(await a.text(session));
+        return boxOfRows(await a.text(session)) ? "draft" : null;
       } catch {
-        return false; // cannot tell: deliver as before
+        return "unreachable";
       }
     },
   };

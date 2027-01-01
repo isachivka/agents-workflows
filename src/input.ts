@@ -8,7 +8,8 @@
 export const GLYPH = "❯";
 
 export type InputState = "empty" | "placeholder" | "draft" | "unknown" | "none";
-export interface Input { state: InputState; rows: string[]; reason?: string }
+/** `col`: the caret's column on the screen it was read from, where the reader gives it */
+export interface Input { state: InputState; rows: string[]; reason?: string; col?: number }
 
 interface Cell { c: string; dim: boolean }
 

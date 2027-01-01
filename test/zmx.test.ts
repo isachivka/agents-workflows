@@ -76,12 +76,12 @@ test("text drops the screen header; userInput reads the caret column from it", a
   const z = fakeZmx();
   const t = zmxTerminal({ bin: z.bin, dir: z.sockets });
   assert.equal(await t.text("zmx:flows-a"), "❯ \nline two\n");
-  assert.equal(await t.userInput("zmx:flows-a"), false); // column 2: an empty input box
+  assert.equal(await t.userInput("zmx:flows-a"), null); // column 2: an empty input box
   z.set("screen", "45 120 24 9 10 0\n❯ draft\n");
-  assert.equal(await t.userInput("zmx:flows-a"), true);
+  assert.equal(await t.userInput("zmx:flows-a"), "draft");
   process.env.FAKE_FAIL = "1";
   try {
-    assert.equal(await t.userInput("zmx:flows-a"), false); // cannot tell
+    assert.equal(await t.userInput("zmx:flows-a"), "unreachable");
   } finally {
     delete process.env.FAKE_FAIL;
   }
@@ -152,9 +152,9 @@ test("userInput: a wrapped draft holds the line with the caret at a line's start
   const t = zmxTerminal({ bin: z.bin, dir: z.sockets, submitDelayMs: 0 });
   const long = "please also check the reviewer's last comment about the retry loop, and keep the old flag";
   z.set("screen", `44 120 24 2 10 0\n${RULE}\n❯ ${long.slice(0, 40)}\n  ${long.slice(40)}\n${RULE}\n`);
-  assert.equal(await t.userInput("zmx:flows-a"), true);
+  assert.equal(await t.userInput("zmx:flows-a"), "draft");
   z.set("screen", `44 120 24 2 10 0\n${claude('Try "fix lint errors"')}`);
-  assert.equal(await t.userInput("zmx:flows-a"), false);
+  assert.equal(await t.userInput("zmx:flows-a"), null);
 });
 
 
@@ -169,9 +169,9 @@ test("with attributes (history --vt): a one-row draft at its start holds; a dim 
   const z = fakeZmx();
   const t = zmxTerminal({ bin: z.bin, dir: z.sockets, submitDelayMs: 0 });
   at(z, box(G + "my own note"), 2);
-  assert.equal(await t.userInput("zmx:flows-a"), true);
+  assert.equal(await t.userInput("zmx:flows-a"), "draft");
   at(z, box(G + "\x1b[2mTry this\x1b[0m"), 2);
-  assert.equal(await t.userInput("zmx:flows-a"), false);
+  assert.equal(await t.userInput("zmx:flows-a"), null);
   const y = fakeZmx();
   at(y, box(G + LINE), 2 + LINE.length);
   await zmxTerminal({ bin: y.bin, dir: y.sockets, submitDelayMs: 0 }).type("zmx:flows-a", LINE);
