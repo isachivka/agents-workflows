@@ -576,19 +576,23 @@ export async function pinPage(router: { session: string; name: string }, url: st
   // the router last: a failure above leaves it where it can be seen
   const was = await routerNow();
   const onRouter = (...args: string[]) => ctl(...args, "--target", router.session, "--window", was.window);
-  // an older flows put the page over the router itself; whoever looks at it there goes on looking at the page
+  // an older flows put the page over the router itself; whoever looks at it there goes on looking at the page, and
+  // whoever put it aside is in the router's terminal, perhaps answering it
   if (pageOf(was.row)) {
-    if (was.row.active) await act("session", "select");
+    if (was.row.active && !(was.row.hiddenOverlays ?? []).includes("left")) await act("session", "select");
     await onRouter("session", "overlay", "close", "--pane", "left");
   }
   if (was.row.name === ROW) await onRouter("session", "rename", router.name);
   // hidden already: a new snooze would also hide a question the router shows now
   if (was.row.snoozeEffectiveUntil === NEVER && was.row.snoozeWake === "while-blocked") return "hidden";
-  if ((await routerNow()).row.status === "blocked") return "asking"; // agterm shows a hidden session only as it becomes blocked
+  const { row: last } = await routerNow();
+  if (last.status === "blocked") return "asking"; // agterm shows a hidden session only as it becomes blocked
+  if (last.active) await act("session", "select"); // hiding it takes the person off it, to whatever row is next
   const done = JSON.parse(await ctl("call", "session.snooze", "--target", router.session, "--args", JSON.stringify({ until: NEVER, wake: "while-blocked" })));
   if (done?.ok === false) throw new Error(`agtermctl session.snooze: ${done.error ?? "refused"}`);
   const { row: after } = await routerNow();
   if (after.status !== "blocked" || after.snoozeShowing) return "hidden";
   await onRouter("session", "unsnooze"); // it asked in between
+  if (last.active) await onRouter("session", "select");
   return "asking";
 }

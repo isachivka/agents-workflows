@@ -579,6 +579,22 @@ test("pinPage never hides a question of the router's: asked before, on a repeat,
   assert.deepEqual([between.acts(), between.session("R").snoozeEffectiveUntil], [[SNOOZE, "session unsnooze --target R"], undefined]);
 });
 
+test("pinPage leaves whoever put the page aside to answer the router where they are", async () => {
+  const aside = (status: string) => ({ spaces: [top({ id: "R", name: "flows", active: true, status, hiddenOverlays: ["left"], ...over })] });
+  const asked = sidebar(aside("blocked"));
+  assert.equal(await asked.pin(), "asking");
+  assert.ok(!asked.acts().some((a) => a.startsWith("session select")), asked.acts().join("\n"));
+  const { active, htmlOverlays, name } = asked.session("R");
+  assert.deepEqual([active, htmlOverlays, name], [true, undefined, "Router"]);
+  // nothing asked: the router goes out of sight, so they go to the page, and back if it asks just then
+  const quiet = sidebar(aside("completed"));
+  assert.equal(await quiet.pin(), "hidden");
+  assert.deepEqual([quiet.acts().slice(-2), quiet.session("NEW").active], [["session select --target NEW", SNOOZE], true]);
+  const between = sidebar({ ...aside("active"), afterSnooze: { status: "blocked" } });
+  assert.equal(await between.pin(), "asking");
+  assert.equal(between.session("R").active, true);
+});
+
 test("pinPage leaves something else over its row alone, and the router in sight when it fails", async () => {
   for (const other of [{ htmlOverlays: [{ ...PAGE, url: "http://localhost:3000/" }], paneOverlays: ["left"] }, { paneOverlays: ["left"] }, { overlay: true }]) {
     const taken = sidebar({ spaces: [top({ id: "ROW", name: "flows", ...other }), space({ id: "R" })] }, "ROW");

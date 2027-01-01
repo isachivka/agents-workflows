@@ -2266,8 +2266,8 @@ export class Flowd {
 
   /**
    * The row's dot: a run waits for the person, or else a task ended that they have neither
-   * accepted nor come to see since. Written only
-   * where the row shows something else, so it comes back after a restart of either side.
+   * accepted nor come to see since. Written only where the row shows something else, so it comes back after a restart
+   * of either side.
    */
   private async lightRow(): Promise<void> {
     const at = this.sidebarRow();
