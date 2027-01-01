@@ -76,7 +76,8 @@ function Finished({ rows, dayStart, sel }) {
     const d = at >= dayStart ? null : new Date(at).toLocaleDateString(getLang(), { day: "numeric", month: "long" });
     const head = d !== day && d ? html`<h3 class="day">${d}</h3>` : null;
     day = d;
-    const time = html`<span class="age">${dotted(r && repoName(r.vars), moment(at, at))}</span>`;
+    const repo = r && repoName(r.vars);
+    const time = html`<span class="age">${repo && html`<span class="repo">${repo}</span>`}<span>${repo ? " · " : ""}${moment(at, at)}</span></span>`;
     return html`${head}${r
       ? html`<a class="item past" href="#/runs/${enc(r.id)}" title=${lineTitle(r)} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}><span>${name(r)}</span>${time}</a>`
       : html`<a class="item past" href="#/run/${enc(round.run)}" title=${round.note || undefined} key=${`${round.run}/${round.iteration}`}><span>${runLabel(round.run)} · ${t("run.round", { n: round.iteration })}</span>${time}</a>`}`;

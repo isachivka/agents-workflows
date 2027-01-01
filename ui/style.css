@@ -162,6 +162,11 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .item.line, .item.past { border-top: 0; align-items: center; min-height: 38px; padding: 6px 16px; }
 .item.line { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 8px 16px 10px; }
 .item.past { min-height: 33px; font-size: 14px; }
+/* a long project's name gives way, not the run's: half the line is the title's */
+.item.past { grid-template-columns: minmax(50%, 1fr) minmax(0, auto); }
+.item.past .age { display: flex; }
+.item.past .age > span { flex: none; white-space: pre; }
+.item.past .age > .repo { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .donelist { padding: 0 0 20px; }
 .donelist:has(.more) { padding-bottom: 4px; }
 .donelist:not(:first-child), .donelist + .works { border-top: 1px solid var(--line); }
