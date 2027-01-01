@@ -50,6 +50,7 @@ A saved file is validated with the same loader as `flow check`; an invalid one i
 | GET | `/api/inbox` | | `{on, messages}`: `on` is whether a process takes messages (`inbox: true`), `messages` the last 50, newest first: `{id, text, created, state, run, note, answer}`, `state` one of `new`, `started`, `passed`, `offered`, `answered` |
 | POST | `/api/inbox` | `{text}` | `{id}`; keeps what the person wrote without choosing a run and types it to the router ([The router](concepts.md#the-router)). 409 with no such process or while flows is off |
 | POST | `/api/inbox/:id/send` | | `{run}`; the person sends an `offered` message to its run |
+| POST | `/api/drops` | `{name, data}`: an image's file name and its bytes in base64 | `{path}`: where flowd put its copy, for a message to name (`/tmp/flows/<random>/<name>`). The type is told by the bytes: PNG, JPEG, GIF or WebP, else 400. **413** over 16 MB, without keeping the body; 409 when all drops together would pass 256 MB, or `/tmp/flows` is not a folder of flowd's user |
 | POST | `/api/route` | `{session, ids, start? \| to? \| offer? \| reply?, vars?, note?}` | `{run?}`; `flow route`: exactly one of the four, from the router's session only |
 | POST | `/api/runs/:id/nest` | `{process}` | `{run}` of the nested run; starts `process` in the run's current `inner` entry, on that entry's agent. Refused (409) when the run is not waiting on a bare `inner`, or the process cannot run there (no matching role, invalid, repeating); the `inner` keeps waiting |
 | POST | `/api/runs/:id/vars` | `{vars: {k: v}}` | `{run}` |

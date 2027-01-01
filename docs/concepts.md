@@ -313,6 +313,10 @@ nothing, as the next message brings it back into the same conversation. The home
 person, and it gets no run card. While flows is off a message is refused. With a run chosen on the home screen the box
 under it writes to that run directly, to its `talk` role or its step's agent.
 
+An image (PNG, JPEG, GIF or WebP, up to 16 MB) can be dropped on either field. flowd keeps a copy under `/tmp/flows` and the
+field gets its path, which the agent opens like any file. It is a copy also when the browser runs on the same machine: a
+page is never told where a dropped file lies. The system clears `/tmp`, so a run that comes back to it days later may not find it.
+
 ## clear and compact
 
 - `{do: clear}` types `/clear` and is done at once. The next line waits for the session to be idle.
