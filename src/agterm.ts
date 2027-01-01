@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { sameLine, type DraftBox, type Input } from "./input.ts";
+import { bannerShown } from "./presence.ts";
 
 export interface SessionInfo {
   id: string; name: string; cwd: string; workspace: string; status?: string; title?: string; overlay?: boolean; surface?: string;
@@ -72,7 +73,10 @@ export interface Terminal {
   reviewResult?(id: string, signal: AbortSignal): Promise<ReviewResult>;
   /** closes an open review, its notes included */
   cancelReview?(id: string): Promise<void>;
-  /** a desktop banner whose click opens the session; false: none was shown (switched off, the session snoozed); agterm only */
+  /**
+   * A desktop banner whose click opens the session; false: none was posted (switched off, the session snoozed). Throws
+   * when macOS muted it or nobody can tell that it was shown; agterm only.
+   */
   notify?(session: string, o: Banner): Promise<boolean>;
   /** the dot on the session's sidebar row; `completed` goes out once the person opens it; agterm only */
   setStatus?(session: string, status: RowStatus): Promise<void>;
@@ -194,6 +198,7 @@ export function realAgterm(
   opener = process.env.FLOWS_OPEN || "open",
   pollMs = 200,
   player = "afplay",
+  shown: (session: string, since: number) => Promise<boolean | null> = bannerShown,
 ): Agterm {
   const windows = async (): Promise<{ id: string; name: string; open: boolean }[]> =>
     JSON.parse(await run(bin, ["window", "list", "--json"]))?.result?.windows ?? [];
@@ -387,9 +392,13 @@ export function realAgterm(
       await run(bin, ["review", "cancel", id]);
     },
     async notify(session, o) {
+      const since = Date.now();
       const answer = JSON.parse(await run(bin, ["notify", "--json", "--target", paneOf(session).id, `--title=${o.title}`, "--", o.body]));
-      // agterm explains a banner it did not post; one held back because the session is in front was seen all the same
+      // agterm explains a banner it did not post
       if (/banners" is off|snoozed/i.test(String(answer?.result?.text ?? ""))) return false;
+      const seen = await shown(paneOf(session).id, since);
+      if (seen === false) throw new Error("macOS muted it: Do Not Disturb or another Focus mode is on");
+      if (seen === null) throw new Error("macOS's log did not say that it was shown");
       // `agtermctl notify` has no sound of its own
       if (o.sound) await run(player, ["/System/Library/Sounds/Glass.aiff"]).catch(() => {});
       return true;

@@ -210,7 +210,7 @@ topics), each run can have a conversation with the person, opened by its first m
 - **At the computer first**, when the messenger's section has [`away_after`](plugins.md#chat-adapters): a run that
   comes to need the person posts a banner on its agent's agterm session instead, and a click opens it. The
   messenger gets the message once there was no keyboard or mouse input for that long, the screen is locked, or no
-  banner can be shown (no agterm session, banners off, not a Mac). The banner comes once more, with a sound: shortly
+  banner was shown (no agterm session, banners off, muted by Do Not Disturb or another Focus mode, not a Mac). The banner comes once more, with a sound: shortly
   before the messenger's turn, or after 15 minutes at the computer. Once the run stops waiting, what was not sent is
   dropped. News (`flow say`, done, the run's end) is never held.
 - **The person writes** in the conversation. The message goes to the outbox of the agent the run

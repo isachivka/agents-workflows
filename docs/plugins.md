@@ -190,7 +190,7 @@ chat: {
 - Only conversations flowd opened are routed; a message anywhere else is logged and dropped.
 - **`away_after`** in the active adapter's section is flowd's own setting: a duration of `1m` or more. A run that
   needs the person then calls them with a banner at the computer, and the messenger gets the message once there was
-  no input for that long or the screen is locked ([concepts](concepts.md#a-runs-conversation)). Absent or `0`: everything
+  no input for that long, the screen is locked, or macOS did not show the banner (a Focus mode) ([concepts](concepts.md#a-runs-conversation)). Absent or `0`: everything
   goes to the messenger at once. Any other value is an error in Settings → Plugins and counts as off. Read at
   flowd's start.
 

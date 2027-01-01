@@ -36,7 +36,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `src/agterm.ts` | The `Terminal` interface (spawn, type, press, text, tree, userInput, inputBox, focus, notify) and agterm behind it: the only caller of `agtermctl`; shell quoting. Also `flow sidebar`'s work: the UI on a row of its own, first in the sidebar, with the router's session hidden; the row's dot is `src/daemon.ts`'s, on its tick. |
 | `src/zmx.ts` | The zmx terminal: headless sessions through the `zmx` CLI in flows' own socket directory. The daemon picks a session's terminal by its id (`zmx:` or not). |
 | `src/transcripts.ts` | Finds a role's Claude Code conversation in `~/.claude/projects` by the step lines flowd typed into it, so a finished run's agent can be resumed. Read-only. |
-| `src/presence.ts` | Whether somebody is at this Mac: idle time and the lock screen, from `ioreg`. |
+| `src/presence.ts` | Whether somebody is at this Mac: idle time and the lock screen, from `ioreg`; and whether macOS showed a banner or a Focus mode muted it, from the system log. |
 | `src/calls.ts` | When a call for the person is a banner, its repeat, or a message in the messenger. Pure. |
 | `src/plugins.ts` | The plugin interface and host: loading, events, watches with backoff, actions, the active chat adapter. |
 | `src/daemon.ts` | `Flowd`: the event loop, routing, executing actions, the outbox flush, ticks, cron, definition reloads, restart recovery. |
@@ -93,7 +93,8 @@ bound after the question was asked is not taken as gone by that answer.
 
 **Calling the person.** With `away_after` set, a commit that makes a run wait for the person saves a row in `calls`.
 After that commit and at every tick flowd reads `src/presence.ts` (`ioreg`: idle time, lock screen) and
-`src/calls.ts` decides: a banner, its one repeat, the messenger, or nothing yet. The wait is checked again right before
+`src/calls.ts` decides: a banner, its one repeat, the messenger, or nothing yet. A banner counts only once macOS's log
+says it was shown, which takes about a second and 5 s at most; other calls wait behind it. The wait is checked again right before
 the message is posted; a failed post is tried again after a minute. A crash after the messenger took a message and before the row says so
 sends it twice. Files that go with a question are copied to `calls/` beside the database until the run stops waiting.
 

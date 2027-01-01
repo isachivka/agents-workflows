@@ -358,3 +358,48 @@ test("without away_after, links and files go at once also when they replace a wa
     await t.f.close();
   }
 });
+
+test("a muted banner: the messenger at once, once, with the person at the computer; a muted repeat as well", async () => {
+  const muted = new Error("macOS muted it");
+  const t = await atB();
+  t.agterm.banner = muted;
+  await t.ask();
+  await t.tick(MIN);
+  await t.tick(20 * MIN);
+  assert.deepEqual(t.posts(), ["post T1 p#1 waits for you: the plan?"]);
+  await t.f.close();
+
+  const u = await atB();
+  await u.ask();
+  u.agterm.banner = muted;
+  await u.tick(14 * MIN);
+  assert.deepEqual(u.posts(), []);
+  await u.tick(MIN);
+  await u.tick(MIN);
+  assert.equal(u.posts().length, 1);
+  await u.f.close();
+});
+
+test("while one banner is being checked: an answer cancels its message, and another run is still called after it", async () => {
+  const two = await atB(proc("  - {step: b, role: pm}\n", "max_runs: 2\n"));
+  two.agterm.addSession("S2");
+  await two.f.submit({ type: "run.start", data: { process: "p", bind: { pm: "S2" } }, source: "test" });
+  await settle(two.f);
+  await two.f.submit({ type: "agterm.status", data: { session: "S2", status: "active" }, source: "agterm" });
+  for (const answered of [true, false]) {
+    let fail = (_: Error) => {};
+    const calls: string[] = [];
+    two.agterm.notify = (session) => { calls.push(session); return session === "S1" ? new Promise((_, no) => { fail = no; }) : Promise.resolve(true); };
+    two.clock.t += 1_000;
+    await two.f.wait({ session: "S1", note: `one ${answered}?`, human: true });
+    await two.f.wait({ session: "S2", note: `two ${answered}?`, human: true });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(calls, ["S1"]);
+    if (answered) { await two.f.submit(status("completed")); await two.f.submit(status("active")); }
+    fail(new Error("macOS's log did not say"));
+    await two.f.idle();
+    assert.deepEqual(calls, ["S1", "S2"]);
+    assert.deepEqual(two.posts(), answered ? [] : ["post T1 p#1 waits for you: one false?"]);
+  }
+  await two.f.close();
+});

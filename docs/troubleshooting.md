@@ -214,9 +214,12 @@ Both are about [`away_after`](plugins.md#chat-adapters) in the messenger's secti
 - No banner, the message comes at once: `away_after` is missing or wrong (Settings → Plugins shows the error), flowd was
   not restarted after it was added, the run has no agterm session, or agterm's Settings → Notifications → Show
   notification banners is off.
-- No banner and no message: a macOS Focus mode hides banners and flowd cannot see it. The message comes once
-  there was no input for `away_after`. While you use the computer the messenger stays silent on purpose; the banner
-  repeats once, after 15 minutes.
+- No banner, the message comes within seconds: Do Not Disturb or another Focus mode muted it (flowd's log: `no banner (macOS muted
+  it …)`). Turn the mode off, or allow agterm in it, to see banners. With `macOS's log did not say that it was shown` flowd could not
+  tell, and writes rather than lose the call; if that is in the log each time, macOS has changed what `bannerShown` in
+  `src/presence.ts` reads.
+- A banner you missed and no message: while you use the computer the messenger stays silent on purpose; the banner
+  repeats once, after 15 minutes. The message comes once there was no input for `away_after`.
 - A question reached the messenger although you were at the computer: its step sends it with `flow say` first. Put it
   into `flow wait --human --note "…" [--link URL] [--file PATH]`.
 
