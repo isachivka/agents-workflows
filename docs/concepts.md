@@ -68,7 +68,7 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   between them. Claude's composer treats a newline typed together with the text as text. A line of
   several lines (an answer, the person's message) arrives as a paste, and Claude swallows the first
   Enter after a paste: while the composer still holds text, flowd presses Enter again, up to three times
-  (not over an open window, nor when the terminal does not answer).
+  (only while it is seen to hold text: not over an open window, nor when the box or the terminal cannot be read).
   A one-line line (a step's line, a reminder) is read back after its Enter, and Enter (never the
   text) is pressed again, at most twice, only while the input box is seen to hold exactly that line
   as typed text (spaces count; only the terminal's wrap is forgiven). A person's draft, a suggestion,
@@ -89,8 +89,8 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   read, a box of several rows is ambiguous (a long draft, or a suggestion a narrow pane wraps) and the
   line waits as well. An input that is not Claude Code's (Codex, a shell) is judged by the caret as
   before. Send or clear the draft and the line goes out within a second. A pane agterm has not drawn since it
-  started (a hidden split) gives no caret; nobody types in it, so its zmx daemon's caret decides, and without
-  one the line goes out.
+  started (a hidden split) gives no caret: its zmx daemon's caret decides, and without one the line waits
+  until the pane is shown.
 - flowd types only into an input it knows to be free: when agterm does not answer, or takes no text, the
   line waits too, for as long as that lasts.
 - A line that has waited 10 minutes for any of these says so: one line in flowd's log, and on the run's page
@@ -179,7 +179,7 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
 - flowd believes agterm's `session.closed` at once. By itself it takes an agterm session for closed only when
   every list of sessions agterm gave for a minute lacked it (checked on the tick for every session an open run
   holds): a restarting agterm answers nothing at first, then a list that is not complete yet. Seeing the
-  session, or getting no list, starts the minute again. A restore that takes longer than a minute can still be
+  session, or getting no list, starts the minute again, also when a waiting line asks between two ticks. A restore that takes longer than a minute can still be
   taken for a close: **rebind** the role to its session.
 - A closed session unbinds its role. The run stops (`role <role> session closed`) only if that
   role was in the middle of a step; otherwise its next line spawns a new session.

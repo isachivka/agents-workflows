@@ -122,7 +122,7 @@ export function zmxTerminal(o: { bin: string; dir: string; agtermctl?: string; o
       for (let i = 0; i < 3; i++) {
         await new Promise((r) => setTimeout(r, o.submitDelayMs ?? 500));
         const hold = await t.userInput(session);
-        if (hold !== "draft" && hold !== "unclear") return;
+        if (hold !== "draft") return;
         await zmx(["type", nameOf(session)], "\r");
       }
     },

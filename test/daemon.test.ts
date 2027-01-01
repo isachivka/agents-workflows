@@ -235,6 +235,32 @@ test("a half list while agterm brings its sessions back closes none", async () =
   await B.f.close();
 });
 
+// A line waiting for the session asks agterm every second, between the ticks: what it learns counts too.
+test("a session a waiting line saw, or a list it did not get, between two ticks starts the minute again", async () => {
+  for (const between of ["typing fails", "covered", "no list"]) {
+    const x = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+    const role = () => x.f.store.getRun("p#1")!.roles.pm;
+    x.agterm.failType = 1_000;
+    await x.f.submit(start("p", { pm: "S1" }));
+    x.agterm.sessions = [];
+    await later(x, 0);
+    x.clock.t += 59_000;
+    if (between === "no list") x.agterm.down = true;
+    else x.agterm.addSession("S1");
+    if (between === "covered") x.agterm.sessions[0].overlay = true;
+    await x.f.flush(); // no tick
+    x.agterm.down = false;
+    x.agterm.sessions = [];
+    await later(x, 1);
+    assert.equal(role(), "S1", between);
+    await later(x, 59);
+    assert.equal(role(), "S1", between);
+    await later(x, 1);
+    assert.equal(role(), null, between);
+    await x.f.close();
+  }
+});
+
 test("a definition edit that removes the current entry stops the run at the next tick", async () => {
   const home = makeHome({ ...STEP_FILES, ...TWO });
   const { f } = await startFlowd(home);

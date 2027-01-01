@@ -155,12 +155,20 @@ export function expandHome(path: string, home = homedir()): string {
   return path.startsWith("~/") ? join(home, path.slice(2)) : path;
 }
 
+function jsonError(out: string): string {
+  try {
+    const e = JSON.parse(out)?.error;
+    return typeof e === "string" ? e : "";
+  } catch {
+    return "";
+  }
+}
+
 export function run(bin: string, args: string[], stdin?: string, o: { env?: NodeJS.ProcessEnv; cwd?: string; timeout?: number } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(bin, args, { timeout: 15_000, ...o }, (err, stdout, stderr) => {
       // asked for --json, agtermctl says what is wrong in its answer, not on stderr
-      const why = () => String(stderr).trim() || (/^\s*\{\s*"error"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(stdout)) ?? [])[1] || err!.message;
-      if (err) reject(new Error(`${basename(bin)} ${args.slice(0, 2).join(" ")}: ${why()}`));
+      if (err) reject(new Error(`${basename(bin)} ${args.slice(0, 2).join(" ")}: ${String(stderr).trim() || jsonError(String(stdout)) || err.message}`));
       else resolve(String(stdout));
     });
     // the CLI may exit before it reads its stdin: the pipe's EPIPE is then no news (the exit status
@@ -309,11 +317,11 @@ export function realAgterm(
         return;
       }
       // several lines arrive as a paste, and Claude swallows the first Enter after a paste: while the
-      // composer still holds the text, Enter again (an empty composer, a turn under way, takes none)
+      // composer is seen to hold text, Enter again (an empty composer, a turn under way, one it cannot read: none)
       for (let i = 0; i < 3; i++) {
         await new Promise((r) => setTimeout(r, submitDelayMs));
         const hold = await a.userInput(session);
-        if (hold !== "draft" && hold !== "unclear") return;
+        if (hold !== "draft") return;
         await run(bin, typeArgs, "\n");
       }
     },
@@ -451,9 +459,9 @@ export function realAgterm(
           column = await a.cursorColumn(info.surface);
         } catch (e) {
           if (!/surface not available/.test((e as Error).message)) throw e;
-          // not drawn since agterm started (a hidden split pane): nobody types in it, and it gives no caret
-          // for as long as it stays hidden. What its zmx daemon says stands
-          return (vt?.col ?? 0) > EMPTY_INPUT_COLUMN ? "draft" : null;
+          // not drawn since agterm started (a hidden split pane): no caret until somebody shows it. Its zmx
+          // daemon has one; without that a draft left there from before could not be seen
+          return vt?.col === undefined ? "unclear" : vt.col > EMPTY_INPUT_COLUMN ? "draft" : null;
         }
         if (column > EMPTY_INPUT_COLUMN) return "draft";
         if (vt) return null; // not a Claude input box (Codex, a shell): the caret was the rule

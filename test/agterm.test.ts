@@ -25,7 +25,7 @@ case "$1 $2" in
   "window new") echo '{"ok":true,"result":{"id":"W-NEW"}}' ;;
   "session text") pick screen '➜ ~' ;;
   "session new") echo '{"ok":true,"result":{"id":"S-NEW"}}' ;;
-  "surface cursor") [ -f '${dir}/nocursor' ] && exit 4; [ -f '${dir}/undrawn' ] && { echo '{"error":"surface not available: surface:S1:left","ok":false}'; exit 1; }; echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":'$(pick col 7)'}}}' ;;
+  "surface cursor") [ -f '${dir}/nocursor' ] && exit 4; [ -f '${dir}/undrawn' ] && { echo '{"ok":false,"error":"surface not available: surface:S1:left"}'; exit 1; }; echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":'$(pick col 7)'}}}' ;;
   "tree --json") [ -f '${dir}/tree' ] && { cat '${dir}/tree'; exit 0; }; echo '{"ok":true,"result":{"tree":{"workspaces":[{"name":"W","sessions":[{"id":"S1","name":"one","cwd":"/x","status":"active","title":"t","surfaces":[{"id":"surface:S1:right","kind":"right"},{"id":"surface:S1:left","kind":"left"}]},{"id":"S2","name":"two","cwd":"/y"},{"id":"S3","name":"three","cwd":"/z","status":"active","statusPane":"right","hasSplit":true,'"$shell"'"surfaces":[{"id":"surface:S3:left","kind":"left"},{"id":"surface:S3:right","kind":"right"}]}]}]}}}' ;;
 esac
 `);
@@ -198,17 +198,28 @@ test("userInput: the caret past the prompt is a draft; a session without a surfa
   assert.equal(await realAgterm(f.bin).userInput("S1"), "unreachable");
 });
 
-// Live on 2027-01-01: a hidden split pane agterm had not drawn since its restart gives no caret, for good.
-test("userInput: a pane not drawn yet does not hold the line; its zmx daemon's caret decides", async () => {
+// Live on 2027-01-01: a hidden split pane agterm had not drawn since its restart gives no caret until it is shown.
+test("userInput: a pane not drawn yet is read through its zmx daemon; with no reading at all it holds the line", async () => {
   const f = fakeAgtermctl();
   f.set("undrawn", "");
-  assert.equal(await realAgterm(f.bin).userInput("S1"), null);
+  assert.equal(await realAgterm(f.bin).userInput("S1"), "unclear");
   await withDaemon(async (d, g) => {
     g.set("undrawn", "");
     d.set(["codex", "› "], 2, 1);
     assert.equal(await realAgterm(g.bin, 0).userInput("S4"), null);
     d.set(["codex", "› a note"], 8, 1);
     assert.equal(await realAgterm(g.bin, 0).userInput("S4"), "draft");
+  });
+});
+
+test("type presses no second Enter after a paste into a box it cannot read for sure", async () => {
+  // the caret off the screen: nothing read; the caret hidden: text, and no telling whose
+  for (const [row, visible] of [[-1, 1], [2, 0]]) await withDaemon(async (d, f) => {
+    d.set(box(G + "first", "  second"), 2, row, visible);
+    const a = realAgterm(f.bin, 0);
+    assert.equal(await a.userInput("S4"), "unclear");
+    await a.type("S4", "first\nsecond");
+    assert.equal(f.calls().split("[session][type][--stdin][--target][S4]<\n>").length - 1, 1, f.calls());
   });
 });
 

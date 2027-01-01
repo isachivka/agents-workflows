@@ -2326,6 +2326,8 @@ export class Flowd {
       if (this.now() - (this.lastTyped.get(session) ?? -Infinity) < (this.o.gapMs ?? 2_000)) continue;
       try {
         const hold = await this.termOf(session).userInput(session);
+        // it asked for the list too: one with the session, or none, starts the minute until it is taken for closed again
+        if (hold !== "missing") this.missingSince.delete(session);
         if (hold) {
           // the line stays queued, retried on the next flush; a draft nobody touched for draftClearMs is cleared first
           const box = hold === "draft" || hold === "unclear";

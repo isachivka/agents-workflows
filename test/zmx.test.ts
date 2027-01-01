@@ -72,6 +72,20 @@ test("type sends a CR again while a line of several lines is still in the compos
   assert.equal(e.calls().split(`${e.sockets}|${process.cwd()}|[type][flows-a]<\r>`).length - 1, 1, e.calls());
 });
 
+test("type sends no CR again after a paste into a box it cannot read for sure", async () => {
+  const VR = "\x1b[0m" + "─".repeat(40);
+  const rows = ["history", VR, "\x1b[38;2;153;153;153m❯ \x1b[0mfirst", "  second", VR, "  footer"];
+  for (const [row, visible] of [[-1, 1], [2, 0]]) {
+    const z = fakeZmx();
+    z.set("vt", rows.join("\n") + "\n");
+    z.set("screen", `1 80 ${rows.length} 2 ${row} ${visible}\n` + rows.map(() => "").join("\n") + "\n");
+    const t = zmxTerminal({ bin: z.bin, dir: z.sockets, submitDelayMs: 0 });
+    assert.equal(await t.userInput("zmx:flows-a"), "unclear");
+    await t.type("zmx:flows-a", "first\nsecond");
+    assert.equal(z.calls().split("[type][flows-a]<\r>").length - 1, 1, z.calls());
+  }
+});
+
 test("text drops the screen header; userInput reads the caret column from it", async () => {
   const z = fakeZmx();
   const t = zmxTerminal({ bin: z.bin, dir: z.sockets });
