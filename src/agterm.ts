@@ -12,6 +12,8 @@ export interface SessionInfo {
    * agterm announces only changes of that row, so one pane's turn can start or end unannounced.
    */
   split?: { working: boolean; blocked: boolean };
+  /** when the person last came to this row or left it (ms); agterm only */
+  lastSelected?: number;
   /** the pane's token when a zmx daemon backs it: its screen can be read with attributes (src/zmx.ts) */
   paneID?: string;
   /** a zmx session's labels (flows_spawn: the token of the spawn that made it) */
@@ -72,7 +74,11 @@ export interface Terminal {
   cancelReview?(id: string): Promise<void>;
   /** a desktop banner whose click opens the session; false: none was shown (switched off, the session snoozed); agterm only */
   notify?(session: string, o: Banner): Promise<boolean>;
+  /** the dot on the session's sidebar row; `completed` goes out once the person opens it; agterm only */
+  setStatus?(session: string, status: RowStatus): Promise<void>;
 }
+
+export type RowStatus = "idle" | "blocked" | "completed";
 
 export interface Banner { title: string; body: string; sound: boolean }
 
@@ -388,6 +394,9 @@ export function realAgterm(
       if (o.sound) await run(player, ["/System/Library/Sounds/Glass.aiff"]).catch(() => {});
       return true;
     },
+    async setStatus(session, status) {
+      await run(bin, ["session", "status", status, ...(status === "completed" ? ["--auto-reset"] : []), "--target", session]);
+    },
     async text(session) {
       const { id, pane } = paneOf(session);
       // without --pane agterm reads the focused pane, which in a split may be the other agent's
@@ -434,7 +443,7 @@ export function realAgterm(
           const right = s.statusPane === "right";
           const split = (kind: string) => (s.hasSplit && Array.isArray(s.activePanes) ? { split: { working: s.activePanes.includes(kind), blocked: s.status === "blocked" } } : {});
           sessions.push({ id: s.id, name: s.name ?? "", cwd: s.cwd ?? "", workspace: ws.name ?? "", status: right ? undefined : s.status, title: s.title, overlay: s.overlay === true,
-            surface: surface("left"), ...pane("left"), ...split("left") });
+            ...(typeof s.lastSelectedAt === "number" ? { lastSelected: s.lastSelectedAt * 1000 } : {}), surface: surface("left"), ...pane("left"), ...split("left") });
           if (s.hasSplit) {
             sessions.push({ id: `${s.id}:right`, name: `${s.name ?? ""} (right)`, cwd: s.splitCwd ?? s.cwd ?? "", workspace: ws.name ?? "", status: right ? s.status : undefined,
               title: undefined, overlay: s.overlay === true || (s.paneOverlays ?? []).includes("right"), surface: surface("right"), atShell: Boolean(s.splitForegroundShell), ...pane("right"), ...split("right") });

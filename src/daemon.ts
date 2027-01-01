@@ -198,6 +198,8 @@ export class Flowd {
   private processingEvent: number | undefined;
   /** the zmx closing pass in flight: one at a time, and close() waits for it */
   private zmxClosingPass: Promise<void> | undefined;
+  /** the sidebar row's status is being brought up to date (lightRow) */
+  private lighting = false;
   /** an asking of the terminals for unannounced closes is out (startUnannounced) */
   private unannounced = false;
   private stop!: () => void;
@@ -2197,10 +2199,65 @@ export class Flowd {
     this.background(Promise.race([asking, this.stopping]));
   }
 
+  /** The session `flow sidebar` made for the page, and since when. */
+  private sidebarRow(): { session: string; since: number } | null {
+    const v = this.store.setting("sidebar");
+    return v === null ? null : JSON.parse(v);
+  }
+
+  /** What `flow sidebar` needs: its row, and the router's session with the name it goes by. */
+  sidebar(): { row: string | null; router: { session: string; name: string } | null } {
+    const row = this.sidebarRow()?.session ?? null;
+    for (const run of this.store.openRuns()) {
+      const p = this.defs.processes[run.process];
+      if (!p?.inbox) continue;
+      for (const [role, session] of Object.entries(run.roles)) {
+        if (session) return { row, router: { session, name: renderTemplate(p.roles[role]?.name ?? "{{run.id}} {{role}}", { ...renderData(run), role }) } };
+      }
+    }
+    return { row, router: null };
+  }
+
+  /** `flow sidebar` made a row: from now on its status is flowd's. Only a session in flowd's own agterm is taken. */
+  async setSidebar(session: string): Promise<{ error?: string }> {
+    if (!(await this.agterm.tree()).some((s) => s.id === session)) return { error: `flowd sees no session ${session} in its agterm` };
+    if (this.store.runBySession(session)) return { error: `${session} is an agent's session` };
+    if (this.sidebarRow()?.session !== session) this.store.setSetting("sidebar", JSON.stringify({ session, since: this.now() }));
+    return {};
+  }
+
+  /**
+   * The row's dot: a run waits for the person, or else a task ended that they have neither
+   * accepted nor come to see since. Written only
+   * where the row shows something else, so it comes back after a restart of either side.
+   */
+  private async lightRow(): Promise<void> {
+    const at = this.sidebarRow();
+    if (!at || !this.agterm.setStatus || this.lighting || this.closing) return;
+    this.lighting = true;
+    try {
+      const row = (await this.agterm.tree()).find((s) => s.id === at.session);
+      if (!row || this.closing) return;
+      const fresh = () => {
+        // only what the person asked for can be sent back with a remark
+        const last = this.store.unaccepted(Object.keys(this.defs.processes).filter((p) => this.defs.processes[p].remark))[0];
+        return last !== undefined && this.store.ending(last.id)!.at > Math.max(at.since, row.lastSelected ?? 0);
+      };
+      const want = this.store.openRuns().some((r) => this.needsYou(r)) ? "blocked" : fresh() ? "completed" : "idle";
+      if ((row.status ?? "idle") !== want) await this.agterm.setStatus(at.session, want);
+      this.logOnce("sidebar row", null);
+    } catch (e) {
+      if (!this.closing) this.logOnce("sidebar row", msg(e));
+    } finally {
+      this.lighting = false;
+    }
+  }
+
   async tickNow(): Promise<void> {
     await this.closeDoneZmxOnce();
     this.checkLinked();
     this.startUnannounced();
+    this.background(Promise.race([this.lightRow(), this.stopping]));
     await this.closeQuestions();
     this.watchReviews();
     this.background(this.callsNow());

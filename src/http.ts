@@ -415,6 +415,13 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       return {};
     }],
     ["GET", /^\/api\/plugins$/, () => ({ core: CORE_EVENTS, plugins: f.plugins.status() })],
+    ["GET", /^\/api\/sidebar$/, () => f.sidebar()],
+    ["POST", /^\/api\/sidebar$/, async (_p, b) => {
+      if (typeof b.session !== "string" || !b.session) throw new HttpError(400, { error: "session is required" });
+      const r = await f.setSidebar(b.session);
+      if (r.error) throw new HttpError(409, { error: r.error });
+      return {};
+    }],
     ["GET", /^\/api\/switch$/, () => ({ off: f.offSince() })],
     ["POST", /^\/api\/switch$/, async (_p, b) => {
       if (typeof b.on !== "boolean") throw new HttpError(400, { error: "send {on: true} or {on: false}" });

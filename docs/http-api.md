@@ -112,6 +112,8 @@ on an `inner` entry with nothing nested and nothing chosen by `--inner`.
 |---|---|---|---|
 | GET | `/api/sessions` | | `[{id, name, cwd, workspace, status?, title?}]` from `agtermctl tree --json`, then flows' zmx sessions (`zmx list` in its own directory; also those of ended runs, kept for a look), a zmx session with `attach` (the command that attaches a terminal). Only these fields: a zmx session's labels stay inside flowd |
 | POST | `/api/sessions/:id/focus` | | `{}`; selects that session in agterm and brings agterm to the front in macOS (`open -a agterm`) |
+| GET | `/api/sidebar` | | what [`flow sidebar`](cli.md#flow-sidebar) needs: `{row, router}`, its row's session or `null`, and the router's `{session, name}` or `null` |
+| POST | `/api/sidebar` | `{session}` | flowd sets that row's dot from now on; 409 for a session it does not see in its agterm or an agent's, 400 without one |
 | GET | `/api/switch` | | `{off}`: when flows was switched off (ms), or `null` while it is on ([Flows off](concepts.md#flows-off)) |
 | POST | `/api/switch` | `{on: true\|false}` | `{off}` after the switch; anything but a boolean is 400 |
 | GET | `/api/cards` | | `{on, error}`: whether [run cards](concepts.md#run-cards) are written, and the last failure still standing, `{text, at}` or `null` |

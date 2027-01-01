@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Flowd, type FlowdOptions } from "../src/daemon.ts";
-import { EMPTY_INPUT_COLUMN, agentLine, type Hold, type ReviewOpts, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "../src/agterm.ts";
+import { EMPTY_INPUT_COLUMN, agentLine, type Hold, type ReviewOpts, type ReviewResult, type RowStatus, type SessionInfo, type SpawnOpts, type Terminal } from "../src/agterm.ts";
 import type { DraftBox } from "../src/input.ts";
 
 /** A Claude Code draft as the attributed reading gives it, the caret at its end unless said otherwise. */
@@ -105,6 +105,10 @@ export class FakeAgterm implements Terminal {
     if (this.banner instanceof Error) throw this.banner;
     this.calls.push(`banner ${session} | ${o.title} | ${o.body}${o.sound ? " | sound" : ""}`);
     return this.banner;
+  }
+  async setStatus(session: string, status: RowStatus): Promise<void> {
+    this.calls.push(`status ${session} ${status}`);
+    this.sessions.find((s) => s.id === session)!.status = status === "idle" ? undefined : status;
   }
   async cancelReview(id: string): Promise<void> { this.calls.push(`cancel ${id}`); }
   async reloadHooks(): Promise<void> { this.calls.push("hooks reload"); }
