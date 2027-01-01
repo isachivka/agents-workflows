@@ -164,7 +164,7 @@ function defRoutes(f: Flowd, kind: DefKind): [string, RegExp, Handler][] {
 }
 
 const DROPS = "/api/drops";
-/** a dropped image in base64, and room for its name */
+/** a dropped file in base64, and room for its name */
 const DROP_BODY = Math.ceil(DROP_BYTES / 3) * 4 + 4096;
 
 const SESSION = "flows_session";

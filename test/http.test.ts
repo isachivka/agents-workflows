@@ -575,7 +575,7 @@ const PNG = Buffer.from("89504e470d0a1a0a00000000", "hex");
 const drop = JSON.stringify({ name: "shot.png", data: PNG.toString("base64") });
 const dropped = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []);
 
-test("a dropped image is kept and its path comes back; what is not one is refused", async () => {
+test("a dropped file is kept and its path comes back; one too big is refused", async () => {
   const s = await serve({ ...STEP_FILES, ...TWO });
   const r = await s.call("POST", "/api/drops", drop);
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -584,12 +584,13 @@ test("a dropped image is kept and its path comes back; what is not one is refuse
   assert.deepEqual(readFileSync(r.body.path), PNG);
   for (const b of [{}, { name: "a.png" }, { name: 1, data: "x" }]) assert.equal((await s.call("POST", "/api/drops", b)).status, 400);
   const text = await s.call("POST", "/api/drops", { name: "a.png", data: Buffer.from("text").toString("base64") });
-  assert.deepEqual([text.status, /PNG, JPEG/.test(text.body.error)], [400, true]);
+  assert.deepEqual([text.status, readFileSync(text.body.path, "utf8")], [200, "text"]);
+  assert.equal((await s.call("POST", "/api/drops", { name: "empty.log", data: "" })).status, 200);
   const big = await s.call("POST", "/api/drops", { name: "a.png", data: Buffer.concat([PNG, Buffer.alloc(16 * 1024 * 1024)]).toString("base64") });
   assert.deepEqual([big.status, /at most 16 MB/.test(big.body.error)], [413, true]);
   const most = await s.call("POST", "/api/drops", { name: "a.png", data: Buffer.concat([PNG, Buffer.alloc(16 * 1024 * 1024 - PNG.length)]).toString("base64") });
   assert.equal(most.status, 200, "16 MB itself goes through");
-  assert.equal(dropped(s.dropDir).length, 2);
+  assert.equal(dropped(s.dropDir).length, 4);
   await s.close();
 });
 

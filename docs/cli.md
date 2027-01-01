@@ -391,7 +391,7 @@ never closed or restarted, and the page lies over its pane, so its messages stil
 router; run the command to get the page back.
 
 The page has no strip of agterm's over it: only such a page, served from this machine, is given the files dropped on it, and
-dropping an image on a message field needs that. A page opened by an older flows stays as it was: close it and run the
+dropping a file on a message field needs that. A page opened by an older flows stays as it was: close it and run the
 command again. With `FLOWD_URL` on another machine the strip is there and dropped files are not taken.
 
 It waits up to a minute for flowd, then changes only what is not in place, so it can be run at any time. Moved down, renamed

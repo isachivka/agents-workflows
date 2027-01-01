@@ -14,9 +14,9 @@ test("a path goes on a line of its own at the end, the words stay as they are", 
   assert.equal(D.withPath(D.withPath("look ", "/tmp/a.png"), "/tmp/b.png"), "look \n/tmp/a.png\n/tmp/b.png");
 });
 
-test("what is not an image agents read, or is too big, is refused by name before it is sent", () => {
-  for (const type of ["image/png", "image/jpeg", "image/gif", "image/webp"]) assert.equal(D.refusal(file("a", type)), null);
-  for (const type of ["text/plain", "image/heic", "image/svg+xml", ""]) assert.match(D.refusal(file("notes", type)), /notes.*PNG/);
+test("a file of any type is sent; a folder, or a file too big, is refused by name before that", () => {
+  for (const type of ["image/png", "text/plain", "image/heic", "application/pdf", ""]) assert.equal(D.refusal(file("a", type)), null);
+  assert.match(D.refusal(file("photos", ""), true), /photos.*folder/);
   assert.equal(D.refusal(file("a", "image/png", 16 * 1024 * 1024)), null);
   assert.match(D.refusal(file("huge.png", "image/png", 16 * 1024 * 1024 + 1)), /huge\.png.*16 MB/);
 });
@@ -31,9 +31,9 @@ test("several files go one after another; one that fails says so and the others 
     if (f.name === "bad.png") throw new Error("the folder is full");
     return `/tmp/${f.name}`;
   };
-  const errors = await D.dropAll([file("a.png"), file("x.txt", "text/plain"), file("bad.png"), file("b.png")], send, (p: string) => paths.push(p));
-  assert.deepEqual(paths, ["/tmp/a.png", "/tmp/b.png"]);
+  const errors = await D.dropAll([file("a.png"), file("src", ""), file("bad.png"), file("b.txt", "text/plain")], send, (p: string) => paths.push(p), [1]);
+  assert.deepEqual(paths, ["/tmp/a.png", "/tmp/b.txt"]);
   assert.equal(errors.length, 2);
-  assert.match(errors[0], /x\.txt/);
+  assert.match(errors[0], /src.*folder/);
   assert.equal(errors[1], "bad.png: the folder is full");
 });
