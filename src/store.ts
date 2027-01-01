@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS zmx_close (
 /** A run's events, newest first: by run_id or by data.run, each half served by its own index. */
 export const RUN_EVENTS = "SELECT * FROM events WHERE run_id = ? OR json_extract(data, '$.run') = ? ORDER BY id DESC LIMIT ?";
 
+/** flowd's own event of a run's end, by run: served by events_data_run. */
+const ENDING = "type = 'flow.run.done' AND source = 'flow' AND json_extract(data, '$.run')";
+
 // node:sqlite rows are untyped records
 type Row = Record<string, any>;
 const OPEN = `status NOT IN (${TERMINAL.map((s) => `'${s}'`).join(", ")})`;
@@ -118,6 +121,9 @@ export class Store {
     // where the events stood just before a line began to go out, and a zmx spawn's token: closing a done run's zmx agent
     if (!outboxCols.some((c) => c.name === "from_event")) this.db.exec("ALTER TABLE outbox ADD COLUMN from_event INTEGER");
     if (!outboxCols.some((c) => c.name === "spawn_token")) this.db.exec("ALTER TABLE outbox ADD COLUMN spawn_token TEXT");
+    const runCols = this.db.prepare("PRAGMA table_info(runs)").all() as Row[];
+    // the flow.run.done event the person accepted: a later ending is another event, so it waits again by itself
+    if (!runCols.some((c) => c.name === "accepted")) this.db.exec("ALTER TABLE runs ADD COLUMN accepted INTEGER");
   }
 
   close(): void { this.db.close(); }
@@ -199,6 +205,24 @@ export class Store {
 
   listRuns(limit = 200): RunState[] {
     const rows = this.db.prepare(`SELECT state FROM runs ORDER BY (${OPEN}) DESC, updated DESC LIMIT ?`).all(limit) as Row[];
+    return rows.map((r) => JSON.parse(r.state));
+  }
+
+  /** The run's last ending: its event, when, and whether the person accepted that very one. */
+  ending(run: string): { id: number; at: number; accepted: boolean } | null {
+    const e = this.db.prepare(`SELECT id, ts, id IS (SELECT accepted FROM runs WHERE id = ?) AS accepted FROM events WHERE ${ENDING} = ? ORDER BY id DESC LIMIT 1`).get(run, run) as Row | undefined;
+    return e ? { id: Number(e.id), at: Number(e.ts), accepted: Boolean(e.accepted) } : null;
+  }
+
+  setAccepted(run: string, ending: number | null): void {
+    this.db.prepare("UPDATE runs SET accepted = ? WHERE id = ?").run(ending, run);
+  }
+
+  /** Finished runs of these processes the person has not accepted, the newest ending first; nested ones are their parent's. */
+  unaccepted(processes: string[]): RunState[] {
+    const rows = this.db.prepare(`SELECT state FROM (SELECT state, accepted, (SELECT MAX(id) FROM events WHERE ${ENDING} = runs.id) AS ending FROM runs
+      WHERE status = 'done' AND process IN (${processes.map(() => "?").join(", ")}) AND json_extract(state, '$.parent') IS NULL)
+      WHERE ending IS NOT NULL AND ending IS NOT accepted ORDER BY ending DESC`).all(...processes) as Row[];
     return rows.map((r) => JSON.parse(r.state));
   }
 

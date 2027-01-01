@@ -200,3 +200,55 @@ test("a run has one call: a new one replaces it, a mark is for the call it was m
   assert.equal(s.call("p#1"), null);
   s.close();
 });
+
+const done = (s: Store, id: string, n: number, at: number, extra: Partial<RunState> = {}) => {
+  const state = run(id, id.split("#")[0], { status: "done", ...extra });
+  if (s.getRun(id)) s.saveRun(state, at); else s.createRun(state, n, at);
+  return s.addEvent({ type: "flow.run.done", data: { process: state.process, run: id, iteration: "1" }, source: "flow" }, at);
+};
+
+test("an acceptance belongs to one ending, even when the next one falls in the same ms", () => {
+  const s = new Store(":memory:");
+  assert.equal(s.ending("task#1"), null);
+  const first = done(s, "task#1", 1, 100);
+  s.addEvent({ type: "flow.run.done", data: { run: "task#1" }, source: "cli" }, 100); // not flowd's own
+  assert.deepEqual(s.ending("task#1"), { id: first, at: 100, accepted: false });
+  s.setAccepted("task#1", first);
+  assert.equal(s.ending("task#1")!.accepted, true);
+  assert.deepEqual(s.unaccepted(["task"]), []);
+  const second = done(s, "task#1", 1, 100);
+  assert.deepEqual(s.ending("task#1"), { id: second, at: 100, accepted: false });
+  assert.deepEqual(s.unaccepted(["task"]).map((r) => r.id), ["task#1"]);
+  s.setAccepted("task#1", second);
+  s.setAccepted("task#1", null);
+  assert.equal(s.ending("task#1")!.accepted, false);
+});
+
+test("an acceptance survives reopening the database; an older one gets the column", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "flows-store-")), "flows.db");
+  const old = new DatabaseSync(path);
+  old.exec("CREATE TABLE runs (id TEXT PRIMARY KEY, process TEXT NOT NULL, n INTEGER NOT NULL, status TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)");
+  old.prepare("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?)").run("task#1", "task", 1, "done", JSON.stringify(run("task#1", "task", { status: "done" })), 1, 1);
+  old.close();
+  const s = new Store(path);
+  const at = done(s, "task#1", 1, 100);
+  assert.equal(s.ending("task#1")!.accepted, false);
+  s.setAccepted("task#1", at);
+  s.close();
+  const again = new Store(path);
+  assert.equal(again.ending("task#1")!.accepted, true);
+  again.close();
+});
+
+test("unaccepted: every finished run of the processes asked for, newest ending first, past the run list's limit", () => {
+  const s = new Store(":memory:");
+  done(s, "task#1", 1, 100);
+  done(s, "task#2", 2, 200);
+  done(s, "task#3", 3, 300, { parent: { run: "x#1", entry: "e" } as RunState["parent"] });
+  s.createRun(run("task#4", "task", { status: "stopped" }), 4, 400);
+  s.createRun(run("task#5", "task"), 5, 500);
+  for (let n = 1; n <= 200; n++) done(s, `other#${n}`, n, 1000 + n);
+  assert.ok(!s.listRuns().some((r) => r.id === "task#1"));
+  assert.deepEqual(s.unaccepted(["task"]).map((r) => r.id), ["task#2", "task#1"]);
+  assert.deepEqual(s.unaccepted([]), []);
+});
