@@ -24,3 +24,15 @@ test("every agent with a terminal has a button to it; an ended run's only while 
   assert.deepEqual(A.terminals(run({ status: "done" }), null), []);
   assert.deepEqual(A.terminals(run({ status: "done" }), [{ id: "S2" }]), [["peer", "S2"]]);
 });
+
+test("restoring: an ended run's lost window, and where the run comes back with it also one closed while it was open", () => {
+  const gone = (o: object, sessions: object[] | null = []) => A.goneAgents(run({ resumable: ["dev"], ...o }), sessions);
+  assert.deepEqual(gone({ status: "done" }), ["dev"]);
+  assert.deepEqual(gone({ status: "done" }, [{ id: "S1" }]), []);
+  assert.deepEqual(gone({ status: "done" }, null), []);
+  assert.deepEqual(gone({}), [], "an open run's agent is there");
+  const lost = { roles: { dev: null } };
+  assert.deepEqual(gone({ ...lost, status: "done" }), []);
+  for (const status of ["done", "running"]) assert.deepEqual(gone({ ...lost, status, restores: true }), ["dev"], status);
+  assert.deepEqual(gone({ ...lost, restores: true, asleep: ["dev"] }), [], "asleep: it is woken");
+});

@@ -4,7 +4,7 @@ import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, isUrl, enc, sessionLabel, AgentIcon, AskButton, CopyButton, Icon, Err, Loading } from "./lib.js";
 import { issueUrl } from "./pr.js";
 import { t, getLang, currentEntry, entryPhrase, eventSentence, moment, runLabel, varName, urlParts } from "./text.js";
-import { goneAgents, isOpen, pinned } from "./ask.js";
+import { goneAgents, isOpen, pinned, whyRestore } from "./ask.js";
 
 const KEY = "flows.side";
 export function savedSide() {
@@ -91,7 +91,7 @@ export const Pill = ({ tone, children }) => html`<span class="pill ${tone}">${ch
 
 function RestoreButton({ r, role, many, setErr, cls = "btn quiet" }) {
   const restore = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), setErr);
-  return html`<button class=${cls} title=${t("why.restore")} onClick=${restore}><${Icon} name="again" />${many ? t("act.restoreOf", { role }) : t("act.restore")}</button>`;
+  return html`<button class=${cls} title=${whyRestore(r)} onClick=${restore}><${Icon} name="again" />${many ? t("act.restoreOf", { role }) : t("act.restore")}</button>`;
 }
 
 export function Details({ vars, open = false }) {
@@ -127,7 +127,7 @@ export function Agents({ r, post, live }) {
       if ((r.asleep || []).includes(role)) {
         const wake = attempt(() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/restore`, {}), errAt(role));
         return html`<div class="agent" key=${role}>${errOf(role)}<div class="agent-row"><b class="who grow"><${AgentIcon} agent=${r.agents[role]} />${role}</b>
-          <${Pill} tone="calm">${t("agent.asleep")}<//><button class="btn quiet" title=${t("why.wake")} onClick=${wake}>${t("act.wake")}</button></div></div>`;
+          <${Pill} tone="calm">${t("agent.asleep")}<//>${r.resumable.includes(role) && html`<button class="btn quiet" title=${t("why.wake")} onClick=${wake}>${t("act.wake")}</button>`}</div></div>`;
       }
       return html`<div class="agent" key=${role}>
         ${errOf(role)}

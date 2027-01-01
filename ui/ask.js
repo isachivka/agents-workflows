@@ -54,9 +54,12 @@ export function WorkLinks({ r, cls = "tl-link" }) {
 // a run waits for someone (a review, a merge) and has an agent that can nudge them
 const canPing = (r) => r.status === "running" && Boolean(r.waitingOn) && Object.values(r.roles).some(Boolean);
 
-// a finished run's agent whose session is gone (the last step closed it): its conversation can come back
-export const goneAgents = (r, sessions) => (sessions && !isOpen(r)
-  ? r.resumable.filter((role) => r.roles[role] && !sessions.some((x) => x.id === r.roles[role])) : []);
+// a finished run's agent whose session is gone (the last step closed it): its conversation can come back. Where restoring
+// brings the run back too (`restore:`), also one whose window was closed while the run was open
+export const goneAgents = (r, sessions) => (!sessions ? [] : r.resumable.filter((role) => (r.roles[role]
+  ? !isOpen(r) && !sessions.some((x) => x.id === r.roles[role])
+  : r.restores && !r.asleep.includes(role))));
+export const whyRestore = (r) => t(r.restores && !isOpen(r) ? "why.restoreRun" : "why.restore");
 
 /** What the run needs from the person now, the likeliest first: each `{title, why, href | go}`. Pausing and stopping it are in the panel. */
 export function choices(r, sessions, post) {
@@ -80,7 +83,7 @@ export function choices(r, sessions, post) {
   }
   if (!isOpen(r)) {
     const gone = goneAgents(r, sessions);
-    return gone.map((role) => ({ title: gone.length > 1 ? t("act.restoreOf", { role }) : t("act.restore"), why: t("why.restore"), go: post(`/roles/${enc(role)}/restore`) }));
+    return gone.map((role) => ({ title: gone.length > 1 ? t("act.restoreOf", { role }) : t("act.restore"), why: whyRestore(r), go: post(`/roles/${enc(role)}/restore`) }));
   }
   if (s === "nest") return [];
   return list(canPing(r) && { title: t("act.ping"), why: t("why.ping"), go: post("/ping"), sent: t("act.pinged") },
