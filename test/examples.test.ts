@@ -20,6 +20,9 @@ test("the shipped examples are valid against the built-in plugins", async () => 
   assert.equal(defs.processes.router.inbox, true);
   assert.equal(defs.processes.task.talk, "dev");
   assert.equal(defs.processes.task.remark, "take-remark");
+  const { restore, entries } = defs.processes.task;
+  const talk = entries.find((e) => e.id === restore)!;
+  assert.deepEqual([restore, talk.kind, talk.detour, talk.after], ["task-talk", "human", true, { goto: entries.filter((e) => !e.detour).at(-1)!.id }]);
 });
 
 test("task-grill tells a first round from a remark by the remarks var, and renders in both", () => {

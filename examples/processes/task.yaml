@@ -9,6 +9,8 @@ max_working: 4
 talk: dev
 # a remark on a task that has ended brings it back here
 remark: take-remark
+# restoring the session of a task that has ended brings the task back here; its window closes with the task
+restore: task-talk
 roles:
   dev: {spawn: "claude --dangerously-skip-permissions", cwd: "{{vars.project}}", name: "{{vars.title}}"}
   # in dev's split pane, so a task takes one row in agterm. The pauses below let one's turn end before the other starts.
@@ -66,6 +68,9 @@ steps:
   - {id: pause-handoff, wait: 60s}
   - {step: task-handoff, role: dev}
   - {step: task-report, role: dev}
+  # where a restored task ends: after the talk nothing is run again
+  - {id: close, sh: 'true'}
+  - {step: task-talk, role: human, detour: true, notify: {waits: false}, after: {goto: close}}
   - {id: pause-answer, wait: 60s, detour: true, after: {goto: task-answer}}
   - {step: task-answer, role: dev, detour: true, after: {goto: pause-argue}}
   - {id: pause-fix, wait: 60s, detour: true, after: {goto: task-fix}}
