@@ -127,8 +127,9 @@ export function Choices({ r }) {
 const drafts = new Map();
 
 /** A field for the person's words: takes dropped files, sends on Cmd+Enter, empties only once `send` went through. */
-export function TextForm({ run, label, button, sent: says, send: post }) {
-  const [text, setText] = useState(drafts.get(run) || "");
+/** `run`: what its draft is kept under; `start`: the text when there is no draft. */
+export function TextForm({ run, label, button, sent: says, send: post, start }) {
+  const [text, setText] = useState(drafts.get(run) || start || "");
   const [err, setErr] = useState(null);
   const [sent, setSent] = useState(false);
   const [uploading, setUploading] = useState(false);

@@ -1,11 +1,37 @@
 // Finished tasks: the ones waiting for the person to accept them, in the list, and one of them with its report.
-import { html, useState } from "./vendor/preact-htm.js";
+import { html, useEffect, useState } from "./vendor/preact-htm.js";
 import { api, attempt, enc, go, Err, ProcessName } from "./lib.js";
 import { repoName } from "./pr.js";
-import { t, dayOrTime, labelOf, linked, listTitle, moment, nameOf, headline } from "./text.js";
+import { t, dayOrTime, labelOf, linked, listTitle, moment, nameOf, headline, sentences, wakePhrase } from "./text.js";
 import { Choices, Places, TextForm } from "./ask.js";
+import { forget, onSendBack, sendBack, standing } from "./sendback.js";
 
 const FIRST = 3;
+
+/** What became of sending the run back, drawn again as it changes. */
+export function useStanding(r) {
+  const [, draw] = useState(0);
+  useEffect(() => onSendBack(() => draw((n) => n + 1)), []);
+  const s = standing(r);
+  useEffect(() => { if (s.over) forget(r.id); }, [r.id, s.over]);
+  return s;
+}
+
+const Busy = ({ children }) => html`<p class="busy" role="status"><span class="spin" aria-hidden="true"></span>${children}</p>`;
+export const Words = ({ text }) => html`<div class="said"><span>${t("back.words")}</span><p>${text}</p></div>`;
+
+/** A run just sent back to work, until its first agent begins: the person's words, and what it waits for. */
+export const Returned = ({ r }) => html`<${Busy}>${sentences([t("back.again"), wakePhrase(r)])}<//><${Words} text=${r.returned.text} />`;
+
+/** The text that did not get there, above the run as it is now. */
+export const Lost = ({ r, s }) => (s.show !== "lost" ? null : html`<div class="lost" role="alert"><p class="err-box">${t("back.lost")}</p><${Words} text=${s.text} />
+  <button type="button" class="btn" onClick=${() => forget(r.id)}>${t("back.dismiss")}</button></div>`);
+
+/** The report's line in the list. */
+function Sub({ r }) {
+  const s = useStanding(r);
+  return html`<span class="sub report">${s.show === "sending" ? t("back.sending") : r.finished.report || t("done.noReport")}</span>`;
+}
 
 export function DoneList({ runs, sel, now }) {
   const [all, setAll] = useState(false);
@@ -14,7 +40,7 @@ export function DoneList({ runs, sel, now }) {
   const shown = all || at >= FIRST ? runs : runs.slice(0, FIRST);
   return html`<section class="donelist"><h2>${t("done.list")} · ${runs.length}</h2>
     ${shown.map((r) => html`<a class="item" href="#/runs/${enc(r.id)}" title=${nameOf(r) || undefined} aria-current=${sel && sel.id === r.id ? "true" : undefined} key=${r.id}>
-      <b>${listTitle(r)}</b><span class="age">${dayOrTime(r.finished.at, now)}</span><span class="sub report">${r.finished.report || t("done.noReport")}</span></a>`)}
+      <b>${listTitle(r)}</b><span class="age">${dayOrTime(r.finished.at, now)}</span><${Sub} r=${r} /></a>`)}
     ${shown.length < runs.length && html`<button type="button" class="endline more" onClick=${() => setAll(true)}>${t("done.more", { n: runs.length - shown.length })}</button>`}
   </section>`;
 }
@@ -22,6 +48,7 @@ export function DoneList({ runs, sel, now }) {
 /** A finished task: what was done, and the person's answer to it. `reload` reads the list again. */
 export function DoneTask({ r, now, reload, aside }) {
   const [err, setErr] = useState(null);
+  const s = useStanding(r);
   const { ending, at, accepted, report } = r.finished;
   const post = async (what, body) => {
     try {
@@ -33,17 +60,27 @@ export function DoneTask({ r, now, reload, aside }) {
     }
     await reload();
   };
+  const back = (text) => {
+    go("runs", r.id);
+    sendBack(r, text, {
+      post: () => api("POST", `/api/runs/${enc(r.id)}/remark`, { text, ending }), reload,
+      why: (e) => (e.data && e.data.code ? t(`done.${e.data.code}`) : e.status ? e.message : t("back.cut")),
+    });
+  };
   // named in the address first: accepted, it leaves the top of the list, and the page would show another one
   const accept = attempt(async () => { go("runs", r.id); await post("accept", { on: !accepted }); }, setErr);
   return html`
+    <${Lost} r=${r} s=${s} />
     <div class="topline"><p class="runline"><strong class="ok-text">${t(accepted ? "done.accepted" : "done.list")}</strong>
       <span><${ProcessName}>${labelOf(r)}<//>${repoName(r.vars) ? ` · ${repoName(r.vars)}` : ""}</span><span>${moment(at, now)}</span></p>${aside}</div>
     <h1>${headline(r).title}</h1>
     <${Places} r=${r} />
     <div class="said"><span>${t("done.report")}</span><p>${report ? linked(report).map((x) => (x.href ? html`<a href=${x.href} target="_blank" rel="noreferrer">${x.text}</a>` : x.text)) : t("done.noReport")}</p></div>
-    <div><button type="button" class=${`btn${accepted ? "" : " primary"}`} onClick=${accept}>${t(accepted ? "done.unaccept" : "done.accept")}</button></div>
-    <${Err} msg=${err} />
-    <${TextForm} run=${r.id} label=${t("done.remark")} button=${t("done.back")} send=${(text) => post("remark", { text })} />
-    <${Choices} r=${r} />
+    ${s.show === "sending" ? html`<${Busy}>${t("back.sending")}<//><${Words} text=${s.text} />` : html`
+      <div><button type="button" class=${`btn${accepted ? "" : " primary"}`} onClick=${accept}>${t(accepted ? "done.unaccept" : "done.accept")}</button></div>
+      <${Err} msg=${err} />
+      <${TextForm} run=${`back ${r.id}`} start=${s.text} label=${t("done.remark")} button=${t("done.back")} send=${back} />
+      <${Err} msg=${s.why} />
+      <${Choices} r=${r} />`}
     <div class="links"><a class="tl-link" href="#/run/${enc(r.id)}">${t("now.wholeRun")}</a></div>`;
 }

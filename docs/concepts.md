@@ -323,6 +323,11 @@ the agent step that finished last. Three show at first; none is left out, howeve
 - or writes **what is still to do**: the same run goes back to work at the `remark` entry with these words in `vars.remark`, as
   after a remark through [the router](#the-router), `vars.note` empty.
 
+Sent back, the task shows that at once, with the person's words, and cannot be sent or accepted again meanwhile. Once the run is
+back at work its page keeps the words and says what it waits for (usually the agent waking) until the first agent's turn
+begins. When sending fails the text is in the field again with the reason beside it; if the run has moved on by then, the
+text stands above the run, to copy.
+
 An acceptance is for one ending of the run. A task that went back to work and ended again waits again. A page that still shows an
 earlier ending is refused and reads the list anew; what was typed stays in the field. While flows is off a task can be
 accepted, not sent back. Nested runs and runs of other processes are never in this list.

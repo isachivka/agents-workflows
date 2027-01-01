@@ -117,6 +117,20 @@ test("describeRun covers every situation, and its 'you' tone matches needsYou", 
   }
 });
 
+test("a run just sent back says what its first agent's turn waits for", () => {
+  T.setLang("en");
+  const waiting = (extra: any) => [entry("b", { status: "waiting", ...extra })];
+  const cases: [any, string][] = [
+    [run(), "The agent is waking up"],
+    [run({ current: "take" }, [entry("take", { kind: "action", role: null, step: null, summary: null, sh: "true", status: "active" })]), "The agent is waking up"],
+    [run({ heldBy: { hold: "desk", run: "p#1" } }, waiting({})), "Waits for desk: p#1 has it."],
+    [run({ waitingOn: "gh.checks" }, waiting({ waitFor: "gh.checks" })), "Waiting for GitHub checks."],
+    [run({ status: "paused" }), "Paused."],
+    [run({ status: "queued", current: null, queue: { position: 2, open: 5, max: 5 } }), "2nd in line: 5 of 5 runs are working."],
+  ];
+  for (const [r, want] of cases) assert.equal(T.wakePhrase(r), want);
+});
+
 test("every reason a line is held for has its words in both languages", () => {
   for (const l of T.LANGS) for (const reason of ["covered", "draft", "unclear", "unreachable", "missing"]) assert.ok(T.DICT[l][`held.${reason}`], `${l} ${reason}`);
 });

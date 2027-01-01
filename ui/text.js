@@ -133,6 +133,9 @@ const EN = {
   "write.sent": "Sent. The agent gets it when its turn ends.",
   "done.list": "Done", "done.yesterday": "yesterday", "done.more": "Show {n} more", "done.accepted": "Accepted", "done.report": "What was done", "done.noReport": "The agent left no report",
   "done.accept": "Accept", "done.unaccept": "Take the mark off", "done.remark": "What is still to do? With this text the task goes back to work", "done.back": "Send back to work",
+  "back.sending": "Sending it back to work", "back.again": "The task is back at work", "back.wakes": "The agent is waking up", "back.words": "Your words", "back.dismiss": "Dismiss",
+  "back.cut": "No answer: the connection to flows was lost. The text is still here.",
+  "back.lost": "Not sent: the task has moved on since, it went back to work or ended again. Your text is below, copy it if you need it.",
   "done.moved": "Not done: the task has moved on since, it went back to work or ended again. Look at it and try again. The text is still here.",
   "done.off": "Not sent: flows is off. Turn it on and send again. The text is still here.",
   "drop.folder": "{name}: a folder cannot be dropped here, only files", "drop.tooBig": "{name}: a file can be at most 16 MB", "drop.busy": "Uploading…",
@@ -308,6 +311,9 @@ const RU = {
   "write.sent": "Отправлено. Агент получит, когда закончит ход.",
   "done.list": "Готово", "done.yesterday": "вчера", "done.more": "Показать ещё {n}", "done.accepted": "Принято", "done.report": "Что сделано", "done.noReport": "Агент не оставил отчёта",
   "done.accept": "Принять", "done.unaccept": "Снять отметку", "done.remark": "Что доделать? С этим текстом задача вернётся в работу", "done.back": "Вернуть в работу",
+  "back.sending": "Возвращаю в работу", "back.again": "Задача снова в работе", "back.wakes": "Агент просыпается", "back.words": "Твои слова", "back.dismiss": "Убрать",
+  "back.cut": "Ответа нет: связь с flows оборвалась. Текст остался в поле.",
+  "back.lost": "Не отправлено: задача с тех пор вернулась в работу или закончилась ещё раз. Твой текст ниже, скопируй его, если нужен.",
   "done.moved": "Не вышло: задача с тех пор вернулась в работу или закончилась ещё раз. Посмотри на неё и попробуй снова. Текст остался в поле.",
   "done.off": "Не отправлено: flows выключен. Включи его и отправь ещё раз. Текст остался в поле.",
   "drop.folder": "{name}: папку сюда бросить нельзя, только файлы", "drop.tooBig": "{name}: файл может быть не больше 16 МБ", "drop.busy": "Загружается…",
@@ -527,6 +533,14 @@ export function describeRun(r) {
   if (r.heldBy) return { tone: "wait", tag: t("tag.waiting"), title: holdPhrase(r.heldBy), detail: null };
   if (r.waitingOn) return { tone: "wait", tag: t("tag.waiting"), title: t("wait.for", { what: eventPhrase(r.waitingOn) }), detail: null };
   return { tone: "work", tag: t("tag.working"), title: what, detail: null };
+}
+
+/** What a run just sent back to work waits for before its first agent begins: the agent waking, unless something holds it. */
+export function wakePhrase(r) {
+  const d = describeRun(r);
+  if (r.status === "paused") return sentences([d.tag, d.detail]);
+  // its own commands on the way to the agent are no news to the person
+  return d.tone === "work" ? t("back.wakes") : sentences([headline(r).step, d.detail]);
 }
 
 /** What a process is called in the page's language; takes a process or a run of it. */

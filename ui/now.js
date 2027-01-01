@@ -7,7 +7,7 @@ import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, labelOf, nameOf, listProcess, sentences, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf, toAccept } from "./text.js";
-import { DoneList, DoneTask } from "./done.js";
+import { DoneList, DoneTask, Lost, Returned, useStanding, Words } from "./done.js";
 import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
 /** Rounds that ended since `since` in the given open runs. The run list only carries the current
@@ -157,6 +157,7 @@ export function Now({ arg, hidden, onHidden }) {
 }
 
 function Detail({ r, under, now, side, onSide, reload }) {
+  const back = useStanding(r);
   const aside = html`<button type="button" class="btn quiet" aria-expanded=${side} aria-controls="side" onClick=${onSide}>${t(side ? "side.hide" : "side.show")}</button>`;
   if (r.finished) return html`<${DoneTask} r=${r} now=${now} reload=${reload} aside=${aside} />`;
   const h = headline(r);
@@ -164,11 +165,12 @@ function Detail({ r, under, now, side, onSide, reload }) {
   const p = progress(r);
   const live = isOpen(r);
   return html`
+    <${Lost} r=${r} s=${back} />
     <div class="topline"><${RunLine} r=${r} now=${now} named=${r.needsYou} />${aside}</div>
     <h1>${h.title}</h1>
-    <${CardLines} card=${r.card} />
+    ${!r.returned && html`<${CardLines} card=${r.card} />`}
     <${Places} r=${r} />
-    ${r.needsYou ? html`<${Said} r=${r} />`
+    ${r.returned && !r.needsYou ? html`<${Returned} r=${r} />` : r.needsYou ? html`<${Said} r=${r} />${r.returned && html`<${Words} text=${r.returned.text} />`}`
       : html`<p class="body">${live ? sentences([h.step, d.detail, r.lineHeld ? null : t("now.nothingNeeded")]) : t(`now.ended.${r.status}`)}</p>`}
     ${situation(r) === "human" && d.detail && html`<p class="body">${d.detail}</p>`}
     <${Choices} r=${r} />
