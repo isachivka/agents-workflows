@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useCallback } from "./vendor/preact-htm.js";
+import { html, useState, useEffect, useCallback, useRef } from "./vendor/preact-htm.js";
 import { coalesce } from "./coalesce.js";
 import { t } from "./text.js";
 
@@ -76,23 +76,54 @@ export function useRoute() {
 }
 
 export const go = (...parts) => { location.hash = `#/${parts.map(enc).join("/")}`; };
-/** Runs an action. A failure goes to `onError` to be shown inline; without one, to alert(). */
+/** Runs an action. A failure goes to `onError`, to be shown beside the button: a page inside agterm cannot open a dialog. */
 export const attempt = (fn, onError) => {
   let busy = false; // a double click must not post twice
   return async (...args) => {
     if (busy) return;
     busy = true;
     try {
-      if (onError) onError(null);
+      onError(null);
       await fn(...args);
     } catch (e) {
-      if (onError) onError(e.message);
-      else alert(e.message);
+      onError(e.message);
     } finally {
       busy = false;
     }
   };
 };
+
+/** A question before an action, without a page: a yes acts once, and only on what was asked about. `changed` is told to draw. */
+export function asking(act, onError, changed = () => {}) {
+  let about = null;
+  const set = (x) => { about = x; changed(); };
+  const send = attempt(act, onError);
+  return {
+    asked: () => about,
+    ask: (target) => set(target),
+    no: () => set(null),
+    yes: async (target) => {
+      const same = about !== null && about === target;
+      set(null);
+      if (same) await send(target);
+    },
+  };
+}
+
+function Asking({ target, label, question, yes, act, onError, cls }) {
+  const [, draw] = useState(0);
+  const [q] = useState(() => asking(act, onError, () => draw((n) => n + 1)));
+  const no = useRef(null);
+  const open = q.asked() !== null;
+  useEffect(() => { if (open) no.current?.focus(); }, [open]);
+  if (!open) return html`<button type="button" class=${cls} onClick=${() => q.ask(target)}>${label}</button>`;
+  return html`<div class="asks" role="group" aria-label=${question}><p>${question}</p><div>
+    <button type="button" class="btn primary" onClick=${() => q.yes(target)}>${yes}</button>
+    <button type="button" class="btn" ref=${no} onClick=${q.no}>${t("ask.no")}</button></div></div>`;
+}
+/** A button that asks first, in its own place on the page. Another `target` is another question. */
+export const AskButton = ({ cls = "btn", ...p }) => html`<${Asking} ...${p} cls=${cls} key=${p.target} />`;
+
 export const focus = (sid, onError) => attempt(() => api("POST", `/api/sessions/${enc(sid)}/focus`), onError);
 export const isUrl = (v) => /^https?:\/\//.test(String(v));
 export const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== null));

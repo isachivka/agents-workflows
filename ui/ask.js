@@ -1,7 +1,7 @@
 // What a run shows wherever it is shown: its card, what it needs from the person with the buttons for it, the
 // box to write to its agent, and how far along its steps it is.
 import { html, useEffect, useState } from "./vendor/preact-htm.js";
-import { api, useData, attempt, focus, enc, AgentIcon, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
+import { api, useData, attempt, focus, enc, AgentIcon, AskButton, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
 import { DropField, Uploading, withPath } from "./drop.js";
 import { issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
 import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, labelOf, descriptionOf, nameOf, agentRole } from "./text.js";
@@ -76,7 +76,7 @@ export function choices(r, sessions, post) {
   if (s === "human") return list(openPr, !r.waitingOn && { title: t("act.done"), why: t("why.done"), go: post(`${path}/done`, pinned(r)) });
   if (s === "failed" || s === "stopped") {
     return list({ title: t("act.retry"), why: t("why.retry"), go: post(`${path}/retry`) }, terminal,
-      cur && cur.kind === "agent" && { title: t("act.respawn"), why: t("why.respawn"), go: post(`/roles/${enc(cur.role)}/respawn`), ask: t("confirm.respawn", { role: cur.role }) });
+      cur && cur.kind === "agent" && { title: t("act.respawn"), why: t("why.respawn"), go: post(`/roles/${enc(cur.role)}/respawn`), ask: t("confirm.respawn", { role: cur.role }), yes: t("yes.restart") });
   }
   if (!isOpen(r)) {
     const gone = goneAgents(r, sessions);
@@ -108,7 +108,6 @@ export function Choices({ r }) {
   const cur = currentEntry(r);
   const items = choices(r, sessions, post);
   const run = (c) => attempt(async () => {
-    if (c.ask && !confirm(c.ask)) return;
     setSent(null);
     await c.go(setErr);
     if (c.sent) setSent(c.sent);
@@ -118,6 +117,7 @@ export function Choices({ r }) {
     ${situation(r) === "nest" && html`<div class="nest"><${NestPicker} r=${r} cur=${cur} setErr=${setErr} /></div>`}
     ${items.length > 0 && html`<div class=${`choices${r.needsYou ? " you" : ""}`}>${items.map((c) => (c.href
       ? html`<a href=${c.href} target="_blank" rel="noreferrer" key=${c.title}>${inside(c)}</a>`
+      : c.ask ? html`<${AskButton} target=${`${r.id}/${cur.id}/${c.title}`} label=${inside(c)} question=${c.ask} yes=${c.yes} act=${() => c.go(setErr)} onError=${setErr} cls="" key=${c.title} />`
       : html`<button type="button" onClick=${run(c)} key=${c.title}>${inside(c)}</button>`))}</div>`}
     <${Err} msg=${err} />
     ${sent && html`<p class="sent" role="status">${sent}</p>`}`;

@@ -1,7 +1,7 @@
 // What is behind a run: stepping in by hand, its data, what happened. The panel at the right of the home screen, and the
 // same blocks on the run's own page, which also has its agents.
 import { html, useState } from "./vendor/preact-htm.js";
-import { api, useData, attempt, focus, isUrl, enc, sessionLabel, AgentIcon, CopyButton, Icon, Err, Loading } from "./lib.js";
+import { api, useData, attempt, focus, isUrl, enc, sessionLabel, AgentIcon, AskButton, CopyButton, Icon, Err, Loading } from "./lib.js";
 import { issueUrl } from "./pr.js";
 import { t, getLang, currentEntry, entryPhrase, eventSentence, moment, runLabel, varName, urlParts } from "./text.js";
 import { goneAgents, isOpen, pinned } from "./ask.js";
@@ -67,10 +67,10 @@ export function ByHand({ r }) {
 function Halt({ r }) {
   const [err, setErr] = useState(null);
   const post = (path) => attempt(() => api("POST", `/api/runs/${enc(r.id)}${path}`, {}), setErr);
-  const stop = () => { if (confirm(t("confirm.stop", { run: runLabel(r.id) }))) post("/stop")(); };
   return html`<div class="ov halt"><${Err} msg=${err} />
     ${r.status === "running" && html`<div><button class="btn" onClick=${post("/pause")}>${t("act.pause")}</button><span class="muted small">${t("why.pause")}</span></div>`}
-    <div><button class="btn" onClick=${stop}>${t("act.stop")}</button><span class="muted small">${t("why.stop")}</span></div></div>`;
+    <div><${AskButton} target=${r.id} label=${t("act.stop")} question=${t("confirm.stop", { run: runLabel(r.id) })} yes=${t("yes.stop")}
+      act=${(id) => api("POST", `/api/runs/${enc(id)}/stop`, {})} onError=${setErr} /><span class="muted small">${t("why.stop")}</span></div></div>`;
 }
 
 export function OtherOptions({ r, cur }) {
@@ -139,7 +139,8 @@ export function Agents({ r, post, live }) {
             : sid && html`<button class="btn quiet" onClick=${focus(sid, errAt(role))}>${t("act.terminal")}</button>`}</div>
         ${zmxAttach(sessions, sid)}
         ${live && html`<details class="more small"><summary>${t("run.agentMore")}</summary><div class="ov">
-          <div><button class="btn" onClick=${() => { if (confirm(t("confirm.respawn", { role }))) post(`/roles/${enc(role)}/respawn`, {}, errAt(role))(); }}>${t("act.respawn")}</button></div>
+          <div><${AskButton} target=${`${r.id}/${role}`} label=${t("act.respawn")} question=${t("confirm.respawn", { role })} yes=${t("yes.restart")}
+            act=${() => api("POST", `/api/runs/${enc(r.id)}/roles/${enc(role)}/respawn`, {})} onError=${errAt(role)} /></div>
           <div><select value=${pick[role] || ""} onChange=${(e) => setPick({ ...pick, [role]: e.target.value })}>
               <option value="">${t("act.rebind")}</option>
               ${(sessions || []).map((x) => html`<option value=${x.id}>${sessionLabel(x)}</option>`)}</select>

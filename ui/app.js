@@ -1,5 +1,5 @@
 import { html, render, useState, useEffect, useRef } from "./vendor/preact-htm.js";
-import { api, load, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, Icon, Err, Loading, ProcessName } from "./lib.js";
+import { api, load, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, AskButton, Icon, Err, Loading, ProcessName } from "./lib.js";
 import { repoName } from "./pr.js";
 import { t, setLang, getLang, labelOf, descriptionOf, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
   entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase, lineHeldPhrase, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
@@ -36,7 +36,6 @@ function Run({ arg: id }) {
   // a block with its own error line passes its setter, so the error shows beside the button that caused it
   const post = (path, body = {}, onError = setErr) => attempt(() => api("POST", `/api/runs/${enc(id)}${path}`, body), onError);
   const live = isOpen(r);
-  const stop = () => { if (confirm(t("confirm.stop", { run: runLabel(r.id) }))) post("/stop")(); };
   const p = progress(r);
   return html`
     <a class="back" href="#/runs/${enc(r.id)}">← ${t("now.all")}</a>
@@ -46,7 +45,8 @@ function Run({ arg: id }) {
       ${live && html`<div class="acts">
         ${r.status === "paused" && html`<button class="btn" onClick=${post("/resume")}>${t("act.resume")}</button>`}
         ${r.status === "running" && html`<button class="btn" onClick=${post("/pause")}>${t("act.pause")}</button>`}
-        <button class="btn" onClick=${stop}>${t("act.stop")}</button>
+        <${AskButton} target=${r.id} label=${t("act.stop")} question=${t("confirm.stop", { run: runLabel(r.id) })} yes=${t("yes.stop")}
+          act=${(x) => api("POST", `/api/runs/${enc(x)}/stop`, {})} onError=${setErr} />
       </div>`}
     </section>
     <${Err} msg=${err} />
@@ -132,9 +132,6 @@ function ChildSteps({ id }) {
 /** The current inner step: the nested run working inside, or the choice of one. */
 function CurrentInner({ r, e, live }) {
   const [err, setErr] = useState(null);
-  const stopChild = attempt(async () => {
-    if (confirm(t("confirm.stop", { run: runLabel(e.child) }))) await api("POST", `/api/runs/${enc(e.child)}/stop`, {});
-  }, setErr);
   if (!e.child) {
     return html`<div class="box you">
       <div class="meta"><${Pill} tone="you">${t("tag.nest")}<//></div>
@@ -148,7 +145,8 @@ function CurrentInner({ r, e, live }) {
     <${ChildSteps} id=${e.child} />
     <${Err} msg=${err} />
     ${live && html`<details class="more"><summary>${t("run.stepIn")}</summary><div class="ov">
-      <div><button class="btn danger" onClick=${stopChild}>${t("inner.stop", { run: runLabel(e.child) })}</button><span class="muted small">${t("why.stopChild")}</span></div>
+      <div><${AskButton} target=${e.child} label=${t("inner.stop", { run: runLabel(e.child) })} question=${t("confirm.stop", { run: runLabel(e.child) })} yes=${t("yes.stop")}
+        act=${(x) => api("POST", `/api/runs/${enc(x)}/stop`, {})} onError=${setErr} cls="btn danger" /><span class="muted small">${t("why.stopChild")}</span></div>
       <div><span class="muted small">${t("inner.noSkip")}</span></div>
     </div></details>`}
   </div>`;
@@ -362,15 +360,11 @@ function Settings({ lang, onLang, theme, onTheme, off, onOff }) {
   const { data, error } = useData("/api/plugins");
   const { data: cards, reload } = useData("/api/cards");
   const [err, setErr] = useState(null);
-  const restart = attempt(async () => {
-    if (!confirm(t("set.restartConfirm"))) return;
+  const restart = async () => {
     await api("POST", "/api/restart");
     setTimeout(() => location.reload(), 2500);
-  }, setErr);
-  const flip = attempt(async () => {
-    if (off === null && !confirm(t("sw.confirm"))) return;
-    onOff((await api("POST", "/api/switch", { on: off !== null })).off);
-  }, setErr);
+  };
+  const flip = (on) => async () => onOff((await api("POST", "/api/switch", { on })).off);
   const flipCards = attempt(async () => { await api("POST", "/api/cards", { on: !cards.on }); await reload(); }, setErr);
   const now = Date.now();
   return html`
@@ -395,10 +389,12 @@ function Settings({ lang, onLang, theme, onTheme, off, onOff }) {
           </table></div></div></details>`}
     </section>
     <section><h2>${t("set.service")}</h2>
-      <${Setting} name=${t("set.processes")} action=${off !== undefined && html`<button class="btn" onClick=${flip}>${t(off === null ? "set.turnOff" : "sw.turnOn")}</button>`}>${off === undefined ? "" : t(off === null ? "set.isOn" : "set.isOff")}<//>
+      <${Setting} name=${t("set.processes")} action=${off !== undefined && (off === null
+        ? html`<${AskButton} target="switch" label=${t("set.turnOff")} question=${t("sw.confirm")} yes=${t("yes.off")} act=${flip(false)} onError=${setErr} />`
+        : html`<button class="btn" onClick=${attempt(flip(true), setErr)}>${t("sw.turnOn")}</button>`)}>${off === undefined ? "" : t(off === null ? "set.isOn" : "set.isOff")}<//>
       ${cards && html`<${Setting} name=${t("set.cards")} action=${html`<button class="btn" onClick=${flipCards}>${t(cards.on ? "set.turnOff" : "sw.turnOn")}</button>`}>${t(cards.on ? "set.cardsOn" : "set.cardsOff")}${cards.error
         && html`<br /><span class="you-text">${t("set.lastErrorAt", { when: moment(cards.error.at, now), error: cards.error.text })}</span>`}<//>`}
-      <${Setting} name="flowd" action=${html`<button class="btn" onClick=${restart}>${t("set.restart")}</button>`}>${t("set.flowdWorks")}<//>
+      <${Setting} name="flowd" action=${html`<${AskButton} target="flowd" label=${t("set.restart")} question=${t("set.restartConfirm")} yes=${t("yes.restart")} act=${restart} onError=${setErr} />`}>${t("set.flowdWorks")}<//>
     </section>
     <section><h2>${t("set.view")}</h2>
       <${Setting} name=${t("theme.label")} action=${theme && html`<button class="btn" onClick=${() => onTheme(null)}>${t("theme.auto")}</button>`}>${theme ? t(`theme.${theme}`) : t("theme.system")}<//>
@@ -436,6 +432,7 @@ function App() {
   const { data: openRuns } = useData("/api/runs");
   const { data: sw } = useData("/api/switch");
   const [offNow, setOffNow] = useState(undefined);
+  const [offErr, setOffErr] = useState(null);
   // what the button just did wins until the stream brings the switch back
   const off = offNow !== undefined ? offNow : sw ? sw.off : undefined;
   useEffect(() => { setOffNow(undefined); }, [sw && sw.off]);
@@ -470,7 +467,8 @@ function App() {
       <a class="btn startbtn" href="#/processes">${t("now.start")}</a>
     </header>
     ${off ? html`<div class="offbar" role="status"><span>${t("sw.bar", { when: moment(off, Date.now()) })}</span>
-      <button class="btn" onClick=${() => api("POST", "/api/switch", { on: true }).then((r) => setOffNow(r.off), (e) => alert(e.message))}>${t("sw.turnOn")}</button></div>` : ""}
+      <button class="btn" onClick=${attempt(async () => setOffNow((await api("POST", "/api/switch", { on: true })).off), setOffErr)}>${t("sw.turnOn")}</button>
+      <${Err} msg=${offErr} /></div>` : ""}
     ${SPLIT.has(Page) ? page1 : html`<main class="page">${page1}</main>`}`;
 }
 

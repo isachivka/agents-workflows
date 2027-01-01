@@ -205,6 +205,7 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .choices > * { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; min-height: 56px; padding: 15px 18px; border: 0; border-radius: 0; background: var(--panel); color: var(--fg); text-align: left; text-decoration: none; font: inherit; line-height: 1.4; cursor: pointer; }
 .choices > * + * { border-top: 1px solid var(--ctl); }
 .choices > *:hover { background: var(--list); }
+.choices > .asks, .choices > .asks:hover { align-items: flex-start; gap: 10px; background: var(--panel); color: var(--fg); cursor: auto; }
 .choices strong { flex: 0 0 180px; font-weight: 600; }
 .choices span { flex: 1 1 200px; font-size: 15px; }
 .choices.you > :first-child { background: var(--pri); color: var(--pri-ink); }
@@ -243,6 +244,11 @@ textarea { width: 100%; }
 details.more > summary { cursor: pointer; font-weight: 600; font-size: 15px; min-height: 44px; display: inline-flex; align-items: center; text-decoration: underline; }
 .ov { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .ov > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+/* a button's question, in the button's place; the line that explained the button has nothing to add to it */
+.asks { flex: 1 1 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 640px; }
+.asks > p { margin: 0; white-space: pre-line; }
+.asks > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.asks + span { display: none; }
 details.fold { border-top: 1px solid var(--line); }
 details.fold > summary { min-height: 48px; display: flex; align-items: center; font-weight: 600; cursor: pointer; list-style: none; }
 details.fold > summary::-webkit-details-marker { display: none; }
