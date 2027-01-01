@@ -325,7 +325,8 @@ the agent step that finished last. Three show at first; none is left out, howeve
 
 Sent back, the task shows that at once, with the person's words, and cannot be sent or accepted again meanwhile. Once the run is
 back at work its page keeps the words and says what it waits for (usually the agent waking) until the first agent's turn
-begins. When sending fails the text is in the field again with the reason beside it; if the run has moved on by then, the
+begins. When sending fails the text is in the field again with the reason beside it; while flowd cannot be reached
+at all the page shows the text by itself and keeps checking how it went; if the run has moved on by then, the
 text stands above the run, to copy.
 
 An acceptance is for one ending of the run. A task that went back to work and ended again waits again. A page that still shows an

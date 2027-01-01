@@ -29,6 +29,9 @@ export async function sendBack(r, text, { post, reload, why }) {
   await reload().catch(() => {}); // the next event reads it
 }
 
+/** What is not known to have got there, of one run or of all: shown by itself while the runs cannot be read. */
+export const unsettled = (id) => [...sent].filter(([run, s]) => s.state !== "sent" && (!id || run === id)).map(([run, s]) => ({ run, text: s.text }));
+
 /**
  * What to show for the run as it was read last: "form" (with `why` and `text` after a failure), "sending" in its place, "lost"
  * (the run is elsewhere and the text did not get there), or null, the run as usual. `over`: it got there after all.

@@ -7,7 +7,7 @@ import { Inbox, NEW } from "./inbox.js";
 import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, labelOf, nameOf, listProcess, sentences, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf, toAccept } from "./text.js";
-import { DoneList, DoneTask, Lost, Returned, useStanding, Words } from "./done.js";
+import { DoneList, DoneTask, Lost, Returned, Unread, useStanding, Words } from "./done.js";
 import { Bar, CardLines, Choices, isOpen, Places, runName, RunLine, Said, WriteBox } from "./ask.js";
 
 /** Rounds that ended since `since` in the given open runs. The run list only carries the current
@@ -104,7 +104,7 @@ export function Now({ arg, hidden, onHidden }) {
   const flipSide = () => { saveSide(!side); setSide(!side); };
   const dayStart = new Date(now).setHours(0, 0, 0, 0);
   const allRounds = useRounds(data, dayStart);
-  if (!data) return html`<div class="page"><${Loading} error=${error} /></div>`;
+  if (!data) return html`<div class="page"><${Unread} error=${error} reload=${reloadList} /></div>`;
   // a run working inside another on the same agent stands for both: one line, the other named in it
   const allPiles = stacks(data.filter(isOpen));
   const piles = allPiles.filter((x) => pileShown(x, hidden));
@@ -150,7 +150,7 @@ export function Now({ arg, hidden, onHidden }) {
     <div class="beside"><main class="detail" key=${writing ? NEW : sel ? sel.id : ""}>${writing
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Inbox} runs=${all} now=${now} />` : sel
       ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Detail} r=${sel} under=${under} now=${now} side=${side} onSide=${flipSide} reload=${reload} key=${sel.id} />`
-      : apart ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Loading} error=${one.error} />`
+      : apart ? html`<a class="back" href="#/runs">← ${t("now.all")}</a><${Unread} error=${one.error} run=${arg} reload=${one.reload} />`
       : html`<h1>${t("now.lead.calm")}</h1><p class="lead">${t("now.empty")}</p><p><a class="btn primary" href="#/processes">${t("now.start")}</a></p>`}</main>
       ${sel && side && html`<${Grip} edge="side" /><${Side} from=${sel} now=${now} key=${sel.id} />`}</div>
   </div>`;

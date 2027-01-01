@@ -1,10 +1,10 @@
 // Finished tasks: the ones waiting for the person to accept them, in the list, and one of them with its report.
 import { html, useEffect, useState } from "./vendor/preact-htm.js";
-import { api, attempt, enc, go, Err, ProcessName } from "./lib.js";
+import { api, attempt, enc, go, Err, Loading, ProcessName } from "./lib.js";
 import { repoName } from "./pr.js";
 import { t, dayOrTime, labelOf, linked, listTitle, moment, nameOf, headline, sentences, wakePhrase } from "./text.js";
 import { Choices, Places, TextForm } from "./ask.js";
-import { forget, onSendBack, sendBack, standing } from "./sendback.js";
+import { forget, onSendBack, sendBack, standing, unsettled } from "./sendback.js";
 
 const FIRST = 3;
 
@@ -26,6 +26,24 @@ export const Returned = ({ r }) => html`<${Busy}>${sentences([t("back.again"), w
 /** The text that did not get there, above the run as it is now. */
 export const Lost = ({ r, s }) => (s.show !== "lost" ? null : html`<div class="lost" role="alert"><p class="err-box">${t("back.lost")}</p><${Words} text=${s.text} />
   <button type="button" class="btn" onClick=${() => forget(r.id)}>${t("back.dismiss")}</button></div>`);
+
+const AGAIN_MS = 3_000;
+
+/** In place of runs that cannot be read: the texts sent back just before, which their pages would show. Reads again until it can. */
+export function Unread({ error, run, reload }) {
+  const [, draw] = useState(0);
+  useEffect(() => onSendBack(() => draw((n) => n + 1)), []);
+  const texts = error ? unsettled(run) : [];
+  const waits = texts.length > 0;
+  // flowd back after a restart may have no event to tell for long
+  useEffect(() => {
+    if (!waits) return undefined;
+    const i = setInterval(reload, AGAIN_MS);
+    return () => clearInterval(i);
+  }, [waits, reload]);
+  if (!waits) return html`<${Loading} error=${error} />`;
+  return html`<div class="lost" role="alert"><p class="err-box">${t("back.unknown")}</p>${texts.map((x) => html`<${Words} text=${x.text} key=${x.run} />`)}</div>`;
+}
 
 /** The report's line in the list. */
 function Sub({ r }) {
