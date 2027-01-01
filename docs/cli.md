@@ -390,6 +390,10 @@ login. The row is the router's own session (the process with [`inbox: true`](pro
 never closed or restarted, and the page lies over its pane, so its messages still reach it. Close the page (⌘W) to see the
 router; run the command to get the page back.
 
+The page has no strip of agterm's over it: only such a page, served from this machine, is given the files dropped on it, and
+dropping an image on a message field needs that. A page opened by an older flows stays as it was: close it and run the
+command again. With `FLOWD_URL` on another machine the strip is there and dropped files are not taken.
+
 It waits up to a minute for flowd, then changes only what is not in place, so it can be run at any time. Moved down, renamed
 or closed, the row stays so until the next run. It exits 1 and says why when there is no router yet (it starts with the
 first message on the home screen), when something else is open over its pane, or when the page does not load.

@@ -451,7 +451,7 @@ case "$1" in
 esac
 `);
   chmodSync(bin, 0o755);
-  const pin = (waitMs = 10_000) => pinPage("R", "http://127.0.0.1:7420", { bin, socket: "/s k", pollMs: 1, waitMs });
+  const pin = (waitMs = 10_000, url = "http://127.0.0.1:7420") => pinPage("R", url, { bin, socket: "/s k", pollMs: 1, waitMs });
   const all = () => readFileSync(log, "utf8").trim().split("\n");
   /** what changed something, without the socket and the window every call carries */
   const acts = () => all().filter((l) => !/^\[(window|tree)\]/.test(l)).map((l) => l.replace("[--target][R][--window][W1][--socket][/s k]", ""));
@@ -462,13 +462,20 @@ const row = (o: object = {}) => ({ id: "R", name: "flows", htmlOverlays: [PAGE],
 const top = (...sessions: object[]) => ({ id: "ROOT", name: "", sessions });
 const space = (...sessions: object[]) => ({ id: "WS", name: "Tasks", sessions });
 const HUB = { id: "HUB", name: "hub" };
-const OPEN = "[session][overlay][open][--url][http://127.0.0.1:7420/][--pane][left][--js][--persistent]";
+const OPEN = "[session][overlay][open][--url][http://127.0.0.1:7420/][--pane][left][--js][--persistent][--chromeless][--file-drops]";
 
 test("pinPage takes a session out of its workspace to the top, names it and opens the page over its pane", async () => {
   const f = fakeSidebar([space({ id: "A" }, { id: "R", name: "Router" }), top(HUB)], [space({ id: "A" }), top(row(), HUB)]);
   await f.pin();
   assert.deepEqual(f.acts(), ["[session][move][--before][HUB]", "[session][rename][flows]", OPEN]);
   assert.ok(f.all().every((l) => l.endsWith("[--socket][/s k]")), "every call goes to the agterm that asked");
+});
+
+test("pinPage asks for dropped files only where agterm gives them: a page served from this machine", async () => {
+  const url = "http://192.168.1.20:7420/";
+  const f = fakeSidebar([top({ id: "R", name: "flows" })], [top(row({ htmlOverlays: [{ ...PAGE, url }] }))]);
+  await f.pin(10_000, url);
+  assert.deepEqual(f.acts(), [`[session][overlay][open][--url][${url}][--pane][left][--js][--persistent]`]);
 });
 
 test("pinPage: not the first top-level session, and none there yet", async () => {

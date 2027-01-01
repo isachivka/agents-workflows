@@ -477,7 +477,9 @@ export async function pinPage(session: string, url: string, o: { bin?: string; s
   if (!page && (row.overlay || (row.paneOverlays ?? []).includes("left"))) throw new Error(`something else is open over the ${ROW} row: close it, then run flow sidebar`);
   if (first !== session) await act("session", "move", ...(first ? ["--before", first] : ["root"]));
   if (row.name !== ROW) await act("session", "rename", ROW);
-  if (!page) await act("session", "overlay", "open", "--url", href, "--pane", "left", "--js", "--persistent");
+  // agterm keeps dropped files from a page unless asked, and lets only a page of this machine ask, without the strip over it
+  const drops = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(new URL(href).hostname) ? ["--chromeless", "--file-drops"] : [];
+  if (!page) await act("session", "overlay", "open", "--url", href, "--pane", "left", "--js", "--persistent", ...drops);
   else if ((row.hiddenOverlays ?? []).includes("left")) await act("session", "overlay", "show", "--pane", "left");
 
   // an open that succeeded says only that agterm took the page
