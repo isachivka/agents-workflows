@@ -148,7 +148,7 @@ function Detail({ r, under, now, side, onSide }) {
     <${CardLines} card=${r.card} />
     <${Places} r=${r} />
     ${r.needsYou ? html`<${Said} r=${r} />`
-      : html`<p class="body">${live ? sentences([h.step, d.detail, t("now.nothingNeeded")]) : t(`now.ended.${r.status}`)}</p>`}
+      : html`<p class="body">${live ? sentences([h.step, d.detail, r.lineHeld ? null : t("now.nothingNeeded")]) : t(`now.ended.${r.status}`)}</p>`}
     ${situation(r) === "human" && d.detail && html`<p class="body">${d.detail}</p>`}
     <${Choices} r=${r} />
     <${WriteBox} r=${r} />

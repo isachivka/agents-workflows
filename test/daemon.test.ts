@@ -2470,6 +2470,52 @@ test("clearing stops when the box changes under the keys, or is a suggestion or 
 });
 
 
+test("a line held for 10 minutes says why in the run's summary and once in the log, until it goes out", async () => {
+  const cases: [string, (a: FakeAgterm) => void, (a: FakeAgterm) => void][] = [
+    ["covered", (a) => { a.sessions[0].overlay = true; }, (a) => { a.sessions[0].overlay = false; }],
+    ["draft", (a) => { a.boxes.set("S1", draftBox(["secret note"], false)); }, (a) => { a.boxes.clear(); }],
+    ["unclear", (a) => { a.boxes.set("S1", { state: "unknown", rows: ["secret note"], caret: [2, 0], atEnd: false }); }, (a) => { a.boxes.clear(); }],
+    ["unreachable", (a) => { a.down = true; }, (a) => { a.down = false; }],
+    ["unreachable", (a) => { a.failType = 1_000; }, (a) => { a.failType = 0; }], // it answers, and takes no text
+  ];
+  for (const [reason, hold, free] of cases) {
+    const logs: string[] = [];
+    const { f, agterm, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1"), log: (m: string) => logs.push(m) });
+    const held = () => f.runSummary(f.store.getRun("p#1")!).lineHeld;
+    hold(agterm);
+    await f.submit(start("p", { pm: "S1" }));
+    await settle(f);
+    const since = clock.t;
+    clock.t += 10 * 60_000 - 1;
+    await settle(f);
+    assert.equal(held(), null, reason);
+    clock.t += 1;
+    await settle(f);
+    assert.deepEqual(held(), { role: "pm", reason, since }, reason);
+    clock.t += 60_000;
+    await settle(f);
+    assert.equal(logs.filter((l) => /p#1 pm: a line has waited 10 min for S1/.test(l)).length, 1, logs.join("\n"));
+    assert.ok(!logs.join("\n").includes("secret"));
+    free(agterm);
+    await settle(f);
+    assert.deepEqual([held(), agterm.typed().length], [null, 1], reason);
+    await f.close();
+  }
+});
+
+test("an agent's turn is no hold: a line that waits for it says nothing", async () => {
+  const { f, agterm, clock } = await startFlowd(makeHome({ ...STEP_FILES, ...TWO }), { agterm: new FakeAgterm().addSession("S1") });
+  await f.submit(status("S1", "active"));
+  agterm.sessions[0].overlay = true;
+  await f.submit(start("p", { pm: "S1" }));
+  await settle(f);
+  clock.t += 60 * 60_000;
+  await settle(f);
+  assert.equal(f.runSummary(f.store.getRun("p#1")!).lineHeld, null);
+  await f.close();
+});
+
+
 /** A terminal whose session list hangs until the test lets it answer. */
 function hangingList(t: FakeAgterm) {
   const answers: ((s: SessionInfo[]) => void)[] = [];

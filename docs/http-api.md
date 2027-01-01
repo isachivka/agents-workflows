@@ -74,14 +74,16 @@ asked for in the same request come in that list's order. `all` is ignored when `
 `flow ls --status` sends the same parameter.
 
 `RunSummary`: `{id, name, label, labels, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
-waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, queue, inbox, agents, resumable, created, updated, plan}`, where `created` and
+waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, lineHeld, queue, inbox, agents, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `labels` that name in each language it was written in (`{en, ru}`, `null` when there is only one), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
 `{id, kind, role, detour, waitFor, status, step, summary, summaries, do, startedAt, note, onFail, after, waitMs, sh, child}`
 (`summary`: the step's summary, `null` for actions and waits; `summaries`: its translations so far, under `ru` and `en`; `onFail`: `"human"`, `"retry"`,
 `"end"` or `{goto}`; `after`: `{goto}` or `null`), `agentWait` is `{note, human, since}` while the
 current entry's agent declared a wait (else `null`), `waitUntil` is when a pause entry ends (ms),
-`heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `queue`
+`heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `lineHeld` is
+`{role, reason, since}` once a line for one of its agents has waited 10 minutes (`reason`: `covered`, `draft`, `unclear`, `unreachable` or
+`missing`; else `null`), `queue`
 is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `inbox` is true for the router's run, `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
 lists the roles a `restore` can bring back, `card` is `{texts, made}` (`texts`: `{goal, now, done}` under `ru` and under `en`, `done` may be `null`; `made` is ms) and `said` the end
 of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `review` the id of the

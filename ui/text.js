@@ -24,6 +24,9 @@ const EN = {
   "run.label": "{process} · run {n}", "run.round": "round {n}", "run.started": "started {when}",
   "run.finished": "Finished", "run.stopped": "Stopped by you", "run.stepFailed": "Step “{step}” did not work out",
   "run.stoppedForYou": "The run stopped and waits for you", "run.closesBy": "Closes by itself once {what} arrives",
+  "run.lineHeld": "flows cannot write to {role} since {when}", "held.covered": "A window is open over its terminal, close it",
+  "held.draft": "Unsent text is in its input box, send or clear it", "held.unclear": "Its input box cannot be read, look into its terminal",
+  "held.unreachable": "agterm does not answer or takes no text", "held.missing": "agterm does not have its terminal",
   "run.agentWaitsForYou": "{role} waits for you", "run.agentWaitNote": "waiting: {note}", "run.starting": "Starting",
   "You": "You", "someone": "Someone",
   "dur.lt1m": "less than a minute", "dur.m": "{m} min", "dur.h": "{h} h", "dur.hm": "{h} h {m} min", "dur.d": "{d} d", "ago": "{d} ago",
@@ -188,6 +191,9 @@ const RU = {
   "run.label": "{process} · запуск {n}", "run.round": "круг {n}", "run.started": "начат {when}",
   "run.finished": "Готово", "run.stopped": "Остановлен тобой", "run.stepFailed": "Шаг «{step}» не получился",
   "run.stoppedForYou": "Процесс остановился и ждёт тебя", "run.closesBy": "Закроется сам, когда дождёмся: {what}",
+  "run.lineHeld": "flows не может написать агенту {role} с {when}", "held.covered": "Поверх его терминала открыто окно, закрой его",
+  "held.draft": "В поле ввода остался неотправленный текст, отправь его или сотри", "held.unclear": "Не получается прочитать поле ввода, загляни в терминал агента",
+  "held.unreachable": "agterm не отвечает или не принимает текст", "held.missing": "В agterm нет его терминала",
   "run.agentWaitsForYou": "{role} ждёт тебя", "run.agentWaitNote": "ждёт: {note}", "run.starting": "Запускается",
   "You": "Ты", "someone": "Кто-то",
   "dur.lt1m": "меньше минуты", "dur.m": "{m} мин", "dur.h": "{h} ч", "dur.hm": "{h} ч {m} мин", "dur.d": "{d} дн", "ago": "{d} назад",
@@ -506,6 +512,7 @@ export function describeRun(r) {
     const n = lang === "ru" ? r.queue.position : ordinalEn(r.queue.position);
     return { tone: "wait", tag: t("tag.queued"), title: t("run.queued", { n, open: r.queue.open, max: r.queue.max }), detail: null };
   }
+  if (r.lineHeld) return { tone: "wait", tag: t("tag.waiting"), title: what, detail: lineHeldPhrase(r.lineHeld) };
   if (cur && cur.kind === "inner" && cur.child) return { tone: "wait", tag: t("tag.waiting"), title: what, detail: null };
   if (r.agentWait) return { tone: "wait", tag: t("tag.agentWaits"), title: what, detail: t("run.agentWaitNote", { note: r.agentWait.note }) };
   if (r.waitUntil) return { tone: "wait", tag: t("tag.waiting"), title: t("wait.until", { when: moment(r.waitUntil, Date.now()) }), detail: null };
@@ -610,6 +617,9 @@ export function thenPhrase(r) {
 export function handedBack(child, parent) {
   return Object.keys(child.vars).filter((k) => child.vars[k] !== parent.vars[k]);
 }
+
+/** A line flowd could not type into an agent's terminal for a while: since when, and why. */
+export const lineHeldPhrase = (h) => sentences([t("run.lineHeld", { role: h.role, when: moment(h.since, Date.now()) }), t(`held.${h.reason}`)]);
 
 export function holdPhrase(h) {
   return h.run ? t("wait.hold", { hold: h.hold, run: h.run }) : t("wait.holdFree", { hold: h.hold });

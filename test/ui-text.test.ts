@@ -99,6 +99,8 @@ test("describeRun covers every situation, and its 'you' tone matches needsYou", 
       { tone: "wait", tag: "Waiting", title: "Waiting for GitHub checks", detail: null }],
     ["queued for a hold", run({ heldBy: { hold: "desk", run: "p#1" } }, [entry("b", { status: "waiting" })]),
       { tone: "wait", tag: "Waiting", title: "Waits for desk: p#1 has it", detail: null }],
+    ["a line held", run({ lineHeld: { role: "dev", reason: "covered", since: new Date(2026, 0, 2, 14, 27).getTime() } }),
+      { tone: "wait", tag: "Waiting", title: "Do b", detail: "flows cannot write to dev since Jan 2, 02:27 PM. A window is open over its terminal, close it." }],
     ["queued", run({ status: "queued", current: null, queue: { position: 2, open: 5, max: 5 } }),
       { tone: "wait", tag: "In line", title: "2nd in line: 5 of 5 runs are working", detail: null }],
     ["paused", run({ status: "paused" }), { tone: "calm", tag: "Paused", title: "Do b", detail: null }],
@@ -113,6 +115,10 @@ test("describeRun covers every situation, and its 'you' tone matches needsYou", 
     assert.deepEqual(T.describeRun(r), want, name);
     assert.equal(want.tone === "you", r.needsYou, `${name}: tone vs needsYou`);
   }
+});
+
+test("every reason a line is held for has its words in both languages", () => {
+  for (const l of T.LANGS) for (const reason of ["covered", "draft", "unclear", "unreachable", "missing"]) assert.ok(T.DICT[l][`held.${reason}`], `${l} ${reason}`);
 });
 
 test("waitingSince is the moment a person was first needed", () => {

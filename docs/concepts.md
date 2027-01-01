@@ -67,7 +67,8 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
 - The text and the Enter are two `agtermctl session type --stdin` calls with a 500 ms pause
   between them. Claude's composer treats a newline typed together with the text as text. A line of
   several lines (an answer, the person's message) arrives as a paste, and Claude swallows the first
-  Enter after a paste: while the composer still holds text, flowd presses Enter again, up to three times.
+  Enter after a paste: while the composer still holds text, flowd presses Enter again, up to three times
+  (not over an open window, nor when the terminal does not answer).
   A one-line line (a step's line, a reminder) is read back after its Enter, and Enter (never the
   text) is pressed again, at most twice, only while the input box is seen to hold exactly that line
   as typed text (spaces count; only the terminal's wrap is forgiven). A person's draft, a suggestion,
@@ -87,7 +88,15 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   cannot tell for sure (the caret hidden, dim and plain mixed) waits too. Where only plain text can be
   read, a box of several rows is ambiguous (a long draft, or a suggestion a narrow pane wraps) and the
   line waits as well. An input that is not Claude Code's (Codex, a shell) is judged by the caret as
-  before. Send or clear the draft and the line goes out within a second.
+  before. Send or clear the draft and the line goes out within a second. A pane agterm has not drawn since it
+  started (a hidden split) gives no caret; nobody types in it, so its zmx daemon's caret decides, and without
+  one the line goes out.
+- flowd types only into an input it knows to be free: when agterm does not answer, or takes no text, the
+  line waits too, for as long as that lasts.
+- A line that has waited 10 minutes for any of these says so: one line in flowd's log, and on the run's page
+  the role, since when, and why (a window over the terminal, unsent text, an input box flowd cannot read,
+  agterm not answering). An agent's own turn is not counted. The clock is in memory: a restart of flowd
+  starts it over.
 - A draft left for long does not hold a line forever. When a line has waited behind the same Claude Code
   draft (read with attributes: plain text, same rows, same caret) for 10 minutes (`FLOWS_DRAFT_CLEAR_MS`;
   `0` turns it off), and the caret is right after the draft's last character, flowd reads the box once
@@ -132,7 +141,7 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   one status per session and announces only its changes, so one agent's turn can end unannounced while
   the other works; flowd takes such turns from the tree's `activePanes` on the tick. A closed
   session closes both panes; a split pane that is gone (agterm reports a closed split only as
-  hidden) is found on the tick.
+  hidden) is found on the tick, a minute after it went.
 - A process with `terminal: zmx` spawns into a headless [zmx](https://github.com/neurosnap/zmx)
   session instead: `zmx run flows-<process>-<n>-<role>-<k> -d exec /bin/zsh -lc 'p=$FLOW_PROMPT;
   unset FLOW_PROMPT; exec <spawn> "$p"'` in the role's cwd, with `ZMX_DIR=~/.local/state/flows/zmx`
@@ -167,6 +176,11 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   gives one session two roles, or a rebind of a second role to a session that already holds one,
   is refused (`session S1 is already pm of p#1: one session plays one role of a run; …`). Lending
   a session to a nested run is a different run and stays as it is.
+- flowd believes agterm's `session.closed` at once. By itself it takes an agterm session for closed only when
+  every list of sessions agterm gave for a minute lacked it (checked on the tick for every session an open run
+  holds): a restarting agterm answers nothing at first, then a list that is not complete yet. Seeing the
+  session, or getting no list, starts the minute again. A restore that takes longer than a minute can still be
+  taken for a close: **rebind** the role to its session.
 - A closed session unbinds its role. The run stops (`role <role> session closed`) only if that
   role was in the middle of a step; otherwise its next line spawns a new session.
 - **Respawn** forgets the session (the next line spawns a new one); **rebind** points the role at

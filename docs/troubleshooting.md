@@ -23,6 +23,9 @@ Symptom, what to check, what to do. flowd's log is `~/.local/state/flows/flowd.l
 - Is the session busy? flowd types only into a session whose agterm status is neither `active`
   nor `blocked`, so a line waits for the agent's turn to end, and for a permission prompt to be
   answered. A session that stays `active` or `blocked` holds its lines.
+- Does the run's page say `flows cannot write to <role> since …`? It gives the reason once a line has waited
+  10 minutes; flowd's log has it too (`a line has waited 10 min for <session>: covered | draft | unclear |
+  unreachable | missing`).
 - Was the session just spawned? Nothing is typed into it for 15 s.
 - Is the role bound? The run page shows each role's session and its agterm status. A role whose
   session was closed gets a new one on its next line.
@@ -56,6 +59,13 @@ caret before its end`).
 
 - Check: `agtermctl surface cursor --target surface:<session id>:left` prints 2 for an empty
   input box; `agtermctl tree --json` shows the session's `overlay`.
+
+## A run stopped with "role … session closed" and the session is there
+
+agterm took longer than a minute to bring its sessions back after a restart, and flowd took this one for closed.
+
+- Fix: on the run page hand the role to its session again (**rebind**), the role of the current step last: its
+  line is typed again and the run goes on.
 
 ## A run stopped with "the agent has not started 2 min after its line was delivered"
 

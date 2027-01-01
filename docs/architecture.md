@@ -115,7 +115,8 @@ Definitions are never stored: they are read from `$FLOWS_HOME` at start and on e
 asks agterm for its live sessions, refreshing their statuses. It then queues, in this order, any
 event that was stored but not processed, and only after them what the sessions said: each bound
 session's status goes to its run (a turn that ended while flowd was down starts its reminder
-clock), a bound session that no longer exists is treated as closed. So a report written just
+clock), a bound zmx session that no longer exists is treated as closed (an agterm one only after a minute of lists
+without it: agterm may still be bringing its sessions back). So a report written just
 before a crash is counted before its session's close unbinds the role. Then it starts the plugins.
 Only then does it fail a plugin action that was still running (`flowd restarted while the action
 ran`) and re-arm the watch of every waiting entry, so a report saved before a crash wins and an

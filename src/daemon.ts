@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { Cron } from "croner";
 import { linkedDirs, linkedState, loadDefs, type DefCtx } from "./defs.ts";
 import { formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
-import { expandHome, shq, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
+import { expandHome, shq, type Hold, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
 import { shrankFromEnd, type DraftBox } from "./input.ts";
 import { findClaudeSession, findCodexSession } from "./transcripts.ts";
@@ -123,6 +123,8 @@ export interface RunSummary {
   child: string | null;
   /** queued for a hold: its name and the run that has it */
   heldBy: { hold: string; run: string | null } | null;
+  /** a line for one of its agents has waited LINE_HELD_MS or more: why, and since when */
+  lineHeld: { role: string; reason: Hold; since: number } | null;
   /** a queued run: its place in line and how full its process is */
   queue: { position: number; open: number; max: number } | null;
   /** it takes the messages written without a run (`inbox: true`) */
@@ -151,6 +153,8 @@ export function runName(run: RunState, label: string | undefined, created: numbe
 
 /** how long every list agterm gives must lack a session before flowd takes it for closed by itself */
 const GONE_MS = 60_000;
+/** how long a line waits before the log and the run's page say why */
+const LINE_HELD_MS = 600_000;
 const AGTERM_STATUSES = new Set(["active", "completed", "idle", "blocked"]);
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 const stepBodies = (d: Defs) => JSON.stringify(Object.values(d.steps).map((s) => [s.id, s.summary, s.body]));
@@ -210,6 +214,8 @@ export class Flowd {
   private warmAgain = false;
   private listeners = new Set<(what: "runs" | "defs") => void>();
   private lastTyped = new Map<string, number>();
+  /** lines that could not go out at the last flush, by outbox row; in memory only, a restart starts the clock over */
+  private holds = new Map<number, { run: string; role: string; reason: Hold; since: number; told: boolean }>();
   /** agterm sessions open runs hold that its lists lack, and since when: see noteAgtermList */
   private missingSince = new Map<string, number>();
   /** logOnce: the faults logged and not over */
@@ -2220,9 +2226,15 @@ export class Flowd {
 
   private async doFlush(): Promise<void> {
     const held = new Set<string>();
+    const waiting = new Set<number>();
     try {
-      await this.flushRows(held);
+      await this.flushRows(held, waiting);
     } finally {
+      for (const [row, h] of [...this.holds]) {
+        if (waiting.has(row)) continue;
+        this.holds.delete(row);
+        if (h.told) this.changed("runs");
+      }
       // a draft's clock runs only while a line waits behind it
       for (const s of [...this.drafts.keys()]) if (!held.has(s)) this.drafts.delete(s);
     }
@@ -2280,7 +2292,17 @@ export class Flowd {
     return false;
   }
 
-  private async flushRows(held: Set<string>): Promise<void> {
+  /** A line that cannot go out now and why; once it has waited LINE_HELD_MS, the log and the run's page say so. */
+  private noteHold(row: OutboxRow, session: string, reason: Hold): void {
+    const h = this.holds.get(row.id) ?? { run: row.run_id, role: row.role, reason, since: this.now(), told: false };
+    const due = this.now() - h.since >= LINE_HELD_MS;
+    const news = due && (!h.told || h.reason !== reason);
+    if (due && !h.told) this.log(`${row.run_id} ${row.role}: a line has waited ${Math.round((this.now() - h.since) / 60_000)} min for ${session}: ${reason}`);
+    this.holds.set(row.id, { ...h, reason, told: due });
+    if (news) this.changed("runs");
+  }
+
+  private async flushRows(held: Set<string>, waiting: Set<number>): Promise<void> {
     for (const row of this.store.pendingOutbox()) {
       const run = this.store.getRun(row.run_id);
       // a done run still types its last session action (a final type or clear) into a live session
@@ -2308,7 +2330,11 @@ export class Flowd {
           // the line stays queued, retried on the next flush; a draft nobody touched for draftClearMs is cleared first
           const box = hold === "draft" || hold === "unclear";
           if (box) held.add(session); // anything else ends a draft's clock: it was not seen untouched all along
-          if (!box || !(await this.handOver(run, row, session))) continue;
+          if (!box || !(await this.handOver(run, row, session))) {
+            waiting.add(row.id);
+            this.noteHold(row, session, hold);
+            continue;
+          }
         }
         // before the line too: the agent's active may come before type() returns
         if (Object.values(run.entries).some((e) => e.wait && !e.wait.parked)) await this.enqueue(() => this.apply(run.id, { kind: "typing", role: row.role }));
@@ -2323,6 +2349,8 @@ export class Flowd {
       } catch (e) {
         // no proof the session is gone: the line stays queued, and the ticks tell whether the session is
         this.logOnce(`type into ${session}`, msg(e));
+        waiting.add(row.id);
+        this.noteHold(row, session, "unreachable");
       }
     }
   }
@@ -2748,6 +2776,12 @@ export class Flowd {
     return runName(run, this.defs.processes[run.process]?.label, this.store.runTimes(run.id)?.created ?? this.now());
   }
 
+  /** The line of a run that has waited longest, once that is long enough to tell. */
+  private lineHeldOf(run: string): RunSummary["lineHeld"] {
+    const h = [...this.holds.values()].filter((x) => x.run === run && x.told).sort((a, b) => a.since - b.since)[0];
+    return h ? { role: h.role, reason: h.reason, since: h.since } : null;
+  }
+
   runSummary(run: RunState): RunSummary {
     const p = this.defs.processes[run.process];
     const cur = run.current ? p?.entries.find((x) => x.id === run.current) : undefined;
@@ -2765,6 +2799,7 @@ export class Flowd {
       review: this.store.openReviews().find((r) => r.run === run.id && r.entry === run.current && r.iteration === run.iteration)?.id ?? null,
       parent: run.parent?.run ?? null, child: s?.child ?? null,
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
+      lineHeld: this.lineHeldOf(run.id),
       queue: run.status === "queued" ? this.queueOf(run) : null,
       inbox: p?.inbox ?? false,
       agents: p ? Object.fromEntries(Object.entries(p.roles).map(([n, r]) => [n, agentOf(r.spawn)])) : {},
