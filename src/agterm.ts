@@ -158,7 +158,9 @@ export function expandHome(path: string, home = homedir()): string {
 export function run(bin: string, args: string[], stdin?: string, o: { env?: NodeJS.ProcessEnv; cwd?: string; timeout?: number } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(bin, args, { timeout: 15_000, ...o }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`${basename(bin)} ${args.slice(0, 2).join(" ")}: ${String(stderr).trim() || err.message}`));
+      // asked for --json, agtermctl says what is wrong in its answer, not on stderr
+      const why = () => String(stderr).trim() || (/^\s*\{\s*"error"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(stdout)) ?? [])[1] || err!.message;
+      if (err) reject(new Error(`${basename(bin)} ${args.slice(0, 2).join(" ")}: ${why()}`));
       else resolve(String(stdout));
     });
     // the CLI may exit before it reads its stdin: the pipe's EPIPE is then no news (the exit status

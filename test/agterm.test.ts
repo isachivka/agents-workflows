@@ -25,7 +25,7 @@ case "$1 $2" in
   "window new") echo '{"ok":true,"result":{"id":"W-NEW"}}' ;;
   "session text") pick screen '➜ ~' ;;
   "session new") echo '{"ok":true,"result":{"id":"S-NEW"}}' ;;
-  "surface cursor") [ -f '${dir}/nocursor' ] && exit 4; [ -f '${dir}/undrawn' ] && { echo 'Error: surface not available: surface:S1:left' >&2; exit 1; }; echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":'$(pick col 7)'}}}' ;;
+  "surface cursor") [ -f '${dir}/nocursor' ] && exit 4; [ -f '${dir}/undrawn' ] && { echo '{"error":"surface not available: surface:S1:left","ok":false}'; exit 1; }; echo '{"ok":true,"result":{"id":"surface:S1:left","cursor":{"column":'$(pick col 7)'}}}' ;;
   "tree --json") [ -f '${dir}/tree' ] && { cat '${dir}/tree'; exit 0; }; echo '{"ok":true,"result":{"tree":{"workspaces":[{"name":"W","sessions":[{"id":"S1","name":"one","cwd":"/x","status":"active","title":"t","surfaces":[{"id":"surface:S1:right","kind":"right"},{"id":"surface:S1:left","kind":"left"}]},{"id":"S2","name":"two","cwd":"/y"},{"id":"S3","name":"three","cwd":"/z","status":"active","statusPane":"right","hasSplit":true,'"$shell"'"surfaces":[{"id":"surface:S3:left","kind":"left"},{"id":"surface:S3:right","kind":"right"}]}]}]}}}' ;;
 esac
 `);
