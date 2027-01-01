@@ -76,7 +76,7 @@ asked for in the same request come in that list's order. `all` is ignored when `
 `flow ls --status` sends the same parameter.
 
 `RunSummary`: `{id, name, label, labels, process, asleep, iteration, status, pausedBy, reason, current, currentStatus, currentKind, currentAttempt,
-waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, lineHeld, queue, finished, inbox, agents, resumable, created, updated, plan}`, where `created` and
+waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, parent, child, heldBy, lineHeld, queue, finished, returned, inbox, agents, resumable, created, updated, plan}`, where `created` and
 `updated` are ms, when the run was created and last saved, `name` what a person calls the run
 (`<title> · <label>`, else `<label> · DD.MM HH:MM`), `label` its process's `label` (else its name), `labels` that name in each language it was written in (`{en, ru}`, `null` when there is only one), `asleep` the roles `hibernate` put to sleep, `plan` lists every entry as
 `{id, kind, role, detour, waitFor, status, step, summary, summaries, do, startedAt, note, onFail, after, waitMs, sh, child}`
@@ -88,7 +88,7 @@ current entry's agent declared a wait (else `null`), `waitUntil` is when a pause
 `missing`; else `null`), `queue`
 is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `finished`
 is `{ending, at, accepted, report}` for a run that is `done`, not nested, and whose process has [`remark`](processes.md#process-keys) (`ending`: the id of
-its last `flow.run.done` event, `at` when that was, `report` the note of the agent step that finished last, or `null`; else `null`), `inbox` is true for the router's run, `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
+its last `flow.run.done` event, `at` when that was, `report` the note of the agent step that finished last, or `null`; else `null`), `returned` is `{text}`, the person's words, from a remark until the run's first agent begins on it (else `null`), `inbox` is true for the router's run, `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
 lists the roles a `restore` can bring back, `card` is `{texts, made}` (`texts`: `{goal, now, done}` under `ru` and under `en`, `done` may be `null`; `made` is ms) and `said` the end
 of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `review` the id of the
 open `flow review` the run waits on (else `null`), `parent` is the run a nested run works in (else

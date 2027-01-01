@@ -166,6 +166,8 @@ export interface RunState {
   current: string | null;
   /** when the run started (ms), for {{run.date}} */
   startedAt?: number;
+  /** sent back to work with these words, and no agent has begun on them yet */
+  returned?: { text: string };
   /** a queued run: the event that triggered it, handed to its start */
   queuedEvent?: FlowEvent;
   /** a queued run: the place in line its sessions were last told */

@@ -132,6 +132,8 @@ export interface RunSummary {
   queue: { position: number; open: number; max: number } | null;
   /** it ended and its process takes remarks (`remark:`): which ending, whether the person accepted it, the last agent's report */
   finished: { ending: number; at: number; accepted: boolean; report: string | null } | null;
+  /** sent back to work with these words, and its first agent has not begun yet */
+  returned: { text: string } | null;
   /** it takes the messages written without a run (`inbox: true`) */
   inbox: boolean;
   /** which program each role runs, as its spawn command says */
@@ -2907,6 +2909,7 @@ export class Flowd {
       lineHeld: this.lineHeldOf(run.id),
       queue: run.status === "queued" ? this.queueOf(run) : null,
       finished: this.finishedOf(run, p),
+      returned: run.returned ?? null,
       inbox: p?.inbox ?? false,
       agents: p ? Object.fromEntries(Object.entries(p.roles).map(([n, r]) => [n, agentOf(r.spawn)])) : {},
       resumable: p && p.terminal !== "zmx" ? Object.keys(p.roles).filter((r) => agentOf(p.roles[r].spawn) !== "other") : [],

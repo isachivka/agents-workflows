@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./http-helpers.ts";
-import { settle, STEP_FILES } from "./daemon-helpers.ts";
+import { settle, startFlowd, STEP_FILES } from "./daemon-helpers.ts";
 import { parseProcess } from "../src/defs.ts";
 
 const ROUTER = "description: d\ncwd: /tmp\ninbox: true\nroles: {router: {spawn: claude}}\nsteps: [{step: b, role: router}]\n";
@@ -212,6 +212,74 @@ test("an accepted task waits again after a remark and a new ending; a page with 
   assert.equal((await remark(s, "work#1", { text: "two", ending: second.ending })).status, 200);
   await back(s);
   assert.deepEqual([run(s, "work#1").vars.remark, run(s, "work#1").vars.remarks], ["two", "2"]);
+  await s.close();
+});
+
+test("a run sent back keeps the person's words until its first agent has begun, through the commands before it", async () => {
+  const s = await serve({ ...FILES, "processes/work.yaml": WORK.replace("sh: 'true'", "sh: 'sleep 0.3'") });
+  const returned = async () => (await s.call("GET", "/api/runs/work%231")).body.returned;
+  await begin(s, "work");
+  assert.equal(await returned(), null);
+  await end(s, "work#1");
+  await remark(s, "work#1", { text: "one\ntwo", ending: (await finished(s, "work#1")).ending });
+  assert.deepEqual([run(s, "work#1").current, await returned()], ["take", { text: "one\ntwo" }], "its command still runs");
+  await back(s);
+  await until(s, "the line is out", () => run(s, "work#1").entries.b.deliveredAt !== undefined);
+  assert.deepEqual(await returned(), { text: "one\ntwo" }, "the agent wakes");
+  await s.close(); // a restart in between
+  const again = await startFlowd(s.home, { agterm: s.agterm });
+  assert.deepEqual(again.f.runSummary(again.f.store.getRun("work#1")!).returned, { text: "one\ntwo" });
+  await again.f.close();
+});
+
+test("the words go with the first agent's turn or its step's end, and do not come back", async () => {
+  for (const how of ["turn", "report", "skip"]) {
+    const s = await serve(FILES);
+    const returned = async () => (await s.call("GET", "/api/runs/work%231")).body.returned;
+    const turn = (status: string) => s.f.submit({ type: "agterm.status", data: { session: run(s, "work#1").roles.dev, status }, source: "agterm" });
+    await begin(s, "work");
+    await end(s, "work#1");
+    await remark(s, "work#1", { text: "again", ending: (await finished(s, "work#1")).ending });
+    await back(s);
+    await until(s, "the line is out", () => run(s, "work#1").entries.b.deliveredAt !== undefined);
+    assert.deepEqual(await returned(), { text: "again" }, how);
+    if (how === "turn") {
+      await turn("active");
+      assert.equal(await returned(), null);
+      await turn("completed"); // without a report: a reminder is typed, and the agent is waited for anew
+      for (let i = 0; i < 4; i++) { await later(s); await s.f.tickNow(); }
+      assert.ok(run(s, "work#1").entries.b.reminded > 0);
+      assert.equal(await returned(), null);
+    }
+    if (how === "skip") assert.equal((await s.call("POST", "/api/runs/work%231/entries/b/skip", { note: "no" })).status, 200);
+    else await report(s, "work#1", "b");
+    await until(s, "the next agent step", () => run(s, "work#1").current === "c");
+    assert.equal(await returned(), null, `${how}: not on the second step`);
+    assert.equal(run(s, "work#1").vars.remark, "again");
+    await s.close();
+  }
+});
+
+test("a run sent back that has to wait for a hold or an event keeps the words until its agent begins", async () => {
+  const gate = WORK.replace("after: {goto: b}}", "after: {goto: gate}}\n  - {id: gate, wait_for: signal.go, detour: true, after: {goto: desk}}\n  - {id: desk, step: b, role: dev, hold: desk, detour: true, after: {goto: c}}");
+  const s = await serve({ ...FILES, "processes/work.yaml": gate, "processes/plain.yaml": PLAIN.replace("role: dev}", "role: dev, hold: desk}") });
+  const sum = async () => (await s.call("GET", "/api/runs/work%231")).body;
+  await begin(s, "work");
+  await end(s, "work#1");
+  await begin(s, "plain");
+  await remark(s, "work#1", { text: "again", ending: (await finished(s, "work#1")).ending });
+  await until(s, "at the gate", () => run(s, "work#1").current === "gate");
+  let now = await sum();
+  assert.deepEqual([now.waitingOn, now.returned], ["signal.go", { text: "again" }]);
+  await s.f.submit({ type: "signal.go", data: {}, source: "cli" });
+  await until(s, "at the desk", () => run(s, "work#1").current === "desk");
+  now = await sum();
+  assert.deepEqual([now.heldBy, now.returned], [{ hold: "desk", run: "plain#1" }, { text: "again" }]);
+  await report(s, "plain#1", "b");
+  await until(s, "the line is out", () => run(s, "work#1").entries.desk.deliveredAt !== undefined);
+  assert.deepEqual((await sum()).returned, { text: "again" });
+  await s.f.submit({ type: "agterm.status", data: { session: run(s, "work#1").roles.dev, status: "active" }, source: "agterm" });
+  assert.equal((await sum()).returned, null);
   await s.close();
 });
 

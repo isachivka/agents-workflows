@@ -141,6 +141,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
     case "stop": {
       if (run.current && run.entries[run.current]?.status === "waiting") actions.push({ kind: "unwatch", entry: run.current });
       run.status = "stopped";
+      delete run.returned;
       return done();
     }
     case "pause":
@@ -342,6 +343,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
   function finish(id: string, outcome: Outcome, info: { note?: string; evidence?: string; by: string }): void {
     const e = byId(id)!;
     const s = st(id);
+    if (e.kind === "agent" || e.kind === "inner") delete run.returned;
     if (s.status === "waiting") actions.push({ kind: "unwatch", entry: id });
     s.status = outcome;
     s.by = info.by;
@@ -381,6 +383,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
   }
 
   function endIteration(): void {
+    delete run.returned;
     if (!p!.repeat) {
       run.status = "done";
       run.current = null;
@@ -444,6 +447,8 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
         run.entries[id] = { ...blankEntry(), attempts: old.attempts, failures: input.remark ? 0 : old.failures, woke: old.woke };
       }
       // the number tells a second remark with the same words from this one's entry run again
+      delete run.returned;
+      if (input.remark) run.returned = { text: input.remark.text };
       if (input.remark) Object.assign(run.vars, { remark: input.remark.text, note: input.remark.note, remarks: String((Number(run.vars.remarks) || 0) + 1) });
       run.current = null;
       emit("flow.run.reopened", { entry: input.entry, note: input.note ?? "" });
@@ -520,6 +525,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
       s.status = "skipped";
       s.note = input.note;
       s.by = "human";
+      if (cur!.kind === "agent" || cur!.kind === "inner") delete run.returned;
       resume();
       advance(curId);
       return done();
@@ -591,6 +597,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
       if (input.status === "active") {
         if (s.wait?.parked) s.wait = undefined; // the agent's next turn began: the wait is used up
         s.sawActive = true;
+        delete run.returned;
         s.remindAt = undefined;
         s.startBy = undefined;
         if (run.startBlocked === cur!.id) resume(); // the prompt that held it was answered
