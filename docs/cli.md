@@ -386,17 +386,34 @@ flow sidebar
 ```
 
 Makes this UI the first row of agterm's sidebar, above every workspace: a row named `flows` that shows the page with no
-login. The row is the router's own session (the process with [`inbox: true`](processes.md)): it is moved there as it runs,
-never closed or restarted, and the page lies over its pane, so its messages still reach it. Close the page (⌘W) to see the
-router; run the command to get the page back.
+login. The row is a session of its own in which nothing runs. From then on flowd sets its dot, within a few seconds:
+
+| The dot | Means | Goes out |
+|---|---|---|
+| `blocked` | a run waits for you, whatever its process, one the page's filter hides too | when no run waits for you |
+| `completed` | a task ended (a run of a process with [`remark`](processes.md#process-keys), not a nested one) and nothing waits for you | when you open the row, or accept the task |
+| none | neither | |
+
+A task that ends while you are on the row lights it until you leave it.
+
+The router's session (the process with [`inbox: true`](processes.md)) is hidden from the sidebar, as its turns ask nothing of
+you. It runs on as it was, never closed or restarted, and shows by itself while it waits for an answer in its terminal. To see
+it, pick it under **Navigate ▸ Snoozed**, or press its terminal button on the page. Opening it ends the hiding, and so does a
+router that came back in a new session: run the command again. If the router waits for an answer already, the command
+leaves it in the sidebar and says so: answer it, then run the command again. With agterm's auto-follow on, a `blocked` dot
+takes you to the row, as it does for any session.
+
+The first run after an older flows, where the page lay over the router's own session, moves the page to the new row and gives
+the router its name back.
 
 The page has no strip of agterm's over it: only such a page, served from this machine, is given the files dropped on it, and
-dropping a file on a message field needs that. A page opened by an older flows stays as it was: close it and run the
-command again. With `FLOWD_URL` on another machine the strip is there and dropped files are not taken.
+dropping a file on a message field needs that. With `FLOWD_URL` on another machine the strip is there and dropped files are
+not taken.
 
 It waits up to a minute for flowd, then changes only what is not in place, so it can be run at any time. Moved down, renamed
 or closed, the row stays so until the next run. It exits 1 and says why when there is no router yet (it starts with the
-first message on the home screen), when something else is open over its pane, or when the page does not load.
+first message on the home screen), when the router or the new row is not in the agterm that flowd works with, when
+something else is open over the row, or when the page does not load.
 
 agterm does not keep the page across a relaunch. To have it come back by itself, add this line to
 `~/.config/agterm/hooks.conf` and run `agtermctl hooks reload`; `flow install` neither adds nor removes it:
@@ -404,9 +421,6 @@ agterm does not keep the page across a relaunch. To have it come back by itself,
 ```
 on app.launched zsh -lc '$HOME/.local/bin/flow sidebar'
 ```
-
-Closing the row itself closes the router. flowd brings it back with the same conversation on your next message, in its
-process's workspace; `flow sidebar` moves it up again.
 
 ### `flow install`
 

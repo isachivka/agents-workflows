@@ -55,7 +55,8 @@ const HELP = `flow — drive flows from an agent session or a terminal
   flow check [name]                      validate FLOWS_HOME offline (all, or one process or step)
   flow done|failed --human --run ID --step ID
                                          close a step from your own terminal
-  flow sidebar                           agterm's first row: this UI, over the router's session; repeat it from a hook
+  flow sidebar                           agterm's first row: this UI, its dot lit when you are needed;
+                                         the router's session is hidden; repeat it from a hook
   flow install                           launchd agent, agterm and Claude hooks, skills, PATH link
   flow daemon                            run flowd in the foreground
 
@@ -362,15 +363,17 @@ export async function main(argv: string[]): Promise<number> {
       }
       case "sidebar": {
         await flowdUp(); // still down: the call below says so
-        const router = (await call("GET", "/api/runs")).find((r: any) => r.inbox && Object.values(r.roles ?? {}).some(Boolean));
-        if (!router) throw new CliError("there is no router to put the page over yet: it starts with the first message on the home screen; then run flow sidebar");
+        const { row, router } = await call("GET", "/api/sidebar");
+        if (!router) throw new CliError("there is no router yet: it starts with the first message on the home screen; then run flow sidebar");
         const { pinPage } = await import("./agterm.ts");
+        let left: "hidden" | "asking";
         try {
-          await pinPage(Object.values(router.roles).find(Boolean) as string, BASE, { socket: process.env.AGT_SOCKET || process.env.AGTERM_SOCKET || undefined });
+          left = await pinPage(router, BASE, { row, adopt: (made) => call("POST", "/api/sidebar", { session: made }), socket: process.env.AGT_SOCKET || process.env.AGTERM_SOCKET || undefined });
         } catch (e) {
           throw new CliError(e instanceof Error ? e.message : String(e));
         }
         out("flows is the first row in agterm");
+        if (left === "asking") out("the router waits for your answer in its terminal, so it stays in the sidebar: answer it, then run flow sidebar again");
         return 0;
       }
       case "install": {

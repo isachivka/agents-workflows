@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fakeSidebar, sidebarProgram, type FakeState } from "./sidebar-helpers.ts";
 import { pinPage, realAgterm, shq, agentLine, expandHome } from "../src/agterm.ts";
 
 function fakeAgtermctl() {
@@ -506,95 +507,121 @@ test("a banner goes to the session, a split pane's to its session; only a repeat
   await assert.rejects(banner("echo 'no such session' >&2; exit 1").a.notify!("S1", { title: "t", body: "b", sound: false }), /no such session/);
 });
 
-/** An agtermctl whose tree the test writes: the n-th read answers the n-th tree, the last one from then on. */
-function fakeSidebar(...trees: unknown[][]) {
-  const dir = mkdtempSync(join(tmpdir(), "flows-sidebar-")), log = join(dir, "log"), bin = join(dir, "agtermctl");
-  trees.forEach((workspaces, i) => writeFileSync(join(dir, `tree.${i + 1}`), JSON.stringify({ result: { tree: { workspaces } } })));
-  writeFileSync(bin, `#!/bin/sh
-for a in "$@"; do printf '[%s]' "$a" >> '${log}'; done; echo >> '${log}'
-case "$1" in
-  window) echo '{"result":{"windows":[{"id":"W0","name":"shut","open":false},{"id":"W1","name":"main","open":true}]}}' ;;
-  tree) n=$(cat '${dir}/n' 2>/dev/null || echo 0); [ $n -lt ${trees.length} ] && n=$((n+1)); echo $n > '${dir}/n'; cat '${dir}/tree.'$n ;;
-  *) [ -n "$FAKE_FAIL" ] && { echo boom >&2; exit 3; }; echo '{"ok":true}' ;;
-esac
-`);
-  chmodSync(bin, 0o755);
-  const pin = (waitMs = 10_000, url = "http://127.0.0.1:7420") => pinPage("R", url, { bin, socket: "/s k", pollMs: 1, waitMs });
-  const all = () => readFileSync(log, "utf8").trim().split("\n");
-  /** what changed something, without the socket and the window every call carries */
-  const acts = () => all().filter((l) => !/^\[(window|tree)\]/.test(l)).map((l) => l.replace("[--target][R][--window][W1][--socket][/s k]", ""));
-  return { pin, all, acts };
-}
-const PAGE = { pane: "left", url: "http://127.0.0.1:7420/", state: "loaded" };
-const row = (o: object = {}) => ({ id: "R", name: "flows", htmlOverlays: [PAGE], paneOverlays: ["left"], ...o });
-const top = (...sessions: object[]) => ({ id: "ROOT", name: "", sessions });
-const space = (...sessions: object[]) => ({ id: "WS", name: "Tasks", sessions });
+const URL_ = "http://127.0.0.1:7420/";
+const PAGE = { pane: "left", url: URL_, states: ["loaded"] };
+const over = { htmlOverlays: [PAGE], paneOverlays: ["left"] };
 const HUB = { id: "HUB", name: "hub" };
-const OPEN = "[session][overlay][open][--url][http://127.0.0.1:7420/][--pane][left][--js][--persistent][--chromeless][--file-drops]";
+const HIDDEN = { snoozeEffectiveUntil: 4_102_444_800, snoozeWake: "while-blocked" };
+const SNOOZE = 'call session.snooze --target R --args {"until":4102444800,"wake":"while-blocked"}';
+const OPEN = `session overlay open --url ${URL_} --pane left --js --persistent --chromeless --file-drops --target NEW`;
+const top = (...sessions: object[]) => ({ name: "", sessions });
+const space = (...sessions: object[]) => ({ name: "Tasks", sessions });
+/** pinPage against a fake agterm in this state; `adopted` is what flowd was told */
+function sidebar(state: FakeState, row: string | null = null, o: { url?: string; waitMs?: number; adopt?: () => Promise<void> } = {}) {
+  const f = fakeSidebar(state), adopted: string[] = [];
+  const pin = (known = row) => pinPage({ session: "R", name: "Router" }, o.url ?? "http://127.0.0.1:7420",
+    { row: known, adopt: o.adopt ?? (async (id) => { adopted.push(id); }), ctl: f.ctl, socket: "/s k", pollMs: 1, waitMs: o.waitMs ?? 10_000 });
+  return { ...f, pin, adopted };
+}
 
-test("pinPage takes a session out of its workspace to the top, names it and opens the page over its pane", async () => {
-  const f = fakeSidebar([space({ id: "A" }, { id: "R", name: "Router" }), top(HUB)], [space({ id: "A" }), top(row(), HUB)]);
-  await f.pin();
-  assert.deepEqual(f.acts(), ["[session][move][--before][HUB]", "[session][rename][flows]", OPEN]);
-  assert.ok(f.all().every((l) => l.endsWith("[--socket][/s k]")), "every call goes to the agterm that asked");
+test("pinPage makes a row of its own, first, with the page over it, and hides the router", async () => {
+  const f = sidebar({ spaces: [top(HUB), space({ id: "A" }, { id: "R", name: "Router" })] });
+  assert.equal(await f.pin(), "hidden");
+  assert.deepEqual(f.acts(), ["session new", "session move --before HUB --target NEW", OPEN, SNOOZE]);
+  assert.deepEqual(f.adopted, ["NEW"]);
+  assert.ok(f.all().every((a) => a.slice(-2).join() === "--socket,/s k"), "every call goes to the agterm that asked");
+  const made = f.all().find((a) => a[1] === "new")!;
+  assert.deepEqual(made.slice(2, 9), ["--window", "W1", "--workspace", "root", "--no-select", "--name", "flows"]);
+});
+
+test("pinPage takes an older flows' page off the router, which keeps its session, and the person stays on the page", async () => {
+  const f = sidebar({ spaces: [top({ id: "R", name: "flows", active: true, ...over }, HUB)] });
+  assert.equal(await f.pin(), "hidden");
+  assert.deepEqual(f.acts(), ["session new", "session move --before R --target NEW", OPEN,
+    "session select --target NEW", "session overlay close --pane left --target R", "session rename Router --target R", SNOOZE]);
+  const { name, htmlOverlays } = f.session("R");
+  assert.deepEqual([name, htmlOverlays, f.session("NEW").active], ["Router", undefined, true]);
+});
+
+test("pinPage changes nothing when all is in place, and puts back only what is not", async () => {
+  const all = (row: object = {}, router: object = {}) => ({ spaces: [top({ id: "ROW", name: "flows", ...over, ...row }, HUB), space({ id: "R", name: "Router", ...HIDDEN, ...router })] });
+  const still = sidebar(all(), "ROW");
+  assert.equal(await still.pin(), "hidden");
+  assert.deepEqual([still.acts(), still.adopted], [[], []]);
+  const hidden = sidebar(all({ hiddenOverlays: ["left"], name: "x" }), "ROW");
+  await hidden.pin();
+  assert.deepEqual(hidden.acts(), ["session rename flows --target ROW", "session overlay show --pane left --target ROW"]);
+  // agterm starts without the page; the router was opened, which ends its snooze
+  const fresh = sidebar(all({ htmlOverlays: [], paneOverlays: [] }, { snoozeEffectiveUntil: undefined, snoozeWake: undefined }), "ROW");
+  await fresh.pin();
+  assert.deepEqual(fresh.acts(), [OPEN.replace("NEW", "ROW"), SNOOZE]);
+  const closed = sidebar({ spaces: [top(HUB), space({ id: "R", name: "Router", ...HIDDEN })] }, "ROW");
+  await closed.pin();
+  assert.deepEqual([closed.acts(), closed.adopted], [["session new", "session move --before HUB --target NEW", OPEN], ["NEW"]]);
 });
 
 test("pinPage asks for dropped files only where agterm gives them: a page served from this machine", async () => {
   const url = "http://192.168.1.20:7420/";
-  const f = fakeSidebar([top({ id: "R", name: "flows" })], [top(row({ htmlOverlays: [{ ...PAGE, url }] }))]);
-  await f.pin(10_000, url);
-  assert.deepEqual(f.acts(), [`[session][overlay][open][--url][${url}][--pane][left][--js][--persistent]`]);
-});
-
-test("pinPage: not the first top-level session, and none there yet", async () => {
-  const second = fakeSidebar([top(HUB, row())]);
-  await second.pin();
-  assert.deepEqual(second.acts(), ["[session][move][--before][HUB]"]);
-  for (const spaces of [[space(row())], [space(row()), top()]]) {
-    const none = fakeSidebar(spaces);
-    await none.pin();
-    assert.deepEqual(none.acts(), ["[session][move][root]"]);
-  }
-});
-
-test("pinPage changes nothing when all is in place", async () => {
-  const f = fakeSidebar([space({ id: "A" }), top(row(), HUB)]);
+  const f = sidebar({ spaces: [top(), space({ id: "R", name: "Router" })] }, null, { url });
   await f.pin();
-  assert.deepEqual(f.acts(), []);
+  assert.ok(f.acts().includes(`session overlay open --url ${url} --pane left --js --persistent --target NEW`), f.acts().join("\n"));
 });
 
-test("pinPage shows a hidden page, and leaves something else in its place alone", async () => {
-  const hidden = fakeSidebar([top(row({ hiddenOverlays: ["left"] }))], [top(row())]);
-  await hidden.pin();
-  assert.deepEqual(hidden.acts(), ["[session][overlay][show][--pane][left]"]);
-  for (const other of [{ htmlOverlays: [{ ...PAGE, url: "http://localhost:3000/" }] }, { htmlOverlays: [] }, { htmlOverlays: [], paneOverlays: [], overlay: true }]) {
-    const taken = fakeSidebar([top(row(other))]);
+test("pinPage never hides a question of the router's: asked before, on a repeat, or as it is being hidden", async () => {
+  const before = sidebar({ spaces: [top({ id: "R", name: "flows", status: "blocked", ...over })] });
+  assert.equal(await before.pin(), "asking");
+  assert.deepEqual([before.acts().at(-1), before.session("R").snoozeEffectiveUntil], ["session rename Router --target R", undefined]);
+  const again = sidebar({ spaces: [top({ id: "ROW", name: "flows", ...over }), space({ id: "R", name: "Router", status: "blocked", active: true, ...HIDDEN, snoozeShowing: true })] }, "ROW");
+  assert.equal(await again.pin(), "hidden");
+  assert.deepEqual([again.acts(), again.session("R").snoozeShowing, again.session("R").active], [[], true, true], "whoever is answering is left there");
+  const between = sidebar({ spaces: [top({ id: "ROW", name: "flows", ...over }), space({ id: "R", name: "Router" })], afterSnooze: { status: "blocked" } }, "ROW");
+  assert.equal(await between.pin(), "asking");
+  assert.deepEqual([between.acts(), between.session("R").snoozeEffectiveUntil], [[SNOOZE, "session unsnooze --target R"], undefined]);
+});
+
+test("pinPage leaves something else over its row alone, and the router in sight when it fails", async () => {
+  for (const other of [{ htmlOverlays: [{ ...PAGE, url: "http://localhost:3000/" }], paneOverlays: ["left"] }, { paneOverlays: ["left"] }, { overlay: true }]) {
+    const taken = sidebar({ spaces: [top({ id: "ROW", name: "flows", ...other }), space({ id: "R" })] }, "ROW");
     await assert.rejects(taken.pin(), /something else is open over the flows row: close it/);
     assert.deepEqual(taken.acts(), []);
   }
-});
-
-test("pinPage waits for the page, reloads a failed one once, then says so", async () => {
-  const at = (state: string) => [top(row({ htmlOverlays: [{ ...PAGE, state, error: state === "failed" ? "refused" : undefined }] }))];
-  const again = fakeSidebar(at("loading"), at("loading"), at("failed"), at("loading"), at("loaded"));
+  const again = sidebar({ spaces: [top(), space({ id: "R" })], page: ["loading", "failed", "loading", "loaded"] });
   await again.pin();
-  assert.deepEqual(again.acts(), ["[session][overlay][reload][--pane][left]"]);
-  const dead = fakeSidebar(at("failed"));
-  await assert.rejects(dead.pin(), /the flows page did not load: refused/);
-  assert.equal(dead.acts().length, 1);
-  await assert.rejects(fakeSidebar(at("loading")).pin(1), /the flows page did not load: still loading/);
+  assert.equal(again.acts().filter((a) => a.startsWith("session overlay reload")).length, 1);
+  for (const [page, why] of [["failed", /the flows page did not load: refused/], ["loading", /the flows page did not load: /]] as const) {
+    const dead = sidebar({ spaces: [top(), space({ id: "R" })], page: [page] }, null, { waitMs: page === "loading" ? 1 : 10_000 });
+    await assert.rejects(dead.pin(), why);
+    assert.equal(dead.session("R").snoozeEffectiveUntil, undefined);
+  }
 });
 
-test("pinPage never makes a session: one that is gone, or an agtermctl that fails, is an error", async () => {
-  const gone = fakeSidebar([top(HUB)]);
-  await assert.rejects(gone.pin(), /the router's session R is not open in agterm/);
-  assert.deepEqual(gone.acts(), []);
-  process.env.FAKE_FAIL = "1";
-  try {
-    await assert.rejects(fakeSidebar([top(HUB, row())]).pin(), /agtermctl session move: boom/);
-  } finally {
-    delete process.env.FAKE_FAIL;
-  }
+test("pinPage makes no row where the router is not, and closes one flowd does not take", async () => {
+  const elsewhere = sidebar({ spaces: [top(HUB)] });
+  await assert.rejects(elsewhere.pin(), /the router's session R is not open in agterm/);
+  assert.deepEqual([elsewhere.acts(), elsewhere.adopted], [[], []]);
+  const refused = sidebar({ spaces: [top(), space({ id: "R" })] }, null, { adopt: async () => { throw new Error("flowd sees no session NEW in its agterm"); } });
+  await assert.rejects(refused.pin(), /flowd sees no session NEW/);
+  assert.deepEqual(refused.acts(), ["session new", "session close --target NEW"]);
+  await assert.rejects(sidebar({ spaces: [top(HUB), space({ id: "R" })], fail: ["session move"] }).pin(), /boom/);
+});
+
+test("pinPage never closes, restarts or types into the router", async () => {
+  const f = sidebar({ spaces: [top({ id: "R", name: "flows", ...over })] });
+  await f.pin();
+  await f.pin("NEW");
+  const on = f.all().filter((a) => a[a.indexOf("--target") + 1] === "R").map((a) => a.slice(0, 2).join(" "));
+  assert.deepEqual([...new Set(on)], ["session overlay", "session rename", "call session.snooze"]);
+  assert.ok(f.all().every((a) => !["close", "restart", "type"].includes(a[1])));
+});
+
+test("the row's dot, and when the person was last on it", async () => {
+  const f = fakeAgtermctl();
+  f.set("tree", JSON.stringify({ result: { tree: { workspaces: [top({ id: "ROW", name: "flows", status: "blocked", lastSelectedAt: 12.5 }, { id: "B" })] } } }));
+  const [row, other] = await realAgterm(f.bin).tree();
+  assert.deepEqual([row.status, row.lastSelected, other.lastSelected], ["blocked", 12_500, undefined]);
+  const g = sidebarProgram({ spaces: [top({ id: "ROW" })] });
+  for (const s of ["blocked", "completed", "idle"] as const) await realAgterm(g.bin).setStatus!("ROW", s);
+  assert.deepEqual(g.acts(), ["session status blocked --target ROW", "session status completed --auto-reset --target ROW", "session status idle --target ROW"]);
 });
 
 test("userInput: a page over the left pane holds no line, one over the whole session does", async () => {

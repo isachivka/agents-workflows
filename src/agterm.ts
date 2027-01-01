@@ -488,16 +488,33 @@ export function realAgterm(
 
 /** The name of the row `pinPage` keeps. */
 const ROW = "flows";
+/** What its session runs: nothing, until the row is closed. Seen only when the page over it is. */
+const IDLE = `/bin/sh -c ${shq("trap '' INT; echo 'The flows page lies here. To bring it back: flow sidebar'; exec tail -f /dev/null")}`;
+/** 2100-01-01, in seconds: agterm's snooze needs an end */
+const NEVER = 4_102_444_800;
+
+export interface PinOpts {
+  /** the row an earlier call made */
+  row: string | null;
+  /** tells flowd of a row just made; a rejection closes it again */
+  adopt: (session: string) => Promise<void>;
+  /** runs agtermctl; the real one unless given */
+  ctl?: (args: string[]) => Promise<string>;
+  /** the agterm to act on; agtermctl reads no variable for it and would take the default one */
+  socket?: string;
+  pollMs?: number; waitMs?: number;
+}
 
 /**
- * Makes an open session the first row of agterm's sidebar, named `flows`, with `url` shown over its left pane.
- * What runs in the session goes on: it is never closed or restarted, and no session is made. Safe to repeat.
- * `socket`: the agterm to act on; agtermctl reads no variable for it and would take the default one.
+ * Keeps a row named `flows` first in agterm's sidebar, a session of its own in which nothing works, with `url` over
+ * it, and hides the router's session, which is never closed, restarted or typed into. Safe to repeat.
+ * "asking": the router waits for an answer in its terminal, so it was left in the sidebar.
  */
-export async function pinPage(session: string, url: string, o: { bin?: string; socket?: string; pollMs?: number; waitMs?: number } = {}): Promise<void> {
-  const ctl = (...args: string[]) => run(o.bin ?? (process.env.FLOWS_AGTERMCTL || "agtermctl"), [...args, ...(o.socket ? ["--socket", o.socket] : [])]);
+export async function pinPage(router: { session: string; name: string }, url: string, o: PinOpts): Promise<"hidden" | "asking"> {
+  const exec = o.ctl ?? ((args) => run(process.env.FLOWS_AGTERMCTL || "agtermctl", args));
+  const ctl = (...args: string[]) => exec([...args, ...(o.socket ? ["--socket", o.socket] : [])]);
   const href = new URL(url).href;
-  const look = async () => {
+  const look = async (session: string) => {
     const windows: { id: string; open: boolean }[] = JSON.parse(await ctl("window", "list", "--json"))?.result?.windows ?? [];
     for (const w of windows.filter((x) => x.open)) {
       const spaces: { name?: string; sessions?: any[] }[] = JSON.parse(await ctl("tree", "--json", "--window", w.id))?.result?.tree?.workspaces ?? [];
@@ -505,11 +522,32 @@ export async function pinPage(session: string, url: string, o: { bin?: string; s
       // the top-level sessions are the one container without a name
       if (row) return { window: w.id, row, first: spaces.find((s) => !s.name)?.sessions?.[0]?.id as string | undefined };
     }
-    throw new Error(`the router's session ${session} is not open in agterm`);
+    return null;
   };
   const pageOf = (row: any) => (row.htmlOverlays ?? []).find((p: any) => p.pane === "left" && p.url && new URL(p.url).href === href);
+  const routerNow = async () => {
+    const at = await look(router.session);
+    if (!at) throw new Error(`the router's session ${router.session} is not open in agterm`);
+    return at;
+  };
 
-  const { window, row, first } = await look();
+  // first of all: a row belongs in the agterm where the router is, which is flowd's
+  const { window: home } = await routerNow();
+  let at = o.row ? await look(o.row) : null;
+  if (!at) {
+    const made = JSON.parse(await ctl("session", "new", "--window", home, "--workspace", "root", "--no-select", "--name", ROW, "--command", IDLE, "--json"))?.result?.id;
+    if (typeof made !== "string") throw new Error(`agtermctl session new: no id for the ${ROW} row`);
+    try {
+      await o.adopt(made);
+      at = await look(made);
+      if (!at) throw new Error(`the ${ROW} row was closed as it was made`);
+    } catch (e) {
+      await ctl("session", "close", "--target", made).catch(() => {});
+      throw e;
+    }
+  }
+  const { window, row, first } = at;
+  const session: string = row.id;
   const act = (...args: string[]) => ctl(...args, "--target", session, "--window", window);
   const page = pageOf(row);
   if (!page && (row.overlay || (row.paneOverlays ?? []).includes("left"))) throw new Error(`something else is open over the ${ROW} row: close it, then run flow sidebar`);
@@ -523,8 +561,8 @@ export async function pinPage(session: string, url: string, o: { bin?: string; s
   // an open that succeeded says only that agterm took the page
   let reloaded = false;
   for (let until = Date.now() + (o.waitMs ?? 30_000); ;) {
-    const now = pageOf((await look()).row);
-    if (now?.state === "loaded") return;
+    const now = pageOf((await look(session))?.row ?? {});
+    if (now?.state === "loaded") break;
     if (now?.state === "failed" && !reloaded) {
       reloaded = true;
       await act("session", "overlay", "reload", "--pane", "left");
@@ -534,4 +572,23 @@ export async function pinPage(session: string, url: string, o: { bin?: string; s
     }
     await new Promise((r) => setTimeout(r, o.pollMs ?? 200));
   }
+
+  // the router last: a failure above leaves it where it can be seen
+  const was = await routerNow();
+  const onRouter = (...args: string[]) => ctl(...args, "--target", router.session, "--window", was.window);
+  // an older flows put the page over the router itself; whoever looks at it there goes on looking at the page
+  if (pageOf(was.row)) {
+    if (was.row.active) await act("session", "select");
+    await onRouter("session", "overlay", "close", "--pane", "left");
+  }
+  if (was.row.name === ROW) await onRouter("session", "rename", router.name);
+  // hidden already: a new snooze would also hide a question the router shows now
+  if (was.row.snoozeEffectiveUntil === NEVER && was.row.snoozeWake === "while-blocked") return "hidden";
+  if ((await routerNow()).row.status === "blocked") return "asking"; // agterm shows a hidden session only as it becomes blocked
+  const done = JSON.parse(await ctl("call", "session.snooze", "--target", router.session, "--args", JSON.stringify({ until: NEVER, wake: "while-blocked" })));
+  if (done?.ok === false) throw new Error(`agtermctl session.snooze: ${done.error ?? "refused"}`);
+  const { row: after } = await routerNow();
+  if (after.status !== "blocked" || after.snoozeShowing) return "hidden";
+  await onRouter("session", "unsnooze"); // it asked in between
+  return "asking";
 }
