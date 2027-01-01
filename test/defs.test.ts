@@ -229,6 +229,17 @@ test("workspace and label on the process and name on a role", () => {
     ["label must be a few words, or a name in each language: {en: …, ru: …}", "workspace must be a name", "window must be a name", "role pm: name must be a string"]);
 });
 
+test("a description in two languages: the first one is the text outside the UI", () => {
+  const of = (description: string) => parseProcess("p", `description: ${description}\ncwd: /tmp\nroles: {pm: {spawn: c}}\nsteps:\n  - {step: pick, role: pm}\n`, ctx);
+  const p = of('{ru: " Ищет ошибки ", en: Finds errors}');
+  assert.deepEqual([p.description, p.descriptions], ["Ищет ошибки", { ru: "Ищет ошибки", en: "Finds errors" }]);
+  assert.deepEqual([of("{en: Finds errors}").description, of(" Finds errors ").description, of("Finds errors").descriptions], ["Finds errors", "Finds errors", undefined]);
+  for (const bad of ["{}", "{de: Fehler}", '{en: ""}', "{en: 3}", "[Errors]", "3"]) {
+    assert.deepEqual(errorsOf(() => of(bad)), ["description must be a line, or one in each language: {en: …, ru: …}"], bad);
+  }
+  for (const none of ["", '" "']) assert.deepEqual(errorsOf(() => of(none)), ["description is required"], none);
+});
+
 test("a label in two languages: the first one is the name outside the UI", () => {
   const of = (label: string) => parseProcess("p", `description: d\ncwd: /tmp\nlabel: ${label}\nroles: {pm: {spawn: c}}\nsteps:\n  - {step: pick, role: pm}\n`, ctx);
   const p = of('{ru: " Ошибки ", en: Errors}');

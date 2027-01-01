@@ -114,6 +114,14 @@ const SESSION_ACTIONS = new Set(["clear", "compact", "type"]);
 
 const knownEvent = (type: string, ctx: DefCtx) => ctx.eventTypes.has(type) || /^signal\.[a-z0-9.-]+$/.test(type);
 
+/** A text, or one in each of the UI's languages: then the first one written is the text everywhere else. */
+function inLanguages(v: unknown): { text: string; all?: Record<string, string> } | null {
+  if (typeof v === "string") return v.trim() ? { text: v.trim() } : null;
+  const all = isObj(v) ? Object.entries(v).map(([lang, x]): [string, string] => [lang, typeof x === "string" ? x.trim() : ""]) : [];
+  if (!all.length || all.some(([lang, x]) => !LANGS.includes(lang) || !x)) return null;
+  return { text: all[0][1], all: Object.fromEntries(all) };
+}
+
 export function parseProcess(name: string, text: string, ctx: DefCtx, source = ""): Process {
   const errors: string[] = [];
   const err = (m: string) => { errors.push(m); };
@@ -127,8 +135,8 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
   if (!isObj(raw)) throw new DefError(["a process file must be a YAML mapping"]);
   for (const k of Object.keys(raw)) if (!PROCESS_KEYS.has(k)) err(`unknown key ${k}`);
 
-  const description = typeof raw.description === "string" ? raw.description.trim() : "";
-  if (!description) err("description is required");
+  const description = inLanguages(raw.description);
+  if (!description) err(raw.description == null || typeof raw.description === "string" ? "description is required" : "description must be a line, or one in each language: {en: …, ru: …}");
   const cwd = typeof raw.cwd === "string" ? raw.cwd.trim() : "";
   if (!cwd) err("cwd is required");
   const repeat = raw.repeat ?? false;
@@ -156,11 +164,8 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
   const maxRuns = raw.max_runs ?? (maxWorking === undefined ? 1 : Infinity);
   if (raw.max_runs !== undefined && (!Number.isInteger(maxRuns) || (maxRuns as number) < 1)) err("max_runs must be an integer >= 1");
 
-  const words = (v: unknown): v is string => typeof v === "string" && Boolean(v.trim());
-  const byLang = isObj(raw.label) ? Object.entries(raw.label) : [];
-  if (raw.label !== undefined && !words(raw.label) && !(byLang.length && byLang.every(([lang, v]) => LANGS.includes(lang) && words(v)))) {
-    err("label must be a few words, or a name in each language: {en: …, ru: …}");
-  }
+  const label = inLanguages(raw.label);
+  if (raw.label !== undefined && !label) err("label must be a few words, or a name in each language: {en: …, ru: …}");
   if (raw.workspace !== undefined && (typeof raw.workspace !== "string" || !raw.workspace.trim())) err("workspace must be a name");
   if (raw.window !== undefined && (typeof raw.window !== "string" || !raw.window.trim())) err("window must be a name");
   const terminal = raw.terminal ?? "agterm";
@@ -382,8 +387,8 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
   if (raw.talk !== undefined && (typeof raw.talk !== "string" || !roles[raw.talk])) err("talk must name one of the process's roles");
   if (raw.remark !== undefined && (typeof raw.remark !== "string" || !ids.has(raw.remark))) err("remark must name one of the process's entries");
   if (errors.length) throw new DefError(errors);
-  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(typeof raw.remark === "string" ? { remark: raw.remark } : {}), ...(words(raw.label) ? { label: raw.label.trim() } : {}),
-    ...(byLang.length ? { label: String(byLang[0][1]).trim(), labels: Object.fromEntries(byLang.map(([lang, v]) => [lang, String(v).trim()])) } : {}), description, cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
+  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(typeof raw.remark === "string" ? { remark: raw.remark } : {}), ...(label ? { label: label.text } : {}), ...(label?.all ? { labels: label.all } : {}),
+    description: description!.text, ...(description!.all ? { descriptions: description!.all } : {}), cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
     ...(maxWorking !== undefined ? { maxWorking: maxWorking as number } : {}),
     ...(hibernateMs !== undefined ? { hibernateMs } : {}),
     ...(raw.respawn_lost === true ? { respawnLost: true } : {}),

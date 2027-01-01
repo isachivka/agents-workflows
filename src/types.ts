@@ -54,6 +54,8 @@ export interface Process {
   /** the same in each language it was written in; `label` is the first of them */
   labels?: Record<string, string>;
   description: string;
+  /** the same in each language it was written in; `description` is the first of them */
+  descriptions?: Record<string, string>;
   cwd: string;
   repeat: boolean;
   /** open runs at once; Infinity when only max_working limits */

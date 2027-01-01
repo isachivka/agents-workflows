@@ -478,6 +478,16 @@ test("a process named in two languages carries both, and so do its runs", async 
   await s.close();
 });
 
+test("a process described in two languages carries both; one line has no translations", async () => {
+  const of = (description: string) => `description: ${description}\ncwd: /tmp\nroles: {pm: {spawn: claude}}\nsteps:\n  - {step: b, role: pm}\n`;
+  const s = await serve({ ...STEP_FILES, "processes/p.yaml": of("{en: Finds errors, ru: Ищет ошибки}"), "processes/q.yaml": of("One line") });
+  const all = (await s.call("GET", "/api/processes")).body;
+  const got = (name: string) => { const p = all.find((x: { name: string }) => x.name === name); return [p.valid, p.description, p.descriptions]; };
+  assert.deepEqual(got("p"), [true, "Finds errors", { en: "Finds errors", ru: "Ищет ошибки" }]);
+  assert.deepEqual(got("q"), [true, "One line", null]);
+  await s.close();
+});
+
 test("processes and steps carry what the reading view shows", async () => {
   const s = await serve({
     ...STEP_FILES,
