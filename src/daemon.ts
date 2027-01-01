@@ -3120,9 +3120,9 @@ export class Flowd {
       await this.enqueue(async () => {
         if (this.closing || this.off !== null) return;
         for (const window of new Set(list.map((s) => s.id.replace(/:right$/, "")))) {
-          const halves = list.filter((s) => s.id === window || s.id === `${window}:right`).map((s) => s.id);
+          const halves = list.filter((s) => s.id === window || s.id === `${window}:right`);
           const run = this.store.lastBinder(window);
-          if (run && !halves.some((s) => this.closingSessions.has(s)) && halves.every((s) => this.leftBehind(s))) this.closeWindow(run, window, halves, "no run holds it");
+          if (run && !halves.some((s) => this.closingSessions.has(s.id)) && halves.every((s) => this.leftBehind(s))) this.closeWindow(run, window, halves.map((s) => s.id), "no run holds it");
         }
       });
       this.logOnce("windows without a run", null);
@@ -3133,8 +3133,11 @@ export class Flowd {
     }
   }
 
-  private leftBehind(session: string): boolean {
-    if (this.store.runBySession(session) || ["active", "blocked"].includes(this.store.sessionStatus(session) ?? "")) return false;
+  private leftBehind(live: SessionInfo): boolean {
+    const session = live.id;
+    if (this.store.runBySession(session)) return false;
+    // agterm's own word too: a status names one pane of a split, and the other's turn may be recorded as over, or not at all yet
+    if (live.split?.working || live.split?.blocked || [live.status, this.store.sessionStatus(session)].some((s) => s === "active" || s === "blocked")) return false;
     const id = this.store.lastBinder(session);
     const run = id ? this.store.getRun(id) : null;
     if (!run || !this.defs.processes[run.process]?.restore || !this.spawnedFor(session, [run.id])) return false;

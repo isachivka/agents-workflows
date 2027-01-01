@@ -194,6 +194,29 @@ test("an ended run's window waits for its agents' turns, in either half", async 
   }
 });
 
+test("a pane agterm shows at work keeps the window, whatever status flowd has: after a restart, or before the hook came", async () => {
+  for (const restart of [true, false]) {
+    let t = await up();
+    await t.begin();
+    await t.finish();
+    if (restart) await t.status("S1:right", "active");
+    const half = (id: string) => t.agterm.sessions.find((s) => s.id === id)!;
+    Object.assign(half("S1"), { status: "completed", split: { working: false, blocked: false } });
+    Object.assign(half("S1:right"), { split: { working: true, blocked: false } });
+    if (restart) {
+      await t.f.close();
+      t = await up(undefined, { agterm: t.agterm }, t.home);
+    }
+    assert.notEqual(t.f.store.sessionStatus("S1:right"), "active", "the store alone would let it close");
+    await t.tick();
+    assert.deepEqual(closes(t), [], `restart: ${restart}`);
+    half("S1:right").split = { working: false, blocked: false };
+    await t.tick();
+    assert.deepEqual(closes(t), ["close S1"]);
+    await t.f.close();
+  }
+});
+
 test("a close that failed is tried again, and said once; a restart of flowd forgets none", async () => {
   const t = await up();
   await t.begin();
