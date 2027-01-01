@@ -155,6 +155,35 @@ test("a remark when the conversation is gone from disk: a fresh agent takes it",
   await s.close();
 });
 
+test("the conversation flowd knows of is taken without reading the others, unless it is not the last one", async () => {
+  const A = "aaaaaaaa-0000-4000-8000-000000000001", B = "bbbbbbbb-0000-4000-8000-000000000002";
+  const now = Date.now();
+  /** what each file holds: the step of its one line, and when that was written */
+  const resumed = async (files: Record<string, [string, number]>, known: string | null) => {
+    const s = await serve(FILES);
+    await begin(s, "work");
+    const session = run(s, "work#1").roles.dev!;
+    await end(s, "work#1"); // its last step was c; its terminal is closed, so the run has let the session go
+    const projects = join(s.home, "claude", "projects", "-tmp");
+    rmSync(join(projects, "c1.jsonl"));
+    for (const [id, [entry, at]] of Object.entries(files)) writeFileSync(join(projects, `${id}.jsonl`), JSON.stringify({ type: "user", sessionId: id, cwd: "/tmp",
+      timestamp: new Date(at).toISOString(), message: { content: `▶ flow: step ${entry} · work#1 it.1 — run` } }) + "\n");
+    if (known) s.f.store.setTranscript(session, known);
+    s.agterm.calls.length = 0;
+    assert.equal((await remark(s, "work#1", { text: "again", ending: (await finished(s, "work#1")).ending })).status, 200);
+    await back(s);
+    const spawned = s.agterm.calls.find((c) => c.startsWith("spawn "))!;
+    await s.close();
+    return /--resume '([^']+)'/.exec(spawned)?.[1];
+  };
+  // B is newer by the clock: only a search through all would have come to it
+  assert.equal(await resumed({ [A]: ["c", now], [B]: ["c", now + 60_000] }, A), A);
+  assert.equal(await resumed({ [A]: ["b", now], [B]: ["c", now + 60_000] }, A), B, "the next step went to another conversation that never told its name");
+  assert.equal(await resumed({ [A]: ["c", 1_000], [B]: ["c", now] }, A), B, "the same step, given again");
+  assert.equal(await resumed({ [B]: ["c", now] }, A), B, "its file is gone");
+  assert.equal(await resumed({ [B]: ["c", now] }, null), B);
+});
+
 test("an accepted task waits again after a remark and a new ending; a page with the old one is refused", async () => {
   const s = await serve(FILES);
   await begin(s, "work");

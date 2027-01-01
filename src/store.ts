@@ -316,6 +316,12 @@ export class Store {
     return Number((this.db.prepare("SELECT count(*) AS n FROM outbox WHERE run_id = ? AND role = ? AND sent IS NULL").get(runId, role) as Row).n);
   }
 
+  /** The session a run's role was bound to last, also once the run has let it go. */
+  lastSession(runId: string, role: string): string | null {
+    const r = this.db.prepare("SELECT json_extract(data, '$.session') AS session FROM events WHERE type = 'role.bind' AND run_id = ? AND json_extract(data, '$.role') = ? ORDER BY id DESC LIMIT 1").get(runId, role) as Row | undefined;
+    return r?.session ?? null;
+  }
+
   /** A run's newest role.bind of a session (a refused bind in another run does not count: it is that run's). */
   lastBindIn(runId: string, session: string): { id: number; by: string; token: string | null } | null {
     const r = this.db.prepare("SELECT id, data FROM events WHERE type = 'role.bind' AND run_id = ? AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(runId, session) as Row | undefined;

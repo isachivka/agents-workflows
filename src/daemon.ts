@@ -9,7 +9,7 @@ import { formatDuration, matches, missingProcess, newRun, ordinal, passOf, rende
 import { expandHome, shq, type Hold, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
 import { shrankFromEnd, type DraftBox } from "./input.ts";
-import { findClaudeSession, findCodexSession } from "./transcripts.ts";
+import { currentClaudeSession, findClaudeSession, findCodexSession } from "./transcripts.ts";
 import { agentOf, agentSpawn, lineSkills, resumeSpawn } from "./skills.ts";
 import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, type ChatMessage, type PageAnswer, type Watch } from "./plugins.ts";
 import { Store, type Call, type OutboxRow, type StoredEvent } from "./store.ts";
@@ -17,7 +17,7 @@ import { decide } from "./calls.ts";
 import type { Presence } from "./presence.ts";
 import { renderTemplate } from "./template.ts";
 import { CardKeeper } from "./card-keeper.ts";
-import { CARD_COMMAND, LANGS, type CardTexts } from "./cards.ts";
+import { CARD_COMMAND, LANGS, transcriptOf, type CardTexts } from "./cards.ts";
 import { killGroup } from "./command.ts";
 import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
@@ -2933,6 +2933,16 @@ export class Flowd {
     const p = this.defs.processes[run.process];
     const entries = (p?.entries ?? []).filter((e) => e.role === role).map((e) => e.id);
     const root = agent === "claude" ? join(this.claudeDir(), "projects") : join(this.codexDir(), "sessions");
+    if (agent === "claude") {
+      // the one it is known to have run, before every transcript since the run began: seconds, with the queue held
+      const session = run.roles[role] ?? this.store.lastSession(run.id, role);
+      const claude = session && this.store.transcript(session)?.claude;
+      const path = claude && transcriptOf(this.claudeDir(), claude);
+      const last = entries.map((id) => ({ id, s: run.entries[id] })).filter((x) => x.s?.deliveredAt !== undefined)
+        .sort((a, b) => b.s.deliveredAt! - a.s.deliveredAt!)[0];
+      const found = path && last?.s.startedAt !== undefined ? await currentClaudeSession(path, run.id, entries, { entry: last.id, since: last.s.startedAt }) : null;
+      if (found) return found;
+    }
     const since = (this.store.runTimes(run.id)?.created ?? 0) - 60_000;
     return (agent === "claude" ? findClaudeSession : findCodexSession)(root, run.id, entries, since);
   }

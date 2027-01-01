@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findClaudeSession } from "../src/transcripts.ts";
+import { currentClaudeSession, findClaudeSession } from "../src/transcripts.ts";
 
 const line = (o: Record<string, unknown>) => JSON.stringify(o);
 const user = (sessionId: string, cwd: string, at: string, content: unknown, extra: Record<string, unknown> = {}) =>
@@ -37,6 +37,17 @@ test("finds the role's latest Claude session from the step lines flowd typed int
   assert.deepEqual(await findClaudeSession(dir, "jsf-pr#7", ["build", "fix"], 0), { id: "a2", cwd: "/w/repo", at: Date.parse("2026-10-01T12:00:00Z") });
   assert.equal((await findClaudeSession(dir, "jsf-pr#7", ["review"], 0))?.id, "b1");
   assert.equal(await findClaudeSession(dir, "jsf-pr#7", ["deploy"], 0), null);
+});
+
+test("one transcript proves itself the newest by its last step line, or proves nothing", async () => {
+  const at = (t: string) => `2026-10-01T${t}:00Z`;
+  const step = (entry: string, t: string, extra = {}) => user("a1", "/w/repo", at(t), `▶ flow: step ${entry} · p#1 it.1 — run`, extra);
+  const dir = root({ "-w/a1.jsonl": [step("build", "10:00"), step("fix", "12:00"), step("review", "13:00"), step("fix", "14:00", { isSidechain: true })] });
+  const ask = (entry: string, since: string, file = "a1") => currentClaudeSession(join(dir, "-w", `${file}.jsonl`), "p#1", ["build", "fix"], { entry, since: Date.parse(at(since)) });
+  assert.deepEqual(await ask("fix", "11:59"), { id: "a1", cwd: "/w/repo", at: Date.parse(at("12:00")) });
+  assert.equal(await ask("fix", "12:01"), null, "the step came again, and not here");
+  assert.equal(await ask("build", "09:00"), null, "the step given last is another one");
+  assert.equal(await ask("fix", "11:59", "gone"), null);
 });
 
 test("skips transcripts last written before the run started, and a missing root", async () => {
