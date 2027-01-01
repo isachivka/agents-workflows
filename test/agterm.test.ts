@@ -114,6 +114,7 @@ test("with several open windows, tree reads each one's", async () => {
   try {
     const sessions = await realAgterm(f.bin).tree();
     assert.equal(sessions.filter((s) => s.id === "S1").length, 2); // the fake answers the same tree for each
+    assert.equal(sessions.partial, undefined);
     const [list, ...trees] = f.calls().trim().split("\n");
     assert.equal(list, "[window][list][--json]");
     // the trees are read at once: their calls land in any order
@@ -125,7 +126,9 @@ test("with several open windows, tree reads each one's", async () => {
 
 test("tree flattens workspaces into sessions", async () => {
   const f = fakeAgtermctl();
-  assert.deepEqual(await realAgterm(f.bin).tree(), [
+  const tree = await realAgterm(f.bin).tree();
+  assert.equal(tree.partial, true, "the windows could not be listed: this is the front one's tree");
+  assert.deepEqual([...tree], [
     { id: "S1", name: "one", cwd: "/x", workspace: "W", status: "active", title: "t", overlay: false, surface: "surface:S1:left" },
     { id: "S2", name: "two", cwd: "/y", workspace: "W", status: undefined, title: undefined, overlay: false, surface: undefined },
     { id: "S3", name: "three", cwd: "/z", workspace: "W", status: undefined, title: undefined, overlay: false, surface: "surface:S3:left" },

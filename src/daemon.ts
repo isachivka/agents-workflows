@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { Cron } from "croner";
 import { linkedDirs, linkedState, loadDefs, type DefCtx } from "./defs.ts";
 import { formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
-import { expandHome, shq, type Hold, type ReviewResult, type SessionInfo, type SpawnOpts, type Terminal } from "./agterm.ts";
+import { expandHome, shq, type Hold, type ReviewResult, type SessionInfo, type SessionList, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
 import { shrankFromEnd, type DraftBox } from "./input.ts";
 import { currentClaudeSession, findClaudeSession, findCodexSession } from "./transcripts.ts";
@@ -140,6 +140,8 @@ export interface RunSummary {
   agents: Record<string, "claude" | "codex" | "other">;
   /** agent roles run by Claude in agterm: their conversation can be reopened once the session is gone */
   resumable: string[];
+  /** its process has `restore:`: restoring a session brings the run back, and a lost window can be opened again */
+  restores: boolean;
   created: number; updated: number;
   plan: PlanItem[];
 }
@@ -236,6 +238,8 @@ export class Flowd {
   private endedSessions = new Map<string, string>();
   /** sessions a stop is closing now */
   private closingSessions = new Set<string>();
+  /** a look for windows without a run is under way */
+  private leftWindows = false;
   /** sessions told to stop by a switch: the turn the stop line starts is theirs to finish, not stopped again */
   private stoppedSessions = new Set<string>();
   /** when flows was switched off (nothing new starts, runs pause, events wait), or null while it is on */
@@ -2309,6 +2313,7 @@ export class Flowd {
     this.watchReviews();
     this.background(this.callsNow());
     this.hibernate();
+    this.background(Promise.race([this.closeLeftWindows(), this.stopping]));
     this.cardsOfLongTurns();
     return this.enqueue(async () => {
       for (const run of this.store.openRuns()) {
@@ -2521,7 +2526,7 @@ export class Flowd {
       if (asleep) this.log(`${run.id} ${row.role}: woke ${asleep.agent} conversation ${asleep.conversation} in ${session}`);
       this.store.markSent(row.id, this.now());
       this.lastTyped.set(session, this.now() + (this.o.spawnGraceMs ?? 15_000));
-      await this.submit({ type: "role.bind", run: run.id, data: { role: row.role, session, by: "spawn", ...(token ? { token } : {}) }, source: "flowd" });
+      await this.submit({ type: "role.bind", run: run.id, data: { role: row.role, session, by: "spawn", ...(token ? { token } : {}), ...(opened && !zmx ? { found: true } : {}) }, source: "flowd" });
       await this.reportDelivered(run.id, row.entry_id, session);
       // an agent may stop on a screen before it reads the first line (Claude's and Codex's folder
       // trust, Codex's update notice): answer it, beside delivery so other sessions are not held up
@@ -2919,7 +2924,9 @@ export class Flowd {
       returned: run.returned ?? null,
       inbox: p?.inbox ?? false,
       agents: p ? Object.fromEntries(Object.entries(p.roles).map(([n, r]) => [n, agentOf(r.spawn)])) : {},
-      resumable: p && p.terminal !== "zmx" ? Object.keys(p.roles).filter((r) => agentOf(p.roles[r].spawn) !== "other") : [],
+      resumable: p && p.terminal !== "zmx" ? Object.keys(p.roles).filter((r) => agentOf(p.roles[r].spawn) !== "other"
+        && (!p.restore || (!p.roles[r].beside && !run.parent && Boolean(run.roles[r] || run.asleep?.[r] || this.store.lastSession(run.id, r))))) : [],
+      restores: Boolean(p?.restore),
       created: times?.created ?? 0, updated: times?.updated ?? 0,
       plan: (p?.entries ?? []).map((e) => {
         const st = run.entries[e.id];
@@ -3012,10 +3019,13 @@ export class Flowd {
     return res;
   }
 
-  /** The newest bind of a session in these runs, when it was flowd's own spawn for one of them. */
+  /**
+   * The newest bind of a session in these runs, when it was flowd's own spawn for one of them. Not one a retried
+   * spawn only recognised by its name (`found`): that may be the person's own window.
+   */
   private spawnedFor(session: string, runs: Iterable<string>): { token: string | null } | null {
     const last = [...runs].map((id) => this.store.lastBindIn(id, session)).filter((b) => b !== null).sort((a, b) => b.id - a.id)[0];
-    return last?.by === "spawn" ? last : null;
+    return last?.by === "spawn" && !last.found ? last : null;
   }
 
   /**
@@ -3080,20 +3090,56 @@ export class Flowd {
   }
 
   /** Starts the close and does not wait for it; until it is over `reopen` takes none of these for a live session. */
-  private closeWindow(run: string, window: string, sessions: string[]): void {
+  private closeWindow(run: string, window: string, sessions: string[], why = "stopped"): void {
     for (const s of sessions) this.closingSessions.add(s);
     const close = async () => {
       try {
         await this.termOf(window).close?.(window);
-        this.log(`${run}: stopped; closed its agent in ${window}`);
+        this.log(`${run}: ${why}; closed its agent in ${window}`);
+        this.logOnce(`closing ${window}`, null);
       } catch (e) {
-        this.log(`${run}: stopped; closing ${window} failed: ${msg(e)}`);
+        this.logOnce(`closing ${window}`, `${run}: ${why}; closing ${window} failed: ${msg(e)}`); // one left without a run is tried again each tick
       } finally {
         for (const s of sessions) this.closingSessions.delete(s);
         this.changed("runs"); // the page reads the terminals again
       }
     };
     this.background(Promise.race([close(), this.stopping]));
+  }
+
+  /**
+   * `restore:` processes only: a window flowd opened for a run, and that no open run holds any more, closes once its
+   * agents' turns are over. What is flowd's is read from the recorded binds each time, so a restart, a reloaded
+   * definition and a close that failed need nothing of their own.
+   */
+  private async closeLeftWindows(): Promise<void> {
+    if (this.off !== null || this.leftWindows || this.closing || !Object.values(this.defs.processes).some((p) => p.restore)) return;
+    this.leftWindows = true;
+    try {
+      const list = await this.agterm.tree();
+      await this.enqueue(async () => {
+        if (this.closing || this.off !== null) return;
+        for (const window of new Set(list.map((s) => s.id.replace(/:right$/, "")))) {
+          const halves = list.filter((s) => s.id === window || s.id === `${window}:right`).map((s) => s.id);
+          const run = this.store.lastBinder(window);
+          if (run && !halves.some((s) => this.closingSessions.has(s)) && halves.every((s) => this.leftBehind(s))) this.closeWindow(run, window, halves, "no run holds it");
+        }
+      });
+      this.logOnce("windows without a run", null);
+    } catch (e) {
+      if (!this.closing) this.logOnce("windows without a run", msg(e));
+    } finally {
+      this.leftWindows = false;
+    }
+  }
+
+  private leftBehind(session: string): boolean {
+    if (this.store.runBySession(session) || ["active", "blocked"].includes(this.store.sessionStatus(session) ?? "")) return false;
+    const id = this.store.lastBinder(session);
+    const run = id ? this.store.getRun(id) : null;
+    if (!run || !this.defs.processes[run.process]?.restore || !this.spawnedFor(session, [run.id])) return false;
+    // a pane's id comes back with the next split, which may be the person's: it must still be a role's
+    return !session.endsWith(":right") || Object.values(run.roles).includes(session);
   }
 
   /** `pause_on` back on: the runs the switch paused go on; one stopped mid-step is told to carry on. */
@@ -3222,12 +3268,74 @@ export class Flowd {
     return r;
   }
 
+  /**
+   * Restoring in a process with `restore:`: the conversation never comes back without its run. An ended run goes back to
+   * that human step first, so a window is opened only for a run that holds it. Runs inside the event chain: a second press
+   * finds the window of the first.
+   */
+  private async restoreRun(runId: string, role: string): Promise<{ session: string } | { error: string }> {
+    const run = this.store.getRun(runId)!;
+    const p = this.defs.processes[run.process];
+    const r = p?.roles[role];
+    if (!p?.restore || !r) return { error: `${run.process} has changed: look at the run again` };
+    if (r.beside) return { error: `${role} works in ${r.beside}'s split pane: it comes back there with its next step. Restore ${r.beside} instead` };
+    if (run.parent) return { error: `${runId} ran inside ${run.parent.run}: restore the session from there` };
+    const agent = agentOf(r.spawn);
+    if (agent === "other") return { error: `${role} is not a Claude or Codex agent: its conversation cannot be reopened from here` };
+    const ended = TERMINAL.includes(run.status);
+    if (ended && this.off !== null) return { error: "flows is off: turn it on, then restore the session" };
+    let list: SessionList;
+    try {
+      list = await this.agterm.tree();
+    } catch (e) {
+      return { error: `agterm did not say which sessions are open (${msg(e)}): nothing was opened, try again` };
+    }
+    if (list.partial) return { error: "agterm listed the sessions of one window only, so this one may be open already: nothing was opened, try again" };
+    const key = `${runId}\u0000${role}`;
+    if (this.spawning.has(key)) return { error: `${role} is starting already: look again in a moment` };
+    const held = run.roles[role];
+    const open = held && !this.closingSessions.has(held) && list.some((s) => s.id === held) ? held : undefined;
+    const asleep = run.asleep?.[role];
+    const found = open ? null : asleep ? { id: asleep.conversation, cwd: asleep.cwd } : await this.conversationOf(run, role, agent);
+    if (!open && !found) return { error: `no conversation of ${runId} ${role}: ${agent === "claude" ? "Claude" : "Codex"} keeps none, or it was deleted` };
+    if (ended) {
+      const back = await this.reopen(runId, p.restore, "its session was restored");
+      if (back.error) return { error: back.error };
+      this.changed("runs");
+    }
+    const now = this.store.getRun(runId)!.roles[role];
+    if (open && now === open) {
+      await this.agterm.focus(open);
+      return { session: open };
+    }
+    if (!found) return { error: `${role}'s window has just closed: restore it again` };
+    this.spawning.add(key);
+    try {
+      const name = renderTemplate(r.name ?? "{{run.id}} {{role}}", { ...renderData(run), role });
+      const session = await this.agterm.spawn({ cwd: found.cwd, spawn: resumeSpawn(r.spawn, agent, found.id), prompt: "", workspace: p.workspace ?? run.process, window: p.window, name });
+      // recorded and handled here: submitted, it would wait for the chain this runs in
+      const bound = await this.process(this.store.addEvent({ type: "role.bind", run: runId, data: { role, session, by: "spawn" }, source: "flowd" }, this.now()));
+      if (bound.error) {
+        await this.agterm.close?.(session);
+        return { error: bound.error };
+      }
+      this.log(`${runId} ${role}: restored ${agent} conversation ${found.id} in ${session}`);
+      await this.agterm.focus(session).catch((e) => this.log(`${runId} ${role}: showing ${session}: ${msg(e)}`));
+      return { session };
+    } catch (e) {
+      return { error: `${role}'s session did not open: ${msg(e)}. ${runId} is open all the same: open the session from its page` };
+    } finally {
+      this.spawning.delete(key);
+    }
+  }
+
   async restoreSession(runId: string, role: string): Promise<{ session: string } | { error: string }> {
     const run = this.store.getRun(runId);
     if (!run) return { error: `no run ${runId}` };
     const p = this.defs.processes[run.process];
     const r = p?.roles[role];
     if (!p || !r) return { error: `no role ${role} in ${run.process}` };
+    if (p.restore) return this.enqueue(() => this.restoreRun(runId, role));
     const agent = agentOf(r.spawn);
     if (p.terminal === "zmx" || agent === "other") return { error: `${role} is not a Claude or Codex agent in agterm: its conversation cannot be reopened from here` };
     const open = run.roles[role];

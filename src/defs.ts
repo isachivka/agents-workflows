@@ -108,7 +108,7 @@ export function splitStep(text: string): { summary: string; body: string; skills
   return { summary, body: m[2].trim(), skills };
 }
 
-export const PROCESS_KEYS = new Set(["label", "description", "cwd", "workspace", "window", "terminal", "repeat", "max_runs", "max_working", "hibernate", "respawn_lost", "pause_on", "triggers", "roles", "steps", "notify", "inbox", "talk", "remark"]);
+export const PROCESS_KEYS = new Set(["label", "description", "cwd", "workspace", "window", "terminal", "repeat", "max_runs", "max_working", "hibernate", "respawn_lost", "pause_on", "triggers", "roles", "steps", "notify", "inbox", "talk", "remark", "restore"]);
 export const ENTRY_KEYS = new Set(["id", "step", "role", "do", "text", "with", "wait_for", "wait", "sh", "cwd", "on_fail", "retries", "after", "detour", "timeout", "hold", "inner", "notify", "hibernate"]);
 const SESSION_ACTIONS = new Set(["clear", "compact", "type"]);
 
@@ -386,8 +386,12 @@ export function parseProcess(name: string, text: string, ctx: DefCtx, source = "
   }
   if (raw.talk !== undefined && (typeof raw.talk !== "string" || !roles[raw.talk])) err("talk must name one of the process's roles");
   if (raw.remark !== undefined && (typeof raw.remark !== "string" || !ids.has(raw.remark))) err("remark must name one of the process's entries");
+  if (raw.restore !== undefined && !entries.some((e) => e.id === raw.restore && e.kind === "human")) {
+    err("restore must name one of the process's human steps: the run waits there while the person talks to the restored agent");
+  }
+  if (raw.restore !== undefined && terminal === "zmx") err("restore brings back agterm windows: not for terminal: zmx");
   if (errors.length) throw new DefError(errors);
-  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(typeof raw.remark === "string" ? { remark: raw.remark } : {}), ...(label ? { label: label.text } : {}), ...(label?.all ? { labels: label.all } : {}),
+  return { name, ...(raw.inbox === true ? { inbox: true } : {}), ...(typeof raw.talk === "string" ? { talk: raw.talk } : {}), ...(typeof raw.remark === "string" ? { remark: raw.remark } : {}), ...(typeof raw.restore === "string" ? { restore: raw.restore } : {}), ...(label ? { label: label.text } : {}), ...(label?.all ? { labels: label.all } : {}),
     description: description!.text, ...(description!.all ? { descriptions: description!.all } : {}), cwd, repeat: repeat as boolean, maxRuns: maxRuns as number,
     ...(maxWorking !== undefined ? { maxWorking: maxWorking as number } : {}),
     ...(hibernateMs !== undefined ? { hibernateMs } : {}),

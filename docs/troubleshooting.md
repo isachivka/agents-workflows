@@ -67,6 +67,14 @@ agterm took longer than a minute to bring its sessions back after a restart, and
 - Fix: on the run page hand the role to its session again (**rebind**), the role of the current step last: its
   line is typed again and the run goes on.
 
+## A window is left in agterm after its run ended
+
+flowd closes only what it opened itself, and only in a process with [`restore`](processes.md#process-keys) (or `hibernate`).
+
+- Check: `~/.local/state/flows/flowd.log` says `closing <session> failed` when it tried. Nothing there: the session was opened or
+  bound by hand, was recognised only by its name, has a split pane that is not the run's, or its agent is still in a turn.
+- Fix: close it in agterm; the conversation stays on disk.
+
 ## A run stopped with "the agent has not started 2 min after its line was delivered"
 
 flowd typed (or spawned with) the step's line, and the agent's session never went `active`.

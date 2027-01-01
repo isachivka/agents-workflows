@@ -46,12 +46,15 @@ export type Hold = "covered" | "draft" | "unclear" | "unreachable" | "missing";
 /** What an input box read with its attributes holds a line back for. */
 export const holdOf = (box: Input): Hold | null => (box.state === "draft" ? "draft" : box.state === "unknown" ? "unclear" : null);
 
+/** `partial`: the other windows could not be asked, so a session missing from it may be open all the same. */
+export type SessionList = SessionInfo[] & { partial?: boolean };
+
 /** Where agents run: agterm, or zmx (src/zmx.ts). */
 export interface Terminal {
   spawn(o: SpawnOpts): Promise<string>;
   type(session: string, text: string): Promise<void>;
   focus(session: string): Promise<void>;
-  tree(): Promise<SessionInfo[]>;
+  tree(): Promise<SessionList>;
   /** the session's screen as plain text */
   text(session: string): Promise<string>;
   /** raw keystrokes, no Enter added (e.g. `\x1b[B` for Down, `\r` for Enter) */
@@ -432,10 +435,12 @@ export function realAgterm(
     async tree() {
       // `tree` shows one window: with several open, each one's (sessions by id work across windows)
       let open: string[] = [];
+      let partial = false;
       try {
         open = (await windows()).filter((w) => w.open).map((w) => w.id);
       } catch {
         // an agterm without window list: the frontmost window's tree
+        partial = true;
       }
       const outs = open.length > 1
         ? await Promise.all(open.map(async (id) => JSON.parse(await run(bin, ["tree", "--json", "--window", id]))))
@@ -459,7 +464,7 @@ export function realAgterm(
           }
         }
       }
-      return sessions;
+      return partial ? Object.assign(sessions, { partial }) : sessions;
     },
     // The caret, not the screen: Claude Code draws a greyed suggestion in an empty input box that
     // the screen text cannot tell from typed text.

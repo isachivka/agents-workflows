@@ -37,6 +37,7 @@ CREATE INDEX IF NOT EXISTS events_run ON events(run_id);
 CREATE INDEX IF NOT EXISTS events_unprocessed ON events(processed);
 -- runEvents' other half: without it the OR turns the query into a scan of every event ever stored
 CREATE INDEX IF NOT EXISTS events_data_run ON events(json_extract(data, '$.run'));
+CREATE INDEX IF NOT EXISTS events_bind ON events(json_extract(data, '$.session')) WHERE type = 'role.bind';
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL,
   entry_id TEXT, created REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent REAL);
@@ -323,11 +324,17 @@ export class Store {
   }
 
   /** A run's newest role.bind of a session (a refused bind in another run does not count: it is that run's). */
-  lastBindIn(runId: string, session: string): { id: number; by: string; token: string | null } | null {
+  lastBindIn(runId: string, session: string): { id: number; by: string; token: string | null; found: boolean } | null {
     const r = this.db.prepare("SELECT id, data FROM events WHERE type = 'role.bind' AND run_id = ? AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(runId, session) as Row | undefined;
     if (!r) return null;
     const d = JSON.parse(r.data);
-    return { id: Number(r.id), by: String(d.by ?? "human"), token: typeof d.token === "string" ? d.token : null };
+    return { id: Number(r.id), by: String(d.by ?? "human"), token: typeof d.token === "string" ? d.token : null, found: d.found === true };
+  }
+
+  /** The run whose handled role.bind of a session is the newest of all. */
+  lastBinder(session: string): string | null {
+    const r = this.db.prepare("SELECT run_id FROM events WHERE type = 'role.bind' AND processed = 1 AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(session) as Row | undefined;
+    return r?.run_id ?? null;
   }
 
   /** Every run, open or ended, whose roles hold a session now. */

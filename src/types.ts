@@ -80,6 +80,8 @@ export interface Process {
   talk?: string;
   /** `remark:` — the entry where an ended run takes the person's remark and goes on */
   remark?: string;
+  /** `restore:` — the human step an ended run goes back to when its agent's session is restored; its windows close with the run */
+  restore?: string;
   triggers: Trigger[];
   roles: Record<string, Role>;
   entries: Entry[];

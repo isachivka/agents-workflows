@@ -58,9 +58,22 @@ A stop ends the run and every run nested in it, then looks at each terminal sess
 - A split window closes only when flowd spawned both halves for the stopped runs.
 - A zmx session is touched only while its label carries the token of flowd's spawn.
 
-With no session list from the terminal nothing closes, and a close that fails is only logged: the run is stopped all the
+With no session list from the terminal nothing closes, and a close that fails is only logged (with `restore`, it is tried again): the run is stopped all the
 same. The conversation stays on disk, so **Restore session** and `flow reopen` bring it back. In the UI the run is under
 **Interrupted**, a list of its own at the left, folded. Pausing and switching flows off close nothing.
+
+### A session and its run
+
+In a process with [`restore`](processes.md#process-keys) (the sample `task`) a window flowd opened always belongs to an open run:
+
+- **The run ended:** its window closes by itself once the agents in it have ended their turns. A close that failed is tried
+  again at the next tick, a few seconds later.
+- **Restore session** brings the run back with the conversation, at the human step `restore` names. The run waits for the person
+  there; **Done** ends it, and the window closes. Pressed twice it shows the window already open.
+- When agterm cannot say which sessions are open, nothing is opened: press it again.
+- Windows the person opened or bound by hand are never closed.
+
+In other processes restoring opens the conversation alone: the run stays ended, and the window is the person's to close.
 
 ## Delivery to agents
 
