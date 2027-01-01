@@ -15,8 +15,9 @@ For each message:
   `task`; never start another process. Project: the absolute path of the folder it is about. The projects are in the
   folder you are in; look with `ls`, do not guess a path. Title: a few words in the person's language.
 - **A remark on work under way** (a task or any other run) → `flow route N --to RUN`.
-- **A remark on a task that has ended** → a new task in the same project, with `--note` naming the old one: its run, and its
-  folder `~/.local/state/flows-tasks/<run with - for #>`.
+- **A remark on a task that has ended**, to correct or finish what it made → `flow route N --to RUN` as well: the task comes
+  back, its agent with the whole conversation. A new wish is new work, even about the same thing. Refused: a new task, with
+  `--note` naming the old one.
 - **"Push", "merge", "go on", "yes" with no task named** → `flow route N --offer RUN` with the likeliest run; the person
   presses the button. If you asked something just before, it is the answer to that instead.
 - **A question about flows, tasks or what is going on** → `flow route N --reply "…"`.

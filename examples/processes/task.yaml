@@ -5,6 +5,8 @@ workspace: Tasks
 max_working: 4
 # what the person writes goes to Claude, also while Codex argues
 talk: dev
+# a remark on a task that has ended brings it back here
+remark: take-remark
 roles:
   dev: {spawn: "claude --dangerously-skip-permissions", cwd: "{{vars.project}}", name: "{{vars.title}}"}
   # in dev's split pane, so a task takes one row in agterm. The pauses below let one's turn end before the other starts.
@@ -24,6 +26,28 @@ steps:
       if [[ -n ${FLOW_VAR_NOTE:-} ]]; then printf '%s\n' "$FLOW_VAR_NOTE" > "$dir/note.md"; fi
       flow set --run "$FLOW_RUN" task_dir="$dir" worktree="$FLOW_VAR_PROJECT" >/dev/null
       echo "$dir"
+  # the remark goes to the end of ask.md, which every later step measures the work against; the last round's files and vars
+  # go to before-<n>. Run again after a cut it changes nothing twice: ask.md is copied there last, so a copy means all is there
+  - id: take-remark
+    detour: true
+    after: {goto: task-grill}
+    sh: |
+      set -eu
+      dir="$FLOW_VAR_TASK_DIR" old="$FLOW_VAR_TASK_DIR/before-$FLOW_VAR_REMARKS"
+      if [[ ! -e $old/ask.md ]]; then
+        mkdir -p "$old"
+        for f in "$dir"/*(ND); do
+          [[ $f:t == (ask.md|before-<->) ]] || mv -f "$f" "$old/"
+        done
+        for v in small pr worktree; do name="FLOW_VAR_${(U)v}"; print -r -- "$v=${(P)name:-}"; done > "$old/vars"
+        cp "$dir/ask.md" "$old/ask.md.new" && mv "$old/ask.md.new" "$old/ask.md"
+      fi
+      { cat "$old/ask.md"; printf '\n## Remark %s, %s\n\n%s\n' "$FLOW_VAR_REMARKS" "$(date +%F)" "$FLOW_VAR_REMARK" } > "$dir/ask.md.new"
+      mv "$dir/ask.md.new" "$dir/ask.md"
+      if [[ -n ${FLOW_VAR_NOTE:-} ]]; then printf '%s\n' "$FLOW_VAR_NOTE" > "$dir/note.md"; else rm -f "$dir/note.md"; fi
+      # the old worktree may be gone, the old pull request merged
+      flow set --run "$FLOW_RUN" small= pr= worktree="$FLOW_VAR_PROJECT" >/dev/null
+      echo "remark $FLOW_VAR_REMARKS"
   - {step: task-grill, role: dev}
   # a trifle goes straight to the work
   - {id: full-path, sh: '[[ "${FLOW_VAR_SMALL:-}" != yes ]]', on_fail: {goto: task-work}}
