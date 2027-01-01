@@ -24,7 +24,7 @@ watch and take over at any time.
   attach any time, clears or compacts between steps, never interrupts a turn, and reminds an
   agent that went quiet without reporting.
 - **A web UI**, day and night, on a Mac or a phone, in English or Russian. The runs are on the left: what
-  waits for you, which tasks are done and wait for you to [accept them or say what is still to do](docs/concepts.md#finished-tasks), what works on its own and how far along its steps, each with its process, and, folded, what finished today. Beside them is
+  waits for you, which tasks are done and wait for you to [accept them or say what is still to do](docs/concepts.md#finished-tasks), what works on its own and how far along its steps, each with its process, and, folded, what finished today and what you interrupted. Beside them is
   the one you chose: what it is for and where it stands ([run cards](docs/concepts.md#run-cards), off
   until you switch them on), the agent's question in its own words, and what you can do: open the
   review, the page, the PR or the terminal, write to the agent, retry, skip or stop. A panel at the right, which you can hide, has its variables, what happened and,

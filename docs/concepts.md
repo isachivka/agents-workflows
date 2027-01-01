@@ -27,7 +27,7 @@ Run statuses (`src/types.ts`):
 | `paused` | Nothing is delivered or spawned; events are still recorded and applied, lines queue until resume. |
 | `needs-human` | Stopped with a reason (a failed step, a closed session, a template error, exhausted retries). Like `paused`, nothing is delivered or spawned until a human override moves it on. |
 | `done` | The last entry finished and the process does not repeat. |
-| `stopped` | Stopped by a human. Sessions are left alone. |
+| `stopped` | Stopped by a human; the UI calls it interrupted. Its agents are interrupted and the terminals flowd opened for it close ([what a stop closes](#what-a-stop-closes)). |
 
 ```
             start
@@ -47,6 +47,20 @@ Run statuses (`src/types.ts`):
 
 Entry statuses, per iteration: `pending` → `waiting` (for an event) or `active` → `done`,
 `failed` or `skipped`.
+
+### What a stop closes
+
+A stop ends the run and every run nested in it, then looks at each terminal session their roles hold:
+
+- One flowd spawned for them: an agent in the middle of a turn gets Esc, then the session closes.
+- One bound by hand, or lent by a run that goes on: Esc in the middle of a turn, and it stays open.
+- One another open run works in: left alone.
+- A split window closes only when flowd spawned both halves for the stopped runs.
+- A zmx session is touched only while its label carries the token of flowd's spawn.
+
+With no session list from the terminal nothing closes, and a close that fails is only logged: the run is stopped all the
+same. The conversation stays on disk, so **Restore session** and `flow reopen` bring it back. In the UI the run is under
+**Interrupted**, a list of its own at the left, folded. Pausing and switching flows off close nothing.
 
 ## Delivery to agents
 

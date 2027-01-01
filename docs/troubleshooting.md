@@ -115,8 +115,9 @@ The entry stays active and fails after 10 minutes.
 - An agent flowd spawned for a run that ended **done** is closed by flowd (`zmx kill`) once its last turn is
   confirmed over: Claude's hooks reported a turn that began after the run's last line started to go out and
   ended after the run did, then a minute passed. Without that signal (hooks missing, a lost Stop) it stays.
-  Agents of runs that were **stopped** or need you, and sessions bound by hand, are never closed: the run
-  page lists them under Agents with the `zmx attach` command; `zmx kill <name>` ends one by hand.
+  The agents of a run that was **stopped** are interrupted and closed at once ([what a stop
+  closes](concepts.md#what-a-stop-closes)). Agents of runs that need you, and sessions bound by hand, are never closed:
+  the run page lists them under Agents with the `zmx attach` command; `zmx kill <name>` ends one by hand.
 - Never point agterm's own zmx commands (`zmx prune`) at this directory, or flows' at agterm's
   `/tmp/agterm-zmx-*`: prune kills sessions no agterm pane claims.
 

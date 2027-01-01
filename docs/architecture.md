@@ -48,7 +48,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `plugins/gh.ts` | The built-in GitHub plugin. |
 | `plugins/telegram.ts` | The built-in Telegram chat adapter: a topic per run in a group, on grammY. |
 | `ui/index.html`, `ui/app.js`, `ui/style.css` | The web UI: plain browser JavaScript, no build. `app.js` holds the shell and the run, process, start and settings pages. |
-| `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, buttons to the terminals and the links of the work (with the product's mark where the address tells it), how far along its steps it is. |
+| `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one, the interrupted ones folded in a list of their own); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, buttons to the terminals and the links of the work (with the product's mark where the address tells it), how far along its steps it is. |
 | `ui/done.js` | Finished tasks on the home screen: the ones to accept, in the list, and one of them with its report, accepting it and sending it back. |
 | `ui/drop.js` | The message field both of them use: a file dropped on it is uploaded, and its path goes into the text. |
 | `ui/inbox.js` | Writing without choosing a run: the field, and what the router did with each message. |
@@ -56,7 +56,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `ui/grip.js` | The edge between a list and the page beside it: dragged, moved with the arrow keys; the width is kept in the browser. |
 | `ui/theme.js` | Day, night, or as the system; the choice stays in the browser. |
 | `ui/text.js` | Every UI string in English and Russian, and the rules that turn a run into words. Tested by `test/ui-text.test.ts`. |
-| `ui/lib.js` | Fetching, live data, routing and icons. |
+| `ui/lib.js` | Fetching, live data, routing and icons; the button that asks first, on the page itself (a page inside agterm cannot open the browser's dialogs). |
 | `ui/icons/`, `ui/favicon.ico`, `ui/manifest.webmanifest` | App icons, the attention favicon and the web manifest. |
 | `ui/first.js` | What each page reads before it is drawn. `app.js` waits for it (4 s at most) while `index.html` shows the empty columns, then asks for the other tabs' data; `useData` keeps each path's last answer, so a page opened again is drawn at once and then brought up to date. |
 | `ui/vendor/fonts/` | The IBM Plex Sans and Mono fonts (OFL). |
