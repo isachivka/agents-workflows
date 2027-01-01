@@ -981,7 +981,7 @@ export class Flowd {
         const bound = await this.apply(run, { kind: "bind", role: String(d.role ?? ""), session, by });
         // its terminal was still opening when the run was stopped
         if (bound.error && session && by === "spawn" && this.store.getRun(run)?.status === "stopped") {
-          this.background(Promise.race([this.closeStopped(run, new Set([run]), [session], new Set()), this.stopping]));
+          this.background(Promise.race([this.closeStopped(run, new Set([run]), [...new Set([...Object.values(this.store.getRun(run)!.roles).filter((s): s is string => Boolean(s)), session])], new Set()), this.stopping]));
         }
         if (session && !bound.error) this.store.dropZmxClose(session); // bound again: not the ended run's to close
         return bound;
@@ -3027,7 +3027,9 @@ export class Flowd {
     const list = async (term: Terminal): Promise<SessionInfo[]> => {
       try { return await term.tree(); } catch (e) { this.log(`${run}: stopped; the session list did not come: ${msg(e)}`); return []; }
     };
-    const midTurn = held.filter((s) => working.has(s) && ["active", "blocked"].includes(this.store.sessionStatus(s) ?? ""));
+    const busy = (s: string) => ["active", "blocked"].includes(this.store.sessionStatus(s) ?? "");
+    const midTurn = held.filter((s) => working.has(s) && busy(s));
+    const holders = (s: string) => this.store.openRuns().filter((r) => Object.values(r.roles).includes(s)).map((r) => r.id);
     const interrupt = async (session: string) => {
       this.lastTyped.set(session, this.now()); // a line of the run that lent it waits its gap
       try {
@@ -3041,9 +3043,13 @@ export class Flowd {
     const keys = midTurn.filter((s) => !s.startsWith("zmx:")).map(interrupt);
     const zmxTurns = midTurn.filter((s) => s.startsWith("zmx:"));
     if (zmxTurns.length && this.zmx) {
+      // whoever lent it holds it still; nobody else may have taken it, and no newer line may be at work, once the list is here
+      const before = new Map(zmxTurns.map((s) => [s, { lenders: holders(s), typed: this.lastTyped.get(s) }]));
       const live = await list(this.zmx);
       if (this.closing) return;
       for (const s of zmxTurns) {
+        const was = before.get(s)!;
+        if (!busy(s) || this.lastTyped.get(s) !== was.typed || holders(s).some((id) => !was.lenders.includes(id))) continue;
         const info = live.find((x) => x.id === s);
         const spawned = this.spawnedFor(s, new Set([...set, ...this.store.runsHolding(s)]));
         if (info && (!spawned || (spawned.token !== null && info.labels?.flows_spawn === spawned.token))) keys.push(interrupt(s));
@@ -3065,7 +3071,8 @@ export class Flowd {
         if (!halves.some((x) => x.id === session) || halves.some((x) => this.closingSessions.has(x.id))) continue;
         const free = halves.every((x) => {
           const spawned = this.spawnedFor(x.id, set);
-          return spawned && !this.store.runBySession(x.id) && (!x.id.startsWith("zmx:") || (spawned.token !== null && x.labels?.flows_spawn === spawned.token));
+          // a role of the stopped runs, not only an id flowd once spawned: a pane's id comes back with the next split
+          return spawned && held.includes(x.id) && !this.store.runBySession(x.id) && (!x.id.startsWith("zmx:") || (spawned.token !== null && x.labels?.flows_spawn === spawned.token));
         });
         if (free) this.closeWindow(run, window, halves.map((x) => x.id));
       }

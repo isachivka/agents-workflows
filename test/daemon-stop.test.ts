@@ -9,10 +9,11 @@ const P = proc(BC);
 const Z = proc(BC, "terminal: zmx\n", "z");
 const SLEEPY = proc(BC, "hibernate: 1m\n", "sleepy");
 const OUTER = proc("  - {step: b, role: pm}\n  - {inner: true, role: pm}\n  - {step: c, role: pm}\n", "", "outer");
+const ZOUTER = proc("  - {step: b, role: pm}\n  - {inner: true, role: pm, on_fail: {goto: c}}\n  - {step: c, role: pm}\n", "terminal: zmx\n", "zouter");
 const LEAF = proc("  - {step: b, role: pm}\n", "", "leaf");
 const PAIR = { "processes/pair.yaml": "description: d\ncwd: /tmp\nroles: {lead: {spawn: claude}, peer: {spawn: claude, beside: lead}}\nsteps:\n  - {step: b, role: peer}\n  - {step: c, role: lead}\n" };
 const SOLO_PEER = { "processes/solo.yaml": "description: d\ncwd: /tmp\nroles: {dev: {spawn: claude}}\nsteps:\n  - {step: b, role: dev}\n" };
-const ALL = { ...STEP_FILES, ...P, ...Z, ...SLEEPY, ...OUTER, ...LEAF, ...PAIR, ...SOLO_PEER };
+const ALL = { ...STEP_FILES, ...P, ...Z, ...SLEEPY, ...OUTER, ...ZOUTER, ...LEAF, ...PAIR, ...SOLO_PEER };
 
 const start = (process: string, bind: Record<string, string> = {}, extra: Record<string, unknown> = {}) => ({ type: "run.start", data: { process, bind, ...extra }, source: "test" });
 const status = (session: string, s: string) => ({ type: "agterm.status", data: { session, status: s }, source: "agterm" });
@@ -154,6 +155,84 @@ test("zmx: killed only while its label is the spawn's own token", async () => {
   assert.deepEqual(await run(() => {}), [esc("zmx:Z1"), "close zmx:Z1"]);
   assert.deepEqual(await run((z) => { z.sessions[0].labels = { flows_spawn: "someone-else" }; }), []);
   assert.deepEqual(await run((z) => { z.sessions = []; }), []);
+});
+
+test("a half under an id the run once spawned, and held by no run now, keeps the window open", async () => {
+  const { f, agterm } = await up("pair");
+  await f.submit(bind("pair#1", "peer", "H1"));
+  agterm.sessions = agterm.sessions.filter((s) => s.id !== "S1:right");
+  agterm.addSession("S1:right"); // the person's own split, in the place of the one flowd made
+  await f.submit(stop("pair#1"));
+  await settle(f);
+  assert.deepEqual(did(agterm), []);
+  await f.close();
+});
+
+test("a right half still opening when the run stops closes with the left one", async () => {
+  const { f, agterm } = await up("pair", {});
+  // as when the spawn's answer comes after the stop: the left half alone was left open
+  const close = agterm.close.bind(agterm);
+  agterm.close = async () => { throw new Error("busy"); };
+  await f.submit(stop("pair#1"));
+  await settle(f);
+  agterm.close = close;
+  await f.submit({ type: "role.bind", run: "pair#1", data: { role: "peer", session: "S1:right", by: "spawn" }, source: "flowd" });
+  await settle(f);
+  assert.deepEqual(did(agterm), ["close S1"]);
+  await f.close();
+});
+
+/** zmx whose first list after `hold()` waits for `answer()` */
+function slowList() {
+  const zmx = Object.assign(new FakeAgterm(), { prefix: "zmx:Z" });
+  const tree = zmx.tree.bind(zmx);
+  let answer!: () => void;
+  let asked = false;
+  return { zmx, asked: () => asked, answer: () => answer(), hold: () => {
+    const gate = new Promise<void>((r) => { answer = r; });
+    zmx.tree = async () => { if (!asked) { asked = true; await gate; } return tree(); };
+  } };
+}
+
+test("a zmx agent another run took while the list was coming gets no Esc", { timeout: 10_000 }, async () => {
+  const { zmx, hold, asked, answer } = slowList();
+  const { f } = await up("z", { opts: { zmx } });
+  await f.submit(status("zmx:Z1", "active"));
+  hold();
+  await f.submit(stop("z#1"));
+  await until(asked);
+  assert.equal((await f.submit(start("z", { pm: "zmx:Z1" }))).error, undefined);
+  assert.equal(f.store.runBySession("zmx:Z1")?.run.id, "z#2");
+  answer();
+  await settle(f);
+  assert.deepEqual(did(zmx), []);
+  await f.close();
+});
+
+test("a zmx agent lent to a stopped nested run gets its Esc, unless its parent has written to it meanwhile", { timeout: 10_000 }, async () => {
+  for (const wrote of [false, true]) {
+    const { zmx, hold, asked, answer } = slowList();
+    const { f, clock } = await up("zouter", { opts: { zmx }, extra: { inner: ["leaf"] } });
+    await f.submit(status("zmx:Z1", "active"));
+    await f.submit({ type: "entry.report", data: { session: "zmx:Z1", outcome: "done" }, source: "cli" });
+    await settle(f);
+    assert.equal(f.store.runBySession("zmx:Z1")?.run.id, "leaf#1");
+    clock.t += 60_000;
+    hold();
+    await f.submit(stop("leaf#1"));
+    await until(asked);
+    if (wrote) {
+      await f.submit(status("zmx:Z1", "completed"));
+      await until(() => f.store.getRun("zouter#1")!.current === "c");
+      await f.flush();
+      await until(() => zmx.typed().some((c) => c.includes("step c")));
+      await f.submit(status("zmx:Z1", "active"));
+    }
+    answer();
+    await settle(f);
+    assert.deepEqual(did(zmx), wrote ? [] : [esc("zmx:Z1")]);
+    await f.close();
+  }
 });
 
 test("a terminal another run took between the Esc and the close stays open", async () => {
