@@ -23,7 +23,8 @@ test("a narrow pane: the heading cut, the input wrapped, fewer keys named", () =
 test("reading is allowed, harm refused, anything else left to the person", () => {
   for (const t of ["Notes — Read Notes", "Notes — list_files", "Notes — getPage", "Docs — Search"]) assert.equal(answer(t), "yes", t);
   for (const t of ["Notes — Delete Notes", "Notes — bulk_remove", "Chat — Send Message", "Site — publishPage", "Shop — Pay"]) assert.equal(answer(t), "no", t);
-  for (const t of ["Search — Execute SQL", "Tracker — Add Comment", "Shop — Create Order", "Notes — Update Page", "Base — Query", "Notes — Get Share Link", "Notes — Already Read"]) assert.equal(answer(t), null, t);
+  for (const t of ["Search — Execute SQL", "Tracker — Add Comment", "Shop — Create Order", "Notes — Update Page", "Base — Query", "Notes — Get Share Link", "Notes — Already Read",
+    "Shop — Get Or Create Order", "Notes — Get Or Add Comment", "Notes — Read And Update", "Notes — Read And Archive", "Notes — findOrInsert"]) assert.equal(answer(t), null, t);
   assert.equal(answer("claude.ai Notes — Read All Comments"), null, "an organization may have set it to ask");
 });
 

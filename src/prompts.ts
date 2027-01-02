@@ -15,13 +15,17 @@ const READS = new Set(["read", "get", "list", "search", "view", "fetch", "find",
 const HARMS = new Set(["delete", "remove", "erase", "purge", "destroy", "drop", "wipe", "publish", "unpublish", "deploy", "send", "share", "invite", "grant",
   "pay", "purchase", "buy", "checkout", "transfer", "refund"]);
 
+// a name that begins with reading and holds one of these does more than read ("Get Or Create Order")
+const MORE = new Set(["and", "or", "then", "create", "add", "insert", "append", "write", "edit", "update", "upsert", "modify", "change", "set", "put", "patch", "save",
+  "upload", "import", "replace", "rename", "move", "copy", "merge", "mark", "archive", "close", "cancel", "approve", "submit", "execute", "run", "apply"]);
+
 /** By the tool's name alone, the server's left out: reading is allowed, harm refused, anything else is the person's. */
 function answerTo(server: string, tool: string): ToolPrompt["answer"] {
   // an organization may have set these to ask
   if (/^claude\.ai\b/i.test(server)) return null;
   const words = tool.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const harms = words.some((w) => HARMS.has(w));
-  if (READS.has(words[0])) return harms ? null : "yes"; // "Get Share Link": cannot be told
+  if (READS.has(words[0])) return harms || words.some((w) => MORE.has(w)) ? null : "yes";
   return harms ? "no" : null;
 }
 
