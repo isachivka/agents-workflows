@@ -112,7 +112,7 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 @keyframes late { from { opacity: 0; } }
 .side > .fold:first-child { border-top: 0; }
 .side .dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
-.side .dl dd { margin-bottom: 8px; white-space: pre-wrap; }
+.side .dl dd { margin: 2px 0 18px; white-space: pre-wrap; }
 .side :is(select, input) { min-width: 0; max-width: 100%; }
 .side .ov .grow { flex: 1 1 100px; }
 .side .ov .btn { padding: 0 12px; font-size: 14px; }
