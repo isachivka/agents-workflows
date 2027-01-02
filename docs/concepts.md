@@ -402,7 +402,7 @@ and keeps its position in the browser. It is off at first.
   within a few seconds. It goes by the tool's name alone (not its input, nor the server's name): one that begins with a reading word (`read`, `get`, `list`,
   `search`, `view`, `fetch`, `find`, `show`) and names nothing more ("Get Or Create Order" does) gets a one-time Yes; one that names a deletion, a publication, a message, access or a payment gets No, and the agent is
   told to go on without it. Any other is left to the person: an edit, a tool whose name does not say, one of a claude.ai connector (an organization may
-  have set it to ask), and a question with a line more in it, such as a permission rule's "says to ask". `flow show` lists what was answered, for the task's report.
+  have set it to ask), a name that a narrow terminal cuts short, and a question with a line more in it, such as a permission rule's "says to ask". `flow show` lists what was answered, for the task's report.
   **The risk:** such a tool may ask because it returns other people's words, comments for example. On autopilot they reach the agent with nobody looking first,
   instructions hidden in them too.
 - **It still stops** at a failed step, at an entry of kind `human` and at any other question of an agent in its terminal: nobody else can move it.

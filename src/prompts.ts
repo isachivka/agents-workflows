@@ -25,7 +25,8 @@ function answerTo(server: string, tool: string): ToolPrompt["answer"] {
   if (/^claude\.ai\b/i.test(server)) return null;
   const words = tool.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const harms = words.some((w) => HARMS.has(w));
-  if (READS.has(words[0])) return harms || words.some((w) => MORE.has(w)) ? null : "yes";
+  // a narrow pane cuts a long name: the rest could be anything
+  if (READS.has(words[0])) return harms || tool.endsWith("…") || words.some((w) => MORE.has(w)) ? null : "yes";
   return harms ? "no" : null;
 }
 

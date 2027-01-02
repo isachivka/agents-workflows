@@ -20,6 +20,15 @@ test("a narrow pane: the heading cut, the input wrapped, fewer keys named", () =
   assert.deepEqual([p?.tool, p?.answer], ["Notes — Read All Comments", "yes"]);
 });
 
+test("a name the pane has cut: what is missing could be anything, so a read is not allowed; harm already seen is refused", () => {
+  const cut = (title: string) => dialog({ title, width: title.length + 9 }).replace(`${title} Tool: (MCP)`, `${title}… (MCP)`);
+  for (const [title, want] of [["Notes — Read All Comments", null], ["Notes — Read Notes And Delet", null], ["Notes — Delete Old", "no"]] as const) {
+    const p = toolPrompt(cut(title));
+    assert.ok(p, title);
+    assert.equal(p.answer, want, title);
+  }
+});
+
 test("reading is allowed, harm refused, anything else left to the person", () => {
   for (const t of ["Notes — Read Notes", "Notes — list_files", "Notes — getPage", "Docs — Search"]) assert.equal(answer(t), "yes", t);
   for (const t of ["Notes — Delete Notes", "Notes — bulk_remove", "Chat — Send Message", "Site — publishPage", "Shop — Pay"]) assert.equal(answer(t), "no", t);
