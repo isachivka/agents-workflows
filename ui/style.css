@@ -439,3 +439,9 @@ table.tech th { color: var(--muted); font-weight: 400; }
   .nav a:first-child { margin-right: 19px; }
   .nav a { font-size: 14px; }
 }
+@media (max-width: 350px) {
+  .top { gap: 4px; padding: 6px 8px 6px 12px; }
+  .nav { gap: 5px; }
+  .nav a:first-child { margin-right: 18px; }
+  .nav a { font-size: 13px; }
+}
