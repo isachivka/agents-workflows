@@ -31,14 +31,15 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `src/drops.ts` | Files dropped on a message field, or chosen for it on a touch screen: a copy under `/tmp/flows` for an agent to open by its path. |
 | `src/ask.ts` | `flow ask`: the question page around an agent's fragment, and the answer's shape. |
 | `src/translate.ts` | Translating a step's prompt and summary for the person reading it (a prompt on request too, and ahead of time while idle, driven by `src/daemon.ts`): a local command (Codex by default), cached under the state directory's `translations/`, two at a time. |
-| `src/command.ts` | Running a local model command, text in and text out: a few at a time, each in an empty directory, process groups killed on timeout and close. Behind the translator and the cards. |
+| `src/command.ts` | Running a local model command, text in and text out: a few at a time, each in an empty directory, process groups killed on timeout and close. Behind the translator, the cards and the autopilot's check. |
 | `src/cards.ts`, `src/card-keeper.ts` | [Run cards](concepts.md#run-cards): reading what was added to an agent's Claude transcript and filtering it; when to ask the model, and keeping its answer. |
 | `src/agterm.ts` | The `Terminal` interface (spawn, type, press, text, tree, userInput, inputBox, focus, notify) and agterm behind it: the only caller of `agtermctl`; shell quoting. Also `flow sidebar`'s work: the UI on a row of its own, first in the sidebar, with the router's session hidden; the row's dot is `src/daemon.ts`'s, on its tick. |
 | `src/zmx.ts` | The zmx terminal: headless sessions through the `zmx` CLI in flows' own socket directory. The daemon picks a session's terminal by its id (`zmx:` or not). |
 | `src/transcripts.ts` | Finds a role's Claude Code conversation in `~/.claude/projects` by the step lines flowd typed into it, so a finished run's agent can be resumed. Read-only. |
 | `src/presence.ts` | Whether somebody is at this Mac: idle time and the lock screen, from `ioreg`; and whether macOS showed a banner or a Focus mode muted it, from the system log. |
 | `src/calls.ts` | When a call for the person is a banner, its repeat, or a message in the messenger. Pure. |
-| `src/prompts.ts` | Claude Code's own question before an MCP tool runs: reading it off a screen, and the answer it gets on autopilot. Pure. |
+| `src/prompts.ts` | Claude Code's own question before an MCP tool runs: reading it off a screen, and whether its tool only reads. Pure. |
+| `src/asked.ts` | On autopilot, whether the person asked for what a tool is about to do: what the model is shown and told, the command (Claude Sonnet), its answer. |
 | `src/plugins.ts` | The plugin interface and host: loading, events, watches with backoff, actions, the active chat adapter. |
 | `src/daemon.ts` | `Flowd`: the event loop, routing, executing actions, the outbox flush, ticks, cron, definition reloads, restart recovery. |
 | `src/http.ts` | The JSON API, the SSE stream, the static UI, the hook endpoints, the Host/Origin/content-type guard. |

@@ -401,12 +401,22 @@ and keeps its position in the browser. It is off at first.
   task as it is. A task sent back to work keeps it.
 - **Claude Code's own question before an MCP tool runs** ("Do you want to proceed?") comes even from an agent started with
   `--dangerously-skip-permissions`, when the tool's server marked it as one that needs the user, and no hook can answer it. On autopilot flowd presses the key,
-  within a few seconds. It goes by the tool's name alone (not its input, nor the server's name): one that begins with a reading word (`read`, `get`, `list`,
-  `search`, `view`, `fetch`, `find`, `show`) and names nothing more ("Get Or Create Order" does) gets a one-time Yes; one that names a deletion, a publication, a message, access or a payment gets No, and the agent is
-  told to go on without it. Any other is left to the person: an edit, a tool whose name does not say, one of a claude.ai connector (an organization may
-  have set it to ask), a name that a narrow terminal cuts short, and a question with a line more in it, such as a permission rule's "says to ask". `flow show` lists what was answered, for the task's report.
-  **The risk:** such a tool may ask because it returns other people's words, comments for example. On autopilot they reach the agent with nobody looking first,
-  instructions hidden in them too.
+  within some seconds:
+  - **Yes to reading**, by the tool's name alone: it begins with `read`, `get`, `list`, `search`, `view`, `fetch`, `find` or `show` and names nothing more
+    ("Get Or Create Order" does).
+  - **Anything else is checked against what the person wrote**, an edit as much as a deletion or a payment. Claude Sonnet, through `claude -p` with your own login and
+    no tools, gets the person's messages to this task (not the router's notes, the agent's words or a variable), the question as the screen shows it, and
+    the checked calls already allowed in the task. They asked for it, or it is a harmless part of what they asked: a one-time Yes. They did not: No, and the agent is told to go on without it.
+  - **Left to the person**: the check cannot tell or fails (asked again once they write something), flowd has no words of theirs for the task, the tool is one of
+    a claude.ai connector (an organization may have set it to ask), a narrow terminal cuts its name short, the question has a line more in it, such
+    as a permission rule's "says to ask", or somebody has moved the selection.
+
+  What the person writes to the task while flowd is deciding starts the check over; a message the router has not passed on yet is not known to it. A Yes to a checked call is pressed once: when the same
+  question is still there, it may be the same call again, and it is the person's. `flow show` lists what was answered, for the task's report.
+
+  **The risks:** a model decides on deletions too, and can be wrong. It goes by the name on the screen: whether that name belongs to the id beside it only the
+  tool itself can know. And a tool may ask because it returns other people's words, comments for example: on autopilot they reach the agent with nobody looking first,
+  instructions hidden in them too. The check never sees those.
 - **It still stops** at a failed step, at an entry of kind `human` and at any other question of an agent in its terminal: nobody else can move it.
 
 Only the person switches it: a variable `autopilot`, in any case, is refused in `flow set`, `flow start --var`, `flow route --var` and the
