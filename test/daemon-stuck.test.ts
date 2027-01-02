@@ -16,14 +16,15 @@ async function run(before: (a: FakeAgterm) => void = () => {}) {
   resetChat();
   const home = makeHome(FILES);
   const logs: string[] = [];
-  const opts = { presence: async () => ({ idleMs: 0, locked: false }), log: (m: string) => { logs.push(m); } };
+  const person = { idleMs: 0, locked: false };
+  const opts = { presence: async () => ({ ...person }), log: (m: string) => { logs.push(m); } };
   const t = await startFlowd(home, { agterm: new FakeAgterm().addSession("S1", "S2"), ...opts });
   before(t.agterm);
   await t.f.submit({ type: "run.start", data: { process: "p", bind: { pm: "S1" } }, source: "test" });
   await settle(t.f);
   const at = { f: t.f, clock: t.clock };
   return {
-    agterm: t.agterm, logs, at,
+    agterm: t.agterm, logs, at, person,
     async pass(ms: number) { at.clock.t += ms; await settle(at.f); await at.f.tickNow(); await settle(at.f); },
     async restart() {
       const now = at.clock.t;
@@ -201,4 +202,64 @@ test("a stopped run is stuck no more", async () => {
   await t.pass(0);
   assert.deepEqual([t.sum().needsYou, t.at.f.store.getRun("p#1")!.stuck, t.at.f.store.openCalls()], [false, undefined, []]);
   await t.at.f.close();
+});
+
+test("a call still to be repeated or sent says what holds the run now, and is not a new call", async () => {
+  const t = await run((a) => { a.boxes.set("S1", preview({ leave: false })); });
+  await t.pass(10 * MIN);
+  const call = () => t.at.f.store.call("p#1")!;
+  const first = call();
+  assert.match(first.note, /file preview/);
+  await t.at.f.submit(status("blocked"));
+  await t.pass(1);
+  assert.equal(t.sum().lineHeld?.reason, "asks");
+  assert.deepEqual([call().key, call().bannered, call().created], [first.key, first.bannered, first.created]);
+  for (const words of [call().note, call().text]) assert.match(words, /pm waits for an answer in its terminal/);
+  assert.equal(t.banners().length, 1);
+  await t.pass(16 * MIN);
+  assert.equal(t.banners().length, 2);
+  assert.match(t.banners()[1], /pm waits for an answer in its terminal \| sound$/);
+  // the person leaves: the message kept for the messenger has the same words
+  const away = await run((a) => { a.boxes.set("S1", preview({ leave: false })); });
+  await away.pass(10 * MIN);
+  await away.at.f.submit(status("blocked"));
+  away.person.idleMs = 5 * MIN;
+  await away.pass(MIN);
+  await away.pass(MIN);
+  const posts = chatLog().filter((c) => c.startsWith("post "));
+  assert.equal(posts.length, 1);
+  assert.match(posts[0], /pm waits for an answer in its terminal/);
+  await t.at.f.close();
+  await away.at.f.close();
+});
+
+test("a turn too short for any flush to see starts every clock over, before the run is stuck and after", async () => {
+  const turn = async (t: Awaited<ReturnType<typeof run>>) => {
+    await t.at.f.submit(status("active"));
+    t.at.clock.t += 200;
+    await t.at.f.submit(status("completed"));
+  };
+  const open = await run((a) => { a.boxes.set("S1", preview()); });
+  await open.pass(9 * MIN);
+  await turn(open);
+  await open.pass(MIN);
+  assert.deepEqual([open.escapes(), open.sum().needsYou], [0, false]);
+  await open.pass(9 * MIN);
+  assert.equal(open.escapes(), 1);
+  await open.at.f.close();
+  const over = await run(covered(true));
+  await over.pass(9 * MIN);
+  await turn(over);
+  await over.pass(MIN);
+  assert.equal(over.sum().needsYou, false);
+  await over.pass(9 * MIN);
+  assert.equal(over.sum().needsYou, true);
+  const since = over.sum().lineHeld!.since;
+  await turn(over);
+  await over.pass(0);
+  assert.equal(over.sum().needsYou, false, "what was kept with the run does not bring the old clock back");
+  await over.pass(10 * MIN);
+  assert.ok(over.sum().lineHeld!.since > since);
+  assert.equal(over.banners().length, 2, "another stop is another call");
+  await over.at.f.close();
 });

@@ -474,6 +474,11 @@ export class Store {
     this.db.prepare(`UPDATE calls SET ${what} = ? WHERE run_id = ? AND key = ?`).run(now, run, key);
   }
 
+  /** New words for a call that stays what it is: when it was made and told does not change. */
+  rewordCall(run: string, text: string, note: string): void {
+    this.db.prepare("UPDATE calls SET text = ?, note = ? WHERE run_id = ?").run(text, note, run);
+  }
+
   dropCall(run: string): void { this.db.prepare("DELETE FROM calls WHERE run_id = ?").run(run); }
 
   /** Reviews whose end flowd has not seen yet, oldest first. */

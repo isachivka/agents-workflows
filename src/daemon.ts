@@ -570,8 +570,17 @@ export class Flowd {
 
   private async sessionTurn(session: string, status: SessionStatus): Promise<Result> {
     this.store.setSessionStatus(session, status, this.now());
+    if (status === "active") this.drafts.delete(session);
     for (const r of this.store.openRuns()) {
       if (!Object.values(r.roles).includes(session)) continue;
+      if (status === "active") {
+        // a turn starts every clock over here, not at the next flush: a short one may be over by then
+        for (const [row, h] of [...this.holds]) if (h.run === r.id && r.roles[h.role] === session) this.holds.delete(row);
+        if (r.stuck && r.roles[r.stuck.role] === session) {
+          await this.apply(r.id, { kind: "stuck" });
+          this.changed("runs");
+        }
+      }
       await this.apply(r.id, { kind: "session", session, status });
       // an agent starting a turn in a run its switch paused (it was spawned just before, or reached by a
       // line typed meanwhile) is stopped like the others
@@ -2003,7 +2012,12 @@ export class Flowd {
   /** Keeps the run's call in step with its state, in the same transaction: a crash loses neither. */
   private saveCall(before: RunState | null, run: RunState): void {
     const key = this.callKey(run);
-    if (key === this.callKey(before)) return; // still the same wait: called already, or it began before the setting
+    if (key === this.callKey(before)) { // still the same wait: called already, or it began before the setting
+      // what holds the run may have changed meanwhile: the banner's repeat and the message say what does now
+      const c = this.stuckNow(run) && this.store.call(run.id) ? this.callOf(run) : null;
+      if (c) this.store.rewordCall(run.id, c.text, c.note);
+      return;
+    }
     this.store.dropCall(run.id);
     if (this.arrived(before, run)) return;
     const a = this.plugins.chat();
@@ -2033,9 +2047,10 @@ export class Flowd {
         const due = this.store.openCalls().filter((c) => !this.sendingCalls.has(c.run) && (c.tried === null || this.now() - c.tried >= 60_000));
         if (!due.length || !a || "error" in a) return;
         const presence = await Promise.race([(this.o.presence?.() ?? Promise.resolve(null)).catch(() => null), this.stopping]) ?? null;
-        for (const c of due) {
+        for (const was of due) {
           if (this.closing) return;
-          if (!this.stillDue(c)) continue;
+          if (!this.stillDue(was)) continue;
+          const c = this.store.call(was.run)!; // its words may have changed since
           const what = decide(c, presence, this.now(), a.awayMs);
           if (what === "wait") continue;
           if (what === "send" || !(await this.banner(c, what === "repeat"))) this.sendCall(c, a);
@@ -2077,7 +2092,7 @@ export class Flowd {
         if (!this.stillDue(c)) return; // answered while it stood in line
         const address = await this.chatFor(this.rootOf(this.store.getRun(c.run)!), a);
         if (!this.stillDue(c)) return; // or while the conversation was being opened
-        await a.chat.post(address, { text: c.text, ...(c.file ? { file: c.file } : {}) }, a.ctx);
+        await a.chat.post(address, { text: this.store.call(c.run)!.text, ...(c.file ? { file: c.file } : {}) }, a.ctx);
         this.store.markCall(c.run, c.key, "sent", this.now());
         this.plugins.works(a.name);
       } catch (e) {
@@ -2487,7 +2502,8 @@ export class Flowd {
    * LINE_HELD_MS the log says so and the run is stuck (noteStuck). A run already stuck over this role goes on from there:
    * flowd was restarted.
    */
-  private noteHold(row: OutboxRow, session: string, reason: Hold | "asks", stuck?: Stuck): void {
+  private noteHold(row: OutboxRow, session: string, reason: Hold | "asks"): void {
+    const stuck = this.store.getRun(row.run_id)?.stuck; // read now: a turn may have ended it while the terminal was asked
     const before = stuck?.role === row.role && stuck.answer === row.person ? stuck : undefined;
     const h = this.holds.get(row.id) ?? { run: row.run_id, role: row.role, reason, since: before?.since ?? this.now(), told: Boolean(before), answer: row.person };
     const due = this.now() - h.since >= LINE_HELD_MS;
@@ -2518,7 +2534,7 @@ export class Flowd {
       if (busy === "active") continue; // mid-turn
       if (busy === "blocked") { // at a question of its own, a permission prompt
         waiting.add(row.id);
-        this.noteHold(row, session, "asks", run.stuck);
+        this.noteHold(row, session, "asks");
         continue;
       }
       if (this.now() - (this.lastTyped.get(session) ?? -Infinity) < (this.o.gapMs ?? 2_000)) continue;
@@ -2532,7 +2548,7 @@ export class Flowd {
           if (box) held.add(session); // anything else ends a draft's clock: it was not seen untouched all along
           if (!box || !(await this.handOver(run, row, session))) {
             waiting.add(row.id);
-            this.noteHold(row, session, hold, run.stuck);
+            this.noteHold(row, session, hold);
             continue;
           }
         }
@@ -2550,7 +2566,7 @@ export class Flowd {
         // no proof the session is gone: the line stays queued, and the ticks tell whether the session is
         this.logOnce(`type into ${session}`, msg(e));
         waiting.add(row.id);
-        this.noteHold(row, session, "unreachable", run.stuck);
+        this.noteHold(row, session, "unreachable");
       }
     }
   }
