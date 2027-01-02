@@ -252,6 +252,10 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .sent { color: var(--ok); font-weight: 600; }
 .write { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 640px; }
 .write label { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: 15px; color: var(--muted); }
+.autopilot, .write .autopilot { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; max-width: 640px; cursor: pointer; color: var(--body); }
+.autopilot input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--pri); }
+.autopilot strong { display: block; font-size: 15px; font-weight: 600; }
+.autopilot small { display: block; font-size: 14px; color: var(--muted); }
 .write textarea { font: inherit; font-size: 16px; resize: vertical; }
 .where { display: flex; flex-direction: column; gap: 10px; max-width: 640px; margin-top: 10px; }
 .where h2 { font-size: 16px; margin: 0; }

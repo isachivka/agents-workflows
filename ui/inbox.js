@@ -2,6 +2,7 @@
 import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, enc, Err, Loading } from "./lib.js";
 import { DropField, Uploading, withPath } from "./drop.js";
+import { Autopilot, savedAutopilot, saveAutopilot } from "./autopilot.js";
 import { repoName } from "./pr.js";
 import { t, listTitle, moment, runLabel } from "./text.js";
 
@@ -14,6 +15,7 @@ let draft = "";
 export function Inbox({ runs, now }) {
   const { data, error } = useData("/api/inbox");
   const [text, setText] = useState(draft);
+  const [auto, setAuto] = useState(savedAutopilot);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -22,7 +24,7 @@ export function Inbox({ runs, now }) {
     if (!text.trim() || busy || uploading) return;
     setBusy(true);
     try {
-      await api("POST", "/api/inbox", { text });
+      await api("POST", "/api/inbox", { text, autopilot: auto });
       type("");
     } finally { setBusy(false); }
   }, setErr);
@@ -34,6 +36,7 @@ export function Inbox({ runs, now }) {
       <label>${t("inbox.hint")}<${DropField} rows="5" value=${text} onText=${type} onKeyDown=${keys}
         onPath=${(p) => type(withPath(draft, p))} onBusy=${setUploading} onError=${setErr} /></label>
       <${Uploading} on=${uploading} />
+      <${Autopilot} on=${auto} onFlip=${(on) => { setAuto(on); saveAutopilot(on); }} />
       <${Err} msg=${err} />
       <button class="btn primary" type="submit" disabled=${!text.trim() || busy || uploading}>${t("write.send")}</button>
     </form>

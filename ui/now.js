@@ -4,6 +4,7 @@ import { api, useData, useNow, enc, Icon, Loading, ProcessName } from "./lib.js"
 import { Grip } from "./grip.js";
 import { dotted, repoName } from "./pr.js";
 import { Inbox, NEW } from "./inbox.js";
+import { TaskAutopilot } from "./autopilot.js";
 import { savedSide, saveSide, Side } from "./side.js";
 import { t, tn, getLang, labelOf, listProcess, sentences, listTitle, headline, currentEntry, progress, situation, waitingSince, roundsEnded, runTitle, runLabel, duration, moment, describeRun, stacks,
   thenPhrase, pileShown, processOf, toAccept } from "./text.js";
@@ -196,6 +197,7 @@ function Detail({ r, under, now, side, onSide, reload }) {
       : html`<p class="body">${live ? sentences([h.step, d.detail, t("now.nothingNeeded")]) : t(`now.ended.${r.status}`)}</p>`}
     ${situation(r) === "human" && d.detail && html`<p class="body">${d.detail}</p>`}
     <${Choices} r=${r} />
+    <${TaskAutopilot} r=${r} />
     <${WriteBox} r=${r} />
     <section class="where"><h2>${live ? `${t("now.stepOf", { i: p.i, n: p.n })}: ${h.step}` : r.status === "stopped" ? t("now.stepOf", { i: p.i, n: p.n }) : t("now.stepsOver")}</h2>
       <${Bar} r=${r} big />
