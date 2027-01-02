@@ -371,6 +371,14 @@ An acceptance is for one ending of the run. A task that went back to work and en
 earlier ending is refused and reads the list anew; what was typed stays in the field. While flows is off a task can be
 accepted, not sent back. Nested runs and runs of other processes are never in this list.
 
+**The Done page** looks back at all of them, accepted or not. At the left are the projects: the folder in a task's `project`, else the
+repository of its PR, else "No project"; two folders with the same last part are two projects, shown with their whole paths. A project
+opens its changelog: its tasks by the day they ended, each with its time and the first paragraph of its agent's report. Without a
+project the page shows, over all of them, how many were done in the last 7 days (today and the six before) and in all, how many wait to be
+accepted, how many were sent back with a remark at least once, and the median time from a run's start to its first ending, with the
+nights and the waiting for the person in it; then the last 14 days and the last week's projects. A task sent back to work leaves the page until it ends
+again, and then stands at its new time. The days are the browser's.
+
 ## The router
 
 One process may declare [`inbox: true`](processes.md): it takes what the person writes on the home screen without choosing a

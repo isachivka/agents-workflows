@@ -31,7 +31,7 @@ watch and take over at any time.
   folded, the ways to step in by hand; its blocks stay open or folded as you left them. Restarting an agent
   or moving its role to another terminal is on the run's own page. Hide whole
   processes from that page (a filter kept in the browser, with a line saying how many runs it hides
-  and whether any waits for you). Read each process as a story, with each step explained in a side
+  and whether any waits for you). Look back at [what was done](docs/concepts.md#finished-tasks), project by project, with the numbers over all of them. Read each process as a story, with each step explained in a side
   panel and its prompt translated into Russian by a local Codex model, and start it. A process is
   changed in its files, not in the browser.
 - **One field for anything.** Write what you want without choosing a run: a router agent starts the right process,
