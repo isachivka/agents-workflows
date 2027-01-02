@@ -1,7 +1,8 @@
 // Claude Code's dialogs as its screen shows them (2.1.358), seen live and made neutral.
 
 const WIDE = 120;
-export interface Dialog { title?: string; input?: string; about?: string[]; extra?: string[]; selected?: 1 | 2; width?: number; keys?: string; above?: string }
+/** `plain`: the other form, no numbers and No first (2.1.358, seen for a deletion); `selected` is the line, in both. */
+export interface Dialog { title?: string; input?: string; about?: string[]; extra?: string[]; selected?: 1 | 2; plain?: boolean; width?: number; keys?: string; above?: string }
 
 export function dialog(o: Dialog = {}): string {
   const w = o.width ?? WIDE, title = o.title ?? "Notes — Read All Comments", about = `About the ${title} Tool:`;
@@ -18,8 +19,8 @@ export function dialog(o: Dialog = {}): string {
     ...(o.extra ?? []),
     "",
     " Do you want to proceed?",
-    ` ${o.selected === 2 ? " " : "❯"} 1. Yes`,
-    ` ${o.selected === 2 ? "❯" : " "} 2. No`,
+    ` ${o.selected === 2 ? " " : "❯"} ${o.plain ? "No" : "1. Yes"}`,
+    ` ${o.selected === 2 ? "❯" : " "} ${o.plain ? "Yes" : "2. No"}`,
     "",
     o.keys ?? " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
     "",

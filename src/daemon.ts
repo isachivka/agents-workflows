@@ -15,11 +15,12 @@ import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, ty
 import { Store, type Call, type OutboxRow, type StoredEvent } from "./store.ts";
 import { decide } from "./calls.ts";
 import { toolPrompt, type ToolPrompt } from "./prompts.ts";
+import { ASKED_COMMAND, parseVerdict, type AskedInput } from "./asked.ts";
 import type { Presence } from "./presence.ts";
 import { renderTemplate } from "./template.ts";
 import { CardKeeper } from "./card-keeper.ts";
 import { CARD_COMMAND, LANGS, transcriptOf, type CardTexts } from "./cards.ts";
-import { killGroup } from "./command.ts";
+import { CommandPool, killGroup } from "./command.ts";
 import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
@@ -57,6 +58,8 @@ export interface FlowdOptions {
   pretranslateDelayMs?: number;
   /** what writes the runs' cards: an argv, the request on stdin (default: Claude Haiku) */
   cardCommand?: string[];
+  /** what tells whether the person asked for a tool's call: an argv, the request on stdin (default: Claude Sonnet) */
+  askedCommand?: string[];
   /** ends of turn within this time make one card (default 20 s) */
   cardDelayMs?: number;
   /** the same once the run waits for the person (default 1 s: the transcript is written by then) */
@@ -178,6 +181,9 @@ export function runName(run: RunState, label: string | undefined, created: numbe
 
 /** A step's shell sees every var's name in capitals, so any spelling of this one would pass there for the switch. */
 const setsAutopilot = (vars: unknown): boolean => Object.keys(stringVars(vars)).some((k) => envName(k) === "AUTOPILOT");
+/** the agent whose step it is, standing at a question */
+interface Asking { entry: string; pass: string; role: string; session: string }
+
 const NOT_A_VAR = "autopilot is not set as a variable: only the person turns it on or off, on the task's page or beside Send";
 
 /** What an agent does where it would have asked the person (autopilot). */
@@ -245,8 +251,11 @@ export class Flowd {
   /** the sidebar row's status is being brought up to date (lightRow) */
   private lighting = false;
   private answering = false;
-  /** sessions whose dialog took no answer, with that dialog: it is the person's from then on */
-  private leftPrompts = new Map<string, string>();
+  /** sessions whose dialog is left to the person, with that dialog; `said`: until they write something more */
+  private leftPrompts = new Map<string, { key: string; said?: string }>();
+  /** by session: the check of its dialog (src/asked.ts); no answer yet while it runs */
+  private checks = new Map<string, { of: string; answer?: "yes" | "no" }>();
+  private askedPool = new CommandPool({ name: "the check", timeoutMs: 60_000, max: 4 });
   /** an asking of the terminals for unannounced closes is out (startUnannounced) */
   private unannounced = false;
   private stop!: () => void;
@@ -434,6 +443,7 @@ export class Flowd {
     clearTimeout(this.warmTimer);
     this.translator.close();
     this.cards.close();
+    this.askedPool.close();
     for (const w of this.reviewWaits.values()) w.abort(); // the reviews stay open: the next flowd waits for them
     for (const c of this.children) killGroup(c); // a restart fails what was cut off: see init
     for (const t of this.timers) clearInterval(t);
@@ -1064,7 +1074,7 @@ export class Flowd {
       case "role.failed":
       case "run.halt":
         return this.apply(run, { kind: "halt", reason: String(d.reason ?? "role failed") });
-      case "run.prompt": // kept for the task's report
+      case "run.prompt": // one stored by an earlier flowd and not acted on yet
         return {};
       case "entry.start-blocked":
         return this.apply(run, { kind: "start-blocked", entry, reason: String(d.reason ?? "") });
@@ -1314,6 +1324,7 @@ export class Flowd {
     const why = await this.toAgent(root, m.text, m.from, (id) => `${m.from} wrote in the run's ${adapter} conversation (${id}):`,
       `${m.from} reads ${adapter}, not this terminal: when you answer, answer with \`flow say "…"\`. A go-ahead needs no answer — just carry on.`);
     if (why) reply(why);
+    else this.personSaid(root.id, m.text);
   }
 
   /** `POST /api/runs/:id/message`: what the person wrote on the run's page goes to its agent like a messenger's message. */
@@ -1323,8 +1334,14 @@ export class Flowd {
       if (!run) return { error: `no run ${id}` };
       const why = await this.toAgent(this.rootOf(run), text, "the person", (top) => `The person wrote on the run's page in flows (${top}):`,
         "Answer here as usual. A go-ahead needs no answer — just carry on.");
+      if (!why) this.personSaid(this.rootOf(run).id, text);
       return why ? { error: why } : { run: id };
     });
+  }
+
+  /** Kept word for word: the line the agent gets has flowd's words around it. What came through the router is in the inbox. */
+  private personSaid(root: string, text: string): void {
+    this.store.markProcessed(this.store.addEvent({ type: "person.said", run: root, data: { text }, source: "flowd" }, this.now()));
   }
 
   /** A finished run and the ending a page showed for it; refused when it went back to work or ended again since. */
@@ -1408,6 +1425,7 @@ export class Flowd {
       if (this.off !== null) return { error: "flows is off: turn it on, then send it back", code: "off" };
       const r = await this.reopen(id, this.defs.processes[at.run.process].remark!, "a remark", { text, note: "" });
       if (r.error) return { error: r.error };
+      this.personSaid(id, text);
       this.changed("runs");
       return { run: id };
     });
@@ -2863,7 +2881,7 @@ export class Flowd {
   }
 
   /** The agent of a task on autopilot that stands at a question of its own in its terminal now. */
-  private askingAgent(id: string): { entry: string; pass: string; role: string; session: string } | undefined {
+  private askingAgent(id: string): Asking | undefined {
     const run = this.store.getRun(id);
     if (!run || this.closing || this.off !== null || run.status !== "running" || !this.onAutopilot(run)) return undefined;
     const cur = this.currentEntry(run);
@@ -2874,8 +2892,9 @@ export class Flowd {
   }
 
   /**
-   * On autopilot Claude Code's own question before an MCP tool runs gets its answer here (src/prompts.ts says which): no hook
-   * can give it. Looked for on every tick, since a second question right after the first comes with no event. One pass at a time.
+   * On autopilot Claude Code's own question before an MCP tool runs gets its answer here: no hook can give it. Reading is allowed
+   * (src/prompts.ts); for anything else a model says whether the person asked for it (src/asked.ts). Looked for on every tick,
+   * since a second question right after the first comes with no event. One pass at a time.
    */
   private async answerPrompts(): Promise<void> {
     if (this.answering) return;
@@ -2893,52 +2912,119 @@ export class Flowd {
     const { session } = at;
     const read = async () => toolPrompt(await this.termOf(session).text(session));
     const pause = () => new Promise((r) => setTimeout(r, this.o.trustPollMs ?? 1_000));
-    // asked again before every key: meanwhile the step may have moved on, or the person taken over
-    const still = () => JSON.stringify(this.askingAgent(run)) === JSON.stringify(at);
     let seen = await read();
-    if (!seen || this.leftPrompts.get(session) !== seen.key) this.leftPrompts.delete(session);
-    else return;
+    const left = this.leftPrompts.get(session);
+    if (seen && left?.key === seen.key && (left.said === undefined || left.said === this.saidKey(run))) return;
+    this.leftPrompts.delete(session);
+    if (!seen) this.checks.delete(session);
+    if (!seen?.answer) return;
+    const said = this.saidKey(run), checked = seen.answer === "check";
+    // asked again before every key: meanwhile the step may have moved on, the person taken over, or taken back what they asked for
+    const still = () => JSON.stringify(this.askingAgent(run)) === JSON.stringify(at) && (!checked || this.saidKey(run) === said);
+    const want = seen.answer === "check" ? this.checkedAnswer(run, at, seen, said) : seen.answer;
+    if (!want) return;
+    let moved = false;
     for (let i = 0; i < 3; i++) {
       await pause();
       const p: ToolPrompt | null = await read();
       // not the same twice: it is being drawn, or somebody is at it; the next tick looks again
-      if (!p?.answer || p.key !== seen?.key || p.selected !== seen.selected || !still()) return;
-      if (p.answer === "yes" && p.selected !== "yes") return; // the person moved it
-      if (p.selected !== p.answer) {
-        await this.termOf(session).press(session, "\x1b[B");
+      if (p?.key !== seen?.key || !p || !still()) return;
+      if (moved ? p.selected !== p.first && p.selected !== want : p.selected !== p.first || p.selected !== seen?.selected) return; // the person moved it
+      if (p.selected !== want) {
+        await this.termOf(session).press(session, "\x1b[B"); // from either line to the other one
+        moved = true;
         await pause();
         seen = await read();
         if (seen?.key !== p.key || !still()) return;
-        if (seen.selected !== p.answer) continue; // the key was lost: Enter would allow it
+        if (seen.selected !== want) continue; // the key was lost: Enter would give the other answer
       }
+      const once = checked && want === "yes";
+      if (once) this.keepPrompt(run, at, p, want); // before the key: the next check has to know of it
       await this.termOf(session).press(session, "\r");
       await pause();
       seen = await read();
-      if (seen?.key === p.key) continue; // not taken, or the same question once more: the answer is the same
-      await this.promptAnswered(run, at, p);
-      // a No ends the turn. agterm says so itself; a zmx session has no hook for it, so its input box has to be seen back
-      for (let n = 0; p.answer === "no" && session.startsWith("zmx:") && n < 10 && still(); n++) {
-        const screen = await this.termOf(session).text(session);
-        if (toolPrompt(screen)) return;
-        if (composerText(screen) !== null && still()) await this.submit({ type: "agterm.status", data: { session, status: "idle" }, source: "flowd" });
-        else await pause();
+      if (seen?.key === p.key) {
+        if (!once) continue; // not taken, or the same question once more: the answer is the same
+        // a lost key, or the same call again, which may be a second payment: nobody can tell, so no second Enter
+        this.checks.delete(session);
+        this.leftPrompts.set(session, { key: p.key });
+        this.log(`${run} ${at.role}: the same question is in ${session} after a Yes; left to the person`);
+        return;
       }
+      this.checks.delete(session);
+      if (!once) this.keepPrompt(run, at, p, want);
+      if (want === "no") await this.refused(run, at, p, still);
       return;
     }
-    if (seen) this.leftPrompts.set(session, seen.key);
+    if (seen) this.leftPrompts.set(session, { key: seen.key });
     this.log(`${run} ${at.role}: Claude Code's question in ${session} took no answer; left to the person`);
   }
 
-  private async promptAnswered(id: string, at: { entry: string; pass: string; role: string; session: string }, p: ToolPrompt): Promise<void> {
+  /** Everything the person wrote for the run's task, as one string to compare. */
+  private saidKey(run: string): string { return JSON.stringify(this.saidFor(run)); }
+
+  private saidFor(id: string): { ts: number; text: string }[] {
+    const run = this.store.getRun(id);
+    if (!run) return [];
+    const root = this.rootOf(run).id;
+    return this.store.said(root, (r) => { const x = r === root ? run : this.store.getRun(r); return x !== null && this.rootOf(x).id === root; });
+  }
+
+  /** What the check of this very dialog said; undefined: not yet. Started here, beside the tick; it looks at the dialogs again when it is done. */
+  private checkedAnswer(run: string, at: Asking, p: ToolPrompt, said: string): "yes" | "no" | undefined {
+    const of = JSON.stringify([at, p.key, said]);
+    const had = this.checks.get(at.session);
+    if (had?.of === of) return had.answer;
+    const words = this.saidFor(run);
+    const leave = (why: string) => {
+      this.leftPrompts.set(at.session, { key: p.key, said });
+      this.log(`${run} ${at.role}: "${p.tool}" in ${at.session} is left to the person: ${why}`);
+    };
+    if (!words.length) { leave("flowd has no words of theirs for this task"); return undefined; }
+    const check: { of: string; answer?: "yes" | "no" } = { of };
+    this.checks.set(at.session, check);
+    const time = (ts: number) => new Date(ts).toISOString();
+    const input: AskedInput = {
+      request: words.map((w) => ({ at: time(w.ts), text: w.text })),
+      allowed: this.store.prompts(this.rootOf(this.store.getRun(run)!).id).flatMap((x) => (x.call && x.answer === "yes" ? [{ at: time(x.ts), call: x.call }] : [])),
+      call: p.call,
+    };
+    this.background((async () => {
+      let answer: "yes" | "no" | null = null, why = "it is not clear whether they asked for it";
+      try { answer = parseVerdict(await this.askedPool.run(this.o.askedCommand ?? ASKED_COMMAND, JSON.stringify(input))); } catch (e) { why = msg(e); }
+      if (this.closing || this.checks.get(at.session) !== check) return;
+      if (answer) check.answer = answer;
+      else { this.checks.delete(at.session); leave(why); }
+      if (answer) await Promise.race([this.answerPrompts(), this.stopping]);
+    })());
+    return undefined;
+  }
+
+  /** Kept for the task's report, and for its next check. */
+  private keepPrompt(id: string, at: Asking, p: ToolPrompt, answer: "yes" | "no"): void {
     const run = this.store.getRun(id);
     if (!run) return;
-    await this.submit({ type: "run.prompt", run: this.rootOf(run).id, data: { in: id, role: at.role, tool: p.tool, answer: p.answer }, source: "flowd" });
-    const now = this.store.getRun(id);
+    this.store.markProcessed(this.store.addEvent({ type: "run.prompt", run: this.rootOf(run).id, source: "flowd",
+      data: { in: id, role: at.role, tool: p.tool, answer, ...(p.answer === "check" ? { call: p.call } : {}) } }, this.now()));
+    this.changed("runs");
+  }
+
+  /** After a No: the agent is told to go on without it, and a session that does not say its turn is over is watched until it is. */
+  private async refused(id: string, at: Asking, p: ToolPrompt, still: () => boolean): Promise<void> {
+    const { session } = at, now = this.store.getRun(id);
     // the step moved on, or another agent has it: the line would not be about its work
-    if (p.answer !== "no" || now?.current !== at.entry || passOf(now, at.entry) !== at.pass || now.roles[at.role] !== at.session) return;
-    this.store.enqueue(id, at.role, `▶ flow: nobody is asked on autopilot, so flowd answered No to "${p.tool}": it cannot be taken back, or it reaches other people. `
-      + "Do not look for another way to do it. Go on with the step without it, and name it in the task's report.", at.entry, this.now(), false, at.pass);
-    void this.flush(); // it waits for the turn's end
+    if (now && now.current === at.entry && passOf(now, at.entry) === at.pass && now.roles[at.role] === session) {
+      this.store.enqueue(id, at.role, `▶ flow: nobody is asked on autopilot, so flowd answered No to "${p.tool}": what the person wrote for this task does not ask for it. `
+        + "Do not look for another way to do it. Go on with the step without it, and name it in the task's report.", at.entry, this.now(), false, at.pass);
+      void this.flush(); // it waits for the turn's end
+    }
+    // agterm says itself that the turn is over; a zmx session has no hook for it, so its input box has to be seen back
+    for (let n = 0; session.startsWith("zmx:") && n < 10 && still(); n++) {
+      const screen = await this.termOf(session).text(session);
+      if (toolPrompt(screen)) return;
+      if (composerText(screen) !== null && still()) await this.submit({ type: "agterm.status", data: { session, status: "idle" }, source: "flowd" });
+      else await new Promise((r) => setTimeout(r, this.o.trustPollMs ?? 1_000));
+    }
   }
 
   /** A shell entry: run the command as written, the run in its environment; report how it ended. */

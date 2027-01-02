@@ -226,6 +226,7 @@ export async function startFlowd(home: string, opts: Partial<FlowdOptions> = {})
     codexDir: join(home, "codex"), // nor ~/.codex
     translate: FAKE_TRANSLATE, // never the real codex
     cardCommand: [process.execPath, "-e", "process.exit(1)"], // nor the real claude
+    askedCommand: [process.execPath, "-e", "process.exit(1)"],
     presence: async () => null, // nor this Mac's keyboard and lock screen
     ...opts,
   });

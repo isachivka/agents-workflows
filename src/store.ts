@@ -338,10 +338,17 @@ export class Store {
     return Number((this.db.prepare("SELECT count(*) AS n FROM outbox WHERE run_id = ? AND role = ? AND sent IS NULL").get(runId, role) as Row).n);
   }
 
-  /** What flowd answered Claude Code's own questions in a task on autopilot, nested runs included, oldest first. */
-  prompts(root: string): { ts: number; tool: string; answer: string }[] {
+  /** What the person wrote that reached a task, oldest first: through the router (`inside`: whether that run is the task's), and straight to it. */
+  said(root: string, inside: (run: string) => boolean): { ts: number; text: string }[] {
+    const routed = (this.db.prepare("SELECT created AS ts, run_id, text FROM inbox WHERE state IN ('started', 'passed') AND run_id IS NOT NULL").all() as Row[]).filter((r) => inside(String(r.run_id)));
+    const direct = this.db.prepare("SELECT ts, json_extract(data, '$.text') AS text FROM events WHERE run_id = ? AND type = 'person.said' ORDER BY id").all(root) as Row[];
+    return [...routed, ...direct].map((r) => ({ ts: Number(r.ts), text: String(r.text) })).sort((a, b) => a.ts - b.ts);
+  }
+
+  /** What flowd answered Claude Code's own questions in a task on autopilot, nested runs included, oldest first; `call`: what was checked. */
+  prompts(root: string): { ts: number; tool: string; answer: string; call?: string }[] {
     return (this.db.prepare("SELECT ts, data FROM events WHERE type = 'run.prompt' AND run_id = ? ORDER BY id").all(root) as Row[])
-      .map((r) => { const d = JSON.parse(r.data); return { ts: Number(r.ts), tool: String(d.tool), answer: String(d.answer) }; });
+      .map((r) => { const d = JSON.parse(r.data); return { ts: Number(r.ts), tool: String(d.tool), answer: String(d.answer), ...(d.call ? { call: String(d.call) } : {}) }; });
   }
 
   /** The session a run's role was bound to last, also once the run has let it go. */

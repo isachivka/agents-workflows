@@ -3,31 +3,30 @@
 export interface ToolPrompt {
   /** server and tool as the dialog names them */
   tool: string;
-  /** null: left to the person */
-  answer: "yes" | "no" | null;
+  /** check: whether the person asked for it (src/asked.ts); null: left to the person */
+  answer: "yes" | "check" | null;
+  /** what the dialog selects by itself, and what is selected now */
+  first: "yes" | "no";
   selected: "yes" | "no";
+  /** the tool, its input and description, as shown */
+  call: string;
   /** the dialog without its selection mark: the same text is the same question */
   key: string;
 }
 
 const READS = new Set(["read", "get", "list", "search", "view", "fetch", "find", "show"]);
-// what cannot be taken back, or leaves this machine for other people
-const HARMS = new Set(["delete", "remove", "erase", "purge", "destroy", "drop", "wipe", "publish", "unpublish", "deploy", "send", "share", "invite", "grant",
-  "pay", "purchase", "buy", "checkout", "transfer", "refund"]);
-
 // a name that begins with reading and holds one of these does more than read ("Get Or Create Order")
-const MORE = new Set(["and", "or", "then", "create", "add", "insert", "append", "write", "edit", "update", "upsert", "modify", "change", "set", "put", "patch", "save",
-  "upload", "import", "replace", "rename", "move", "copy", "merge", "mark", "archive", "close", "cancel", "approve", "submit", "execute", "run", "apply"]);
+const MORE = new Set(["delete", "remove", "erase", "purge", "destroy", "drop", "wipe", "publish", "unpublish", "deploy", "send", "share", "invite", "grant",
+  "pay", "purchase", "buy", "checkout", "transfer", "refund", "and", "or", "then", "create", "add", "insert", "append", "write", "edit", "update", "upsert", "modify",
+  "change", "set", "put", "patch", "save", "upload", "import", "replace", "rename", "move", "copy", "merge", "mark", "archive", "close", "cancel", "approve", "submit",
+  "execute", "run", "apply"]);
 
-/** By the tool's name alone, the server's left out: reading is allowed, harm refused, anything else is the person's. */
+/** By the tool's name: reading is allowed, anything else is checked against the person's words. */
 function answerTo(server: string, tool: string): ToolPrompt["answer"] {
-  // an organization may have set these to ask
-  if (/^claude\.ai\b/i.test(server)) return null;
+  // an organization may have set these to ask; a narrow pane cuts a long name, and the rest could be anything
+  if (/^claude\.ai\b/i.test(server) || tool.endsWith("…")) return null;
   const words = tool.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  const harms = words.some((w) => HARMS.has(w));
-  // a narrow pane cuts a long name: the rest could be anything
-  if (READS.has(words[0])) return harms || tool.endsWith("…") || words.some((w) => MORE.has(w)) ? null : "yes";
-  return harms ? "no" : null;
+  return READS.has(words[0]) && !words.some((w) => MORE.has(w)) ? "yes" : "check";
 }
 
 /**
@@ -39,14 +38,20 @@ export function toolPrompt(screen: string): ToolPrompt | null {
   let at = lines.length - 1;
   const take = (re: RegExp) => { const m = re.exec(lines[at] ?? ""); if (m) at--; return m; };
   if (!take(/^ tab to amend · (ctrl\+x r to report unwanted prompt · )?esc to cancel$/) || !take(/^$/)) return null;
-  const no = take(/^ (❯| ) 2\. No$/), yes = take(/^ (❯| ) 1\. Yes$/);
-  if (!no || !yes || (no[1] === "❯") === (yes[1] === "❯")) return null;
+  // two forms: "1. Yes, 2. No", and "No, Yes" without numbers
+  const last = take(/^ (❯| ) (2\. No|Yes)$/);
+  const top = last && take(last[2] === "Yes" ? /^ (❯| ) No$/ : /^ (❯| ) 1\. Yes$/);
+  if (!top || (top[1] === "❯") === (last[1] === "❯")) return null;
+  const first = last[2] === "Yes" ? "no" : "yes", other = first === "no" ? "yes" : "no";
   if (!take(/^ Do you want to proceed\?$/) || !take(/^$/)) return null;
   take(/^ \(ctrl\+o to expand description\)$/);
+  const end = at + 1;
   let described = false;
   while (take(/^ │/)) described = true;
   const about = take(/^ About the (.+):$/) ?? take(/^ About the (.+…)$/); // a narrow pane cuts it
+  const body = lines.slice(at + 1, end);
   if (!described || !about || !take(/^╌+$/)) return null;
+  const rule = at + 1;
   // the tool's input, whatever it holds, then the title
   for (; at > 2; at--) {
     if (!/^╌+$/.test(lines[at])) continue;
@@ -55,8 +60,10 @@ export function toolPrompt(screen: string): ToolPrompt | null {
     if (about[1].endsWith("…") ? !title.startsWith(about[1].slice(0, -1)) : title !== about[1]) return null;
     const parts = title.replace(/ Tool$/, "").split(" — ");
     if (parts.length !== 2) return null; // where the server's name ends cannot be told
+    const tool = parts.join(" — ");
     return {
-      tool: parts.join(" — "), answer: answerTo(parts[0], parts[1]), selected: yes[1] === "❯" ? "yes" : "no",
+      tool, answer: answerTo(parts[0], parts[1]), first, selected: top[1] === "❯" ? first : other,
+      call: [tool, ...lines.slice(at + 1, rule), ...body].join("\n"),
       key: lines.slice(at - 2).join("\n").replace(/^ ❯/gm, "  "),
     };
   }
