@@ -23,7 +23,7 @@ export function saveFold(id, open) {
   try { localStorage.setItem(foldKey(id), open ? "open" : "folded"); } catch { /* private window: the choice lasts until the page is left */ }
 }
 
-function Fold({ id, title, usual = false, children }) {
+export function Fold({ id, title, usual = false, children }) {
   const [open, setOpen] = useState(() => savedFold(id, usual));
   // the browser also reports the first opening, which nobody asked for
   const flip = (e) => { const next = e.currentTarget.open; if (next !== open) { setOpen(next); saveFold(id, next); } };

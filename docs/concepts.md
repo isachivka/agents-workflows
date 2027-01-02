@@ -377,10 +377,12 @@ accepted, not sent back. Nested runs and runs of other processes are never in th
 **The Done page** looks back at all of them, accepted or not. At the left are the projects: the folder in a task's `project`, else the
 repository of its PR, else "No project"; two folders with the same last part are two projects, shown with their whole paths. A project
 opens its changelog: its tasks by the day they ended, each with its time and the first paragraph of its agent's report. Without a
-project the page shows, over all of them, how many were done in the last 7 days (today and the six before) and in all, how many wait to be
-accepted, how many were sent back with a remark at least once, and the median time from a run's start to its first ending, with the
-nights and the waiting for the person in it; then the last 14 days, the last week's projects, and the ten tasks that ended last, of every
-project, by day. A task sent back to work leaves the page until it ends
+project the page shows all of them over a period, at first the last 7 days (today and the six before): how many were done in it, how many of
+those wait to be accepted, how many were sent back with a remark at least once, and the median time from a run's start to its first ending, with
+the nights and the waiting for the person in it; then a chart, the period's projects, a block that stays folded or open as you left it, and every task of
+the period by day. Only "done in all" does not depend on the period. The period is chosen as in Grafana: a button with quick periods and two dates,
+arrows to the one before and after, zooming out, and dragging over the chart to zoom in. The bars are days, in a long period weeks or months.
+The choice lasts until the page is left. A task sent back to work leaves the page until it ends
 again, and then stands at its new time. The days are the browser's.
 
 ## Autopilot

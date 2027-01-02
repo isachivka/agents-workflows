@@ -51,6 +51,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `ui/index.html`, `ui/app.js`, `ui/style.css` | The web UI: plain browser JavaScript, no build. `app.js` holds the shell and the run, process, start and settings pages. |
 | `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one, the interrupted ones folded in a list of their own); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, buttons to the terminals and the links of the work (with the product's mark where the address tells it), how far along its steps it is. |
 | `ui/done.js` | Finished tasks on the home screen: the ones to accept, in the list, and one of them with its report, accepting it and sending it back. |
+| `ui/period.js`, `ui/chart.js` | A period chosen as in Grafana (quick ranges, dates, arrows, zooming out), and the bars over it, which zoom in when dragged over. |
 | `ui/shipped.js` | The Done page: every finished task by project and day, and the numbers over them, all counted in the browser from one answer. |
 | `ui/drop.js` | The message field both of them use: a file dropped on it, or chosen with the button a touch screen has, is uploaded, and its path goes into the text. |
 | `ui/inbox.js` | Writing without choosing a run: the field, and what the router did with each message. |

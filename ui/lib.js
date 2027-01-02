@@ -159,6 +159,10 @@ const PATHS = {
   nest: html`<rect x="3" y="3" width="18" height="18" rx="3" /><rect x="8" y="8" width="8" height="8" rx="2" />`,
   sun: html`<circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />`,
   moon: html`<path d="M20 14.4A8.8 8.8 0 0 1 9.6 4a8.8 8.8 0 1 0 10.4 10.4z" />`,
+  left: html`<path d="M15 5l-7 7 7 7" />`,
+  right: html`<path d="M9 5l7 7-7 7" />`,
+  down: html`<path d="M6 9l6 6 6-6" />`,
+  zoomOut: html`<circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-5-5M8 10.5h5" />`,
   shell: html`<path d="M4 17l6-6-6-6" /><path d="M12 19h8" />`,
 };
 export const Icon = ({ name, size = 20 }) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none"
