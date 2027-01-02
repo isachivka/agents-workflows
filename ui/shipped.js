@@ -8,7 +8,7 @@ import { t, tn, getLang, clock, duration, listTitle } from "./text.js";
 
 /** The address of the tasks that name no project. */
 export const NONE = "-";
-const WEEK = 7, DAYS = 14;
+const WEEK = 7, DAYS = 14, LATEST = 10;
 
 const folder = (task) => String(task.vars.project || "").trim().replace(/\/+$/, "");
 const keyOf = (task) => folder(task) || repoName(task.vars) || NONE;
@@ -92,7 +92,14 @@ function Days({ days, now }) {
     <span>${new Date(at).getDate()}</span>${i === 0 || new Date(at).getDate() === 1 ? html`<small>${new Date(at).toLocaleDateString(getLang(), { month: "short" })}</small>` : i === days.length - 1 ? html`<small class="now">${t("shipped.now")}</small>` : ""}</li>`)}</ol></section>`;
 }
 
-function Dashboard({ tasks, now }) {
+/** The tasks that ended last, of every project. `list` is all the projects, so one is named here as at the left. */
+function Latest({ tasks, list, now }) {
+  const names = new Map(list.flatMap((p) => p.tasks.map((x) => [x.id, p.name])));
+  return html`<section><h2>${t("shipped.recent")}</h2><ol class="recent">${byDay(tasks.slice(0, LATEST)).map((d) => html`<li key=${d.at}><h3>${dayName(d.at, now)}</h3>
+    <ul>${d.tasks.map((x) => html`<li key=${x.id}><span>${listTitle(x)}${names.get(x.id) && html`<span class="muted"> · ${names.get(x.id)}</span>`}</span><span class="age">${clock(x.finished.at)}</span></li>`)}</ul></li>`)}</ol></section>`;
+}
+
+function Dashboard({ tasks, list, now }) {
   const s = stats(tasks, now);
   const top = Math.max(1, ...s.byProject.map((p) => p.n));
   return html`<h1>${t("shipped.title")}</h1>
@@ -105,7 +112,8 @@ function Dashboard({ tasks, now }) {
     </dl>
     <${Days} days=${s.days} now=${now} />
     ${s.byProject.length > 0 && html`<section><h2>${t("shipped.byProject")}</h2><dl class="shares">${s.byProject.map((p) => html`<dt key=${p.key}>${nameOf(p)}</dt>
-      <dd><i style=${{ width: `${(80 * p.n) / top}%` }}></i>${p.n}</dd>`)}</dl></section>`}`;
+      <dd><i style=${{ width: `${(80 * p.n) / top}%` }}></i>${p.n}</dd>`)}</dl></section>`}
+    <${Latest} tasks=${tasks} list=${list} now=${now} />`;
 }
 
 function Changelog({ p, now }) {
@@ -129,7 +137,7 @@ export function Shipped({ arg }) {
         ${list.map((x) => html`<${Row} href=${`#/done/${enc(x.key)}`} name=${nameOf(x)} n=${x.tasks.length} sub=${when(x.last, now)} on=${x === p} key=${x.key} />`)}</section>`}
     </aside><${Grip} edge="list" />
     <div class="beside"><main class="detail" key=${p ? p.key : ""}>${p ? html`<${Changelog} p=${p} now=${now} />`
-      : tasks.length > 0 ? html`<${Dashboard} tasks=${tasks} now=${now} />`
+      : tasks.length > 0 ? html`<${Dashboard} tasks=${tasks} list=${list} now=${now} />`
       : html`<h1>${t("shipped.empty")}</h1><p class="body">${t("shipped.emptyText")}</p>`}</main></div>
   </div>`;
 }

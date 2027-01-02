@@ -103,6 +103,29 @@ test("without a project: the numbers over every one of them, and the projects at
     [["#/done", "All projects", "4", "true"], ["#/done/%2Fhome%2Fme%2Fcode%2Fshop", "shop", "3", undefined], ["#/done/%2Fx%2Fmailer", "mailer", "1", undefined]]);
 });
 
+const latest = (root: El) => root.cls("recent")[0].childNodes.map((d) => [d.all("h3")[0].text, d.all("ul")[0].all("li").map((x) => x.all("span").filter((s) => s.parentNode === x).map((s) => s.text))]);
+
+test("the dashboard ends with the last ten tasks of every project by day, each a name, its project and a time", async () => {
+  const at = (back: number, h: number) => S.dayStart(today, back) + h * 3_600_000;
+  const many = Array.from({ length: 8 }, (_, i) => task(at(3, 20 - i), { title: `Older ${i}`, ...shop }));
+  const root = await draw([task(at(0, 0), { title: "Export", ...shop }), task(at(1, 12), { title: "Loose" }), task(at(1, 9), { title: "Letters", pr: "https://github.com/acme/mailer/pull/7" }), ...many], undefined, "Older 6");
+  const [first, second, third, ...rest] = latest(root);
+  const time = (back: number, h: number) => T.clock(at(back, h));
+  assert.deepEqual([first, second], [["Today", [["Export · shop", time(0, 0)]]], ["Yesterday", [["Loose", time(1, 12)], ["Letters · mailer", time(1, 9)]]]]);
+  assert.deepEqual([third![1].length, third![1].at(-1)![0], rest.length], [7, "Older 6 · shop", 0], "the eleventh is not here");
+  const block = root.cls("recent")[0];
+  assert.deepEqual([...block.all("a"), ...block.all("button")], []);
+  assert.doesNotMatch(block.text, /did it/);
+  assert.equal(root.cls("detail")[0].all("section").at(-1)!.all("h2")[0].text, "Latest");
+});
+
+test("two folders with one name are told apart among the latest as at the left, also when one of them is not there", async () => {
+  const of = (project: string, i: number) => task(today - i, { title: `T${i}`, project });
+  const root = await draw([...Array.from({ length: 10 }, (_, i) => of("/a/shop", i)), of("/b/shop", 10)], undefined, "T9");
+  const names = latest(root).flatMap((d: any) => d[1].map((x: string[]) => x[0]));
+  assert.deepEqual([names.length, names[0]], [10, "T0 · /a/shop"]);
+});
+
 test("a project: its tasks by day, each a name, a time and the beginning of its report, and nothing to press", async () => {
   const root = await draw(some(), "/home/me/code/shop", "Old one");
   assert.deepEqual(root.cls("day-log").map((d) => d.all("h2")[0].text), ["Today", "January 5, 2020"]);
@@ -133,6 +156,8 @@ test("in Russian too", async () => {
   const root = await draw(some(), "/home/me/code/shop", "Old one");
   assert.match(root.text, /3 задачи · 2 за 7 дней/);
   assert.deepEqual(root.cls("day-log").map((d) => d.all("h2")[0].text), ["Сегодня", "5 января 2020"]);
+  const dash = await draw(some(), undefined, "Последние");
+  assert.deepEqual(latest(dash).map((d: any) => d[0]), ["Сегодня", "Вчера", "5 января 2020"]);
   const keys = (d: object) => Object.keys(d).filter((k) => k.startsWith("shipped.") && !/\.(few|many)$/.test(k)).sort();
   assert.deepEqual(keys(T.DICT.ru), keys(T.DICT.en));
   T.setLang("en");

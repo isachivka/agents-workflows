@@ -379,7 +379,8 @@ repository of its PR, else "No project"; two folders with the same last part are
 opens its changelog: its tasks by the day they ended, each with its time and the first paragraph of its agent's report. Without a
 project the page shows, over all of them, how many were done in the last 7 days (today and the six before) and in all, how many wait to be
 accepted, how many were sent back with a remark at least once, and the median time from a run's start to its first ending, with the
-nights and the waiting for the person in it; then the last 14 days and the last week's projects. A task sent back to work leaves the page until it ends
+nights and the waiting for the person in it; then the last 14 days, the last week's projects, and the ten tasks that ended last, of every
+project, by day. A task sent back to work leaves the page until it ends
 again, and then stands at its new time. The days are the browser's.
 
 ## Autopilot
