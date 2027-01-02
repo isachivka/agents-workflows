@@ -368,6 +368,39 @@ test("agterm takes flowd's own Down for the person's answer: the dialog is still
   }
 });
 
+test("no line is typed into a dialog, which would take it for an answer: neither between flowd's keys nor after somebody's", async () => {
+  for (const verdict of ["asked", "not_asked"] as const) {
+    const t = await at({ screen: PLAIN, verdicts: [verdict] });
+    if (verdict === "not_asked") show(t, DELETE);
+    const press = t.agterm.press.bind(t.agterm);
+    const during: string[] = [];
+    t.f.store.enqueue(t.id, "pm", "the next line", null, t.clock.t, false);
+    t.agterm.press = async (s, k) => {
+      await press(s, k);
+      if (k !== "\x1b[B") return;
+      await status(t, "idle");
+      t.clock.t += 60_000;
+      await t.f.flush();
+      during.push(...t.agterm.typed().filter((c) => c.includes("the next line")));
+    };
+    await tick(t);
+    assert.deepEqual([t.keys(), during, answers(t).length], [[DOWN, ENTER], [], 1], verdict);
+    await status(t, "idle");
+    t.clock.t += 60_000;
+    await settle(t.f);
+    assert.ok(t.agterm.typed().some((c) => c.includes("the next line")), "it goes out once the dialog is gone");
+    await t.f.close();
+  }
+  const u = await at({ screen: dialog({ extra: [" Hook PreToolUse requires confirmation"] }) });
+  u.f.store.enqueue(u.id, "pm", "the next line", null, u.clock.t, false);
+  await status(u, "idle"); // the person pressed a key in it
+  u.clock.t += 60_000;
+  await settle(u.f);
+  await u.f.flush();
+  assert.deepEqual(u.agterm.typed().filter((c) => c.includes("the next line")), []);
+  await u.f.close();
+});
+
 test("a dialog that flowd leaves after its own key still waits for the person", async () => {
   const t = await at({ screen: PLAIN, verdicts: ["asked"] });
   show(t, PLAIN, [PLAIN]);

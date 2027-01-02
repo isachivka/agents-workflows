@@ -14,7 +14,7 @@ import { agentOf, agentSpawn, lineSkills, resumeSpawn } from "./skills.ts";
 import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, type ChatMessage, type PageAnswer, type Watch } from "./plugins.ts";
 import { Store, type Call, type OutboxRow, type StoredEvent } from "./store.ts";
 import { decide } from "./calls.ts";
-import { toolPrompt, type ToolPrompt } from "./prompts.ts";
+import { atDialog, toolPrompt, type ToolPrompt } from "./prompts.ts";
 import { ASKED_COMMAND, parseVerdict, type AskedInput } from "./asked.ts";
 import type { Presence } from "./presence.ts";
 import { renderTemplate } from "./template.ts";
@@ -253,6 +253,8 @@ export class Flowd {
   private answering = false;
   /** sessions whose dialog is left to the person, with that dialog; `said`: until they write something more */
   private leftPrompts = new Map<string, { key: string; said?: string }>();
+  /** sessions whose dialog flowd is answering now */
+  private keying = new Set<string>();
   /** by session: the check of its dialog (src/asked.ts); no answer yet while it runs */
   private checks = new Map<string, { of: string; answer?: "yes" | "no" }>();
   private askedPool = new CommandPool({ name: "the check", timeoutMs: 60_000, max: 4 });
@@ -2672,6 +2674,12 @@ export class Flowd {
             continue;
           }
         }
+        // agterm calls a session idle on any key in it, flowd's own too: a line typed into a dialog is lost, and its Enter answers it
+        if (this.keying.has(session) || atDialog(await this.termOf(session).text(session)) || this.keying.has(session)) {
+          waiting.add(row.id);
+          this.noteHold(row, session, "asks");
+          continue;
+        }
         // before the line too: the agent's active may come before type() returns
         if (Object.values(run.entries).some((e) => e.wait && !e.wait.parked)) await this.enqueue(() => this.apply(run.id, { kind: "typing", role: row.role }));
         // set before the line goes out, not when it is marked sent: a turn quick enough to end before the
@@ -2930,14 +2938,19 @@ export class Flowd {
     const want = seen.answer === "check" ? this.checkedAnswer(run, at, seen, said) : seen.answer;
     if (!want) return;
     const press = async (key: string) => { keyed = true; await this.termOf(session).press(session, key); };
+    this.keying.add(session);
     try {
       await this.pressAnswer(run, at, seen, want, { checked, read, pause, press, still });
     } finally {
       // left with the dialog still there after a key of flowd's: it waits for the person, whatever agterm made of that key
-      if (keyed) {
-        await pause();
-        const there = await read().catch(() => null);
-        if (there && !this.closing && this.store.sessionStatus(session) === "idle") await this.submit({ type: "agterm.status", data: { session, status: "blocked" }, source: "flowd" });
+      try {
+        if (keyed) {
+          await pause();
+          const there = await read().catch(() => null);
+          if (there && !this.closing && this.store.sessionStatus(session) === "idle") await this.submit({ type: "agterm.status", data: { session, status: "blocked" }, source: "flowd" });
+        }
+      } finally {
+        this.keying.delete(session);
       }
     }
   }

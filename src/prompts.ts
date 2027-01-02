@@ -29,6 +29,9 @@ function answerTo(server: string, tool: string): ToolPrompt["answer"] {
   return READS.has(words[0]) && !words.some((w) => MORE.has(w)) ? "yes" : "check";
 }
 
+/** Claude Code stands at a question before a tool runs, of this kind or another: what is typed there goes into it, and Enter answers it. */
+export const atDialog = (screen: string): boolean => /(^|\n) tab to amend · [^\n]*esc to cancel\s*$/.test(screen);
+
 /**
  * The dialog at the very end of a screen, or null. Read from the bottom up, every line accounted for: one line more, such as
  * the "Rule … says to ask" of a permission rule or what a hook said, and it is another question, the person's.
