@@ -78,3 +78,62 @@ test("a project is its folder, else the PR's repository; the same name twice sho
 test("a report begins with its first paragraph", () => {
   assert.deepEqual(["\n\n It exports. Fast.\nChecked: yes", "", null, " \n "].map(S.lead), ["It exports. Fast.", null, null, null]);
 });
+
+const draw = async (tasks: unknown[], arg: string | undefined, what: string) => {
+  answer = tasks;
+  const root = new El(1, "div");
+  P.render(P.html`<${S.Shipped} arg=${arg} key=${++n} />`, root);
+  for (let i = 0; i < 200 && !root.text.includes(what); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(root.text.includes(what), `never "${what}" in: ${root.text}`);
+  return root;
+};
+const today = new Date().setHours(0, 0, 0, 0);
+const some = () => [
+  task(today, { title: "[KEY-1] export to CSV", ...shop }, { created: today - 7_800_000, finished: { ending: 1, at: today, accepted: false, report: "It exports.\nChecked: yes" } }),
+  task(today, { title: "Search", ...shop }, { remarks: 1 }, null), task(S.dayStart(today, 1), { title: "Letters", project: "/x/mailer" }), task(new Date(2020, 0, 5, 9, 30).getTime(), { title: "Old one", ...shop }, {}, "https://example.com/x works"),
+];
+
+test("without a project: the numbers over every one of them, and the projects at the left", async () => {
+  const root = await draw(some(), undefined, "What was done");
+  const figures = root.cls("figures")[0].all("div").map((d) => [d.all("dd")[0].text, d.all("dt")[0].text]);
+  assert.deepEqual(figures.slice(0, 4), [["3", "done in 7 days"], ["4", "done in all"], ["1", "wait for you to accept"], ["1", "sent back with a remark"]]);
+  assert.match(figures[4].join(" "), /^1 h from the request to done, usuallyyour part of the wait included$/);
+  assert.equal(root.cls("days")[0].all("li").length, 14);
+  assert.deepEqual(root.cls("item").map((a) => [a.attrs.href, a.all("b")[0].text, a.cls("age")[0].text, a.attrs["aria-current"]]),
+    [["#/done", "All projects", "4", "true"], ["#/done/%2Fhome%2Fme%2Fcode%2Fshop", "shop", "3", undefined], ["#/done/%2Fx%2Fmailer", "mailer", "1", undefined]]);
+});
+
+test("a project: its tasks by day, each a name, a time and the beginning of its report, and nothing to press", async () => {
+  const root = await draw(some(), "/home/me/code/shop", "Old one");
+  assert.deepEqual(root.cls("day-log").map((d) => d.all("h2")[0].text), ["Today", "January 5, 2020"]);
+  const log = root.all("article").map((a) => [a.all("h3")[0].all("span")[0].text, a.all("p")[0].text]);
+  assert.deepEqual(log, [["Export to CSV", "It exports."], ["Search", "The agent left no report"], ["Old one", "https://example.com/x works"]]);
+  assert.deepEqual(root.all("article").flatMap((a) => [...a.all("a"), ...a.all("button")]), []);
+  assert.match(root.text, /3 tasks · 2 in 7 days/);
+});
+
+test("an address of no known project is the dashboard; nothing finished yet says what will be here", async () => {
+  assert.ok((await draw(some(), "/gone", "What was done")).cls("figures").length);
+  const none = await draw([task(today, { title: "Loose" })], S.NONE, "Loose");
+  assert.equal(none.all("h1")[0].text, "No project");
+  const empty = await draw([], undefined, "No projects yet");
+  assert.deepEqual([empty.cls("figures").length, empty.cls("item").length], [0, 0]);
+});
+
+test("a date has its year only when it is older than half a year", async () => {
+  const back = (days: number) => S.dayStart(today, days);
+  const root = await draw([task(back(40), { title: "Near", ...shop }), task(back(300), { title: "Far", ...shop })], "/home/me/code/shop", "Far");
+  const [near, far] = root.cls("day-log").map((d) => d.all("h2")[0].text);
+  assert.doesNotMatch(near, /20\d\d/);
+  assert.match(far, /20\d\d/);
+});
+
+test("in Russian too", async () => {
+  T.setLang("ru");
+  const root = await draw(some(), "/home/me/code/shop", "Old one");
+  assert.match(root.text, /3 задачи · 2 за 7 дней/);
+  assert.deepEqual(root.cls("day-log").map((d) => d.all("h2")[0].text), ["Сегодня", "5 января 2020"]);
+  const keys = (d: object) => Object.keys(d).filter((k) => k.startsWith("shipped.") && !/\.(few|many)$/.test(k)).sort();
+  assert.deepEqual(keys(T.DICT.ru), keys(T.DICT.en));
+  T.setLang("en");
+});

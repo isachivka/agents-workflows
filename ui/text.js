@@ -5,7 +5,7 @@
 export const LANGS = ["en", "ru"];
 
 const EN = {
-  "nav.now": "Now", "nav.processes": "Processes", "nav.settings": "Settings", "nav.label": "Sections", "lang.label": "Language",
+  "nav.now": "Now", "nav.done": "Done", "nav.processes": "Processes", "nav.settings": "Settings", "nav.label": "Sections", "lang.label": "Language",
 
   "sw.confirm": "Switch flows off?\n\nEvery running run pauses, agents in the middle of a step are stopped, nothing new starts. Switching it on lets them all go on.",
   "sw.bar": "Flows is off since {when}: nothing new starts, runs are paused, events wait.", "sw.turnOn": "Turn on",
@@ -135,6 +135,12 @@ const EN = {
   "write.send": "Send",
   "write.sent": "Sent. The agent gets it when its turn ends.",
   "done.list": "Done", "done.yesterday": "yesterday", "done.more": "Show {n} more", "done.accepted": "Accepted", "done.report": "What was done", "done.noReport": "The agent left no report",
+  "shipped.title": "What was done", "shipped.every": "All projects", "shipped.projects": "Projects", "shipped.none": "No project", "shipped.noProjects": "No projects yet",
+  "shipped.week": "done in 7 days", "shipped.all": "done in all", "shipped.waiting": "wait for you to accept", "shipped.back": "sent back with a remark",
+  "shipped.usual": "from the request to done, usually", "shipped.usualNote": "your part of the wait included", "shipped.byDay": "By day", "shipped.byProject": "By project in 7 days", "shipped.now": "today",
+  "shipped.tasks.one": "{n} task", "shipped.tasks.other": "{n} tasks", "shipped.ofWeek": "{n} in 7 days",
+  "shipped.today": "today at {at}", "shipped.yesterday": "yesterday at {at}", "shipped.dayToday": "Today", "shipped.dayYesterday": "Yesterday",
+  "shipped.empty": "What was done will be here", "shipped.emptyText": "When the first task is finished, its project appears at the left, and here its numbers and its changelog.",
   "done.accept": "Accept", "done.unaccept": "Take the mark off", "done.remark": "What is still to do? With this text the task goes back to work", "done.back": "Send back to work",
   "back.sending": "Sending it back to work", "back.again": "The task is back at work", "back.wakes": "The agent is waking up", "back.words": "Your words", "back.dismiss": "Dismiss",
   "back.unknown": "The connection to flows is lost. Whether the task went back to work will show once it returns: the page keeps checking. Your text is below.",
@@ -183,7 +189,7 @@ const EN = {
 };
 
 const RU = {
-  "nav.now": "Сейчас", "nav.processes": "Процессы", "nav.settings": "Настройки", "nav.label": "Разделы", "lang.label": "Язык",
+  "nav.now": "Сейчас", "nav.done": "Готово", "nav.processes": "Процессы", "nav.settings": "Настройки", "nav.label": "Разделы", "lang.label": "Язык",
 
   "sw.confirm": "Выключить flows?\n\nВсе работающие прогоны встанут на паузу, агенты посреди шага будут остановлены, новое не запустится. Включишь — всё продолжится.",
   "sw.bar": "Flows выключен с {when}: новое не запускается, прогоны на паузе, события ждут.", "sw.turnOn": "Включить",
@@ -317,6 +323,12 @@ const RU = {
   "write.send": "Отправить",
   "write.sent": "Отправлено. Агент получит, когда закончит ход.",
   "done.list": "Готово", "done.yesterday": "вчера", "done.more": "Показать ещё {n}", "done.accepted": "Принято", "done.report": "Что сделано", "done.noReport": "Агент не оставил отчёта",
+  "shipped.title": "Что сделано", "shipped.every": "Все проекты", "shipped.projects": "Проекты", "shipped.none": "Без проекта", "shipped.noProjects": "Проектов пока нет",
+  "shipped.week": "сделано за 7 дней", "shipped.all": "сделано всего", "shipped.waiting": "ждут приёмки", "shipped.back": "возвращал с замечанием",
+  "shipped.usual": "обычно от просьбы до готово", "shipped.usualNote": "вместе с ожиданием тебя", "shipped.byDay": "По дням", "shipped.byProject": "По проектам за 7 дней", "shipped.now": "сегодня",
+  "shipped.tasks.one": "{n} задача", "shipped.tasks.few": "{n} задачи", "shipped.tasks.many": "{n} задач", "shipped.tasks.other": "{n} задачи", "shipped.ofWeek": "{n} за 7 дней",
+  "shipped.today": "сегодня в {at}", "shipped.yesterday": "вчера в {at}", "shipped.dayToday": "Сегодня", "shipped.dayYesterday": "Вчера",
+  "shipped.empty": "Здесь будет то, что сделано", "shipped.emptyText": "Когда закончится первая задача, слева появится её проект, а здесь статистика и ченжлог.",
   "done.accept": "Принять", "done.unaccept": "Снять отметку", "done.remark": "Что доделать? С этим текстом задача вернётся в работу", "done.back": "Вернуть в работу",
   "back.sending": "Возвращаю в работу", "back.again": "Задача снова в работе", "back.wakes": "Агент просыпается", "back.words": "Твои слова", "back.dismiss": "Убрать",
   "back.unknown": "Связь с flows оборвалась. Вернулась ли задача в работу, станет видно, когда связь появится: страница проверяет сама. Твой текст ниже.",

@@ -2,6 +2,7 @@
 const PAGES = {
   runs: () => ["/api/runs?all=1", "/api/inbox"],
   run: (id) => [`/api/runs/${encodeURIComponent(id)}`],
+  done: () => ["/api/done"],
   processes: () => ["/api/processes", "/api/steps"],
   start: () => ["/api/processes", "/api/sessions"],
   settings: () => ["/api/plugins", "/api/cards"],
@@ -17,4 +18,4 @@ export function needs(hash) {
 }
 
 /** The other tabs' data: asked for once the page stands, so choosing a tab draws it at once. */
-export const later = (hash) => [...new Set(["runs", "processes", "settings"].flatMap((p) => PAGES[p]()))].filter((p) => !needs(hash).includes(p));
+export const later = (hash) => [...new Set(["runs", "done", "processes", "settings"].flatMap((p) => PAGES[p]()))].filter((p) => !needs(hash).includes(p));

@@ -7,6 +7,7 @@ import { CardLines, Choices, isOpen, runName, Said, WorkLinks, WriteBox } from "
 import { needs, later } from "./first.js";
 import { Grip } from "./grip.js";
 import { Now } from "./now.js";
+import { Shipped, NONE } from "./shipped.js";
 import { Agents, ByHand, Details, History, OtherOptions, Pill } from "./side.js";
 import { panelHistory, plainClick } from "./panel.js";
 import { savedTheme, setTheme, systemTheme } from "./theme.js";
@@ -410,10 +411,10 @@ function ThemeSwitch({ theme, onTheme }) {
 }
 
 // runs and processes lay their own list beside the page; the rest is one column
-const PAGES = { runs: Now, processes: Processes, process: Processes, run: Run, start: StartForm, settings: Settings, plugins: Settings };
-const SPLIT = new Set([Now, Processes]);
-const TAB = { runs: "now", run: "now", processes: "processes", process: "processes", start: "processes", settings: "settings", plugins: "settings" };
-const NAV = [["now", "#/runs"], ["processes", "#/processes"], ["settings", "#/settings"]];
+const PAGES = { runs: Now, done: Shipped, processes: Processes, process: Processes, run: Run, start: StartForm, settings: Settings, plugins: Settings };
+const SPLIT = new Set([Now, Shipped, Processes]);
+const TAB = { runs: "now", run: "now", done: "done", processes: "processes", process: "processes", start: "processes", settings: "settings", plugins: "settings" };
+const NAV = [["now", "#/runs"], ["done", "#/done"], ["processes", "#/processes"], ["settings", "#/settings"]];
 
 function pageTitle(page, arg, runs) {
   if (page === "runs" && arg === "new") return t("inbox.row");
@@ -421,6 +422,7 @@ function pageTitle(page, arg, runs) {
     const r = (runs || []).find((x) => x.id === arg);
     return (r && runTitle(r)) || runLabel(arg);
   }
+  if (page === "done" && arg && arg !== NONE) return arg.split("/").pop();
   if ((page === "process" || page === "start") && arg) return arg;
   return t(`nav.${TAB[page] || "now"}`);
 }
