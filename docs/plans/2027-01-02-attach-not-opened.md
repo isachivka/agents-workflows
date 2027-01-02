@@ -57,7 +57,7 @@ Run `node --test test/ui-drop.test.ts`. Expected: fails, `D.watchPicker is not a
  * Tells whether a press on the button opened no picker. An app's web view may refuse one, and then the choice is cancelled
  * at once. A picker that opens takes the page's focus or hides the page before it can be cancelled.
  */
-export function watchPicker(tell, win = window, doc = document) {
+export function watchPicker(tell, win = globalThis, doc = document) {
   let left = false;
   const leave = () => { left = true; tell(false); };
   const hide = () => { if (doc.hidden) leave(); };

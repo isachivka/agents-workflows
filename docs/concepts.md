@@ -428,7 +428,7 @@ person, and it gets no run card. While flows is off a message is refused. With a
 under it writes to that run directly, to its `talk` role or its step's agent.
 
 A file of any type, up to 16 MB, can be dropped on either field (not a folder). On a touch screen the **Attach files** button under
-the field chooses files instead; inside agterm-remote this takes a version that lets a page of the Mac ask for files. flowd keeps a copy under `/tmp/flows` and the
+the field chooses files instead; inside agterm-remote that takes version 0.23.0, and in an older one a line under the button says so. flowd keeps a copy under `/tmp/flows` and the
 field gets its path, which the agent opens like any file. It is a copy also when the browser runs on the same machine: a
 page is never told where such a file lies. The system clears `/tmp`, so a run that comes back to it days later may not find it.
 

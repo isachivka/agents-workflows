@@ -1,6 +1,6 @@
 // A message field that takes files, dropped on it or chosen. A page never learns where such a file lies, so each one is
 // uploaded, and the path of flowd's copy goes into the message for the agent to open.
-import { html, useEffect, useRef } from "./vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "./vendor/preact-htm.js";
 import { api } from "./lib.js";
 import { t } from "./text.js";
 
@@ -73,11 +73,33 @@ export function chosen(input) {
   return files;
 }
 
+/**
+ * Tells whether a press on the button opened no picker. An app's web view may refuse one, and then the choice is cancelled
+ * at once. A picker that opens takes the page's focus or hides the page before it can be cancelled.
+ */
+export function watchPicker(tell, win = globalThis, doc = document) {
+  let left = false;
+  const leave = () => { left = true; tell(false); };
+  const hide = () => { if (doc.hidden) leave(); };
+  win.addEventListener("blur", leave);
+  doc.addEventListener("visibilitychange", hide);
+  return {
+    pressed() { left = false; tell(false); },
+    cancelled() { if (!left) tell(true); },
+    stop() { win.removeEventListener("blur", leave); doc.removeEventListener("visibilitychange", hide); },
+  };
+}
+
 /** For a touch screen, which has nothing to drop a file with: the system's picker. The style hides it elsewhere. */
 export function Attach({ take }) {
   const input = useRef(null);
-  return html`<div class="attach"><button type="button" class="btn" onClick=${() => input.current.click()}>${t("drop.attach")}</button>
-    <input ref=${input} type="file" multiple hidden onChange=${(e) => { const files = chosen(e.currentTarget); if (files.length) take(files); }} /></div>`;
+  const picker = useRef(null);
+  const [shut, setShut] = useState(false);
+  useEffect(() => { picker.current = watchPicker(setShut); return picker.current.stop; }, []);
+  return html`<div class="attach"><button type="button" class="btn" onClick=${() => { picker.current.pressed(); input.current.click(); }}>${t("drop.attach")}</button>
+    <input ref=${input} type="file" multiple hidden onCancel=${() => picker.current.cancelled()}
+      onChange=${(e) => { const files = chosen(e.currentTarget); if (files.length) take(files); }} />
+    ${shut && html`<p class="small muted" role="status">${t("drop.shut")}</p>`}</div>`;
 }
 
 export const Uploading = ({ on }) => (on ? html`<p class="small muted" role="status">${t("drop.busy")}</p>` : null);

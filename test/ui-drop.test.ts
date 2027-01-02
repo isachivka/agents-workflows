@@ -45,3 +45,41 @@ test("chosen files are taken in their order, and the input is emptied so the sam
   assert.deepEqual(D.chosen(input), files);
   assert.equal(input.files.length, 0);
 });
+
+test("a picker that did not open is told apart: the choice is cancelled though the page was never left", () => {
+  const win = new EventTarget(), doc = Object.assign(new EventTarget(), { hidden: false });
+  const told: boolean[] = [];
+  const watch = D.watchPicker((shut: boolean) => told.push(shut), win, doc);
+  const shown = () => told.at(-1);
+
+  watch.pressed();
+  watch.cancelled();
+  assert.equal(shown(), true, "nothing opened");
+  watch.pressed();
+  assert.equal(shown(), false, "a new press starts anew");
+
+  win.dispatchEvent(new Event("blur"));
+  watch.cancelled();
+  assert.equal(shown(), false, "the person closed a picker that was open in the browser");
+
+  watch.pressed();
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  watch.cancelled();
+  assert.equal(shown(), false, "and one that covered the page inside an app");
+
+  // a second press before the picker shows cancels the first choice
+  doc.hidden = false;
+  watch.pressed();
+  watch.pressed();
+  watch.cancelled();
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(shown(), false, "it opened after all");
+
+  watch.stop();
+  const before = told.length;
+  win.dispatchEvent(new Event("blur"));
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(told.length, before, "a field that is gone hears nothing");
+});
