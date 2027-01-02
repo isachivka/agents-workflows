@@ -272,6 +272,7 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       return r;
     }],
     ["GET", /^\/api\/runs$/, (_p, _b, q) => f.runSummaries(q.get("all") === "1", runStatuses(q.get("status")))],
+    ["GET", /^\/api\/done$/, () => f.doneTasks()],
     ["POST", /^\/api\/runs$/, (_p, b) => {
       if (b.inner !== undefined && (!Array.isArray(b.inner) || !b.inner.every((x: unknown) => typeof x === "string" && x))) {
         throw new HttpError(400, { error: "inner must be a list of process names (or none)" });

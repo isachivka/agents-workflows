@@ -102,6 +102,19 @@ export interface PlanItem {
 /** Why a request about a finished run was not done; `code` for the page to say it in its own language. */
 export type Refused = { error: string; code?: "moved" | "off" };
 
+/** A finished task as the Done page reads it (`GET /api/done`). */
+export interface DoneTask {
+  id: string; process: string; label: string; labels: Record<string, string> | null;
+  /** only what names it: `title`, `project`, `pr` */
+  vars: Record<string, string>;
+  created: number;
+  /** its first ending (ms); `finished.at` is the last one */
+  first: number;
+  /** how many times the person sent it back with a remark */
+  remarks: number;
+  finished: NonNullable<RunSummary["finished"]>;
+}
+
 export interface RunSummary {
   /** what a person calls it (runName), and its process (`label:`, else the name; `labels` in each language it has) */
   id: string; name: string; label: string; labels: Record<string, string> | null; process: string;
@@ -3473,6 +3486,22 @@ export class Flowd {
       runs.push(...this.store.unaccepted(names).filter((r) => !have.has(r.id)));
     }
     return (statuses.length ? runs.filter((r) => statuses.includes(r.status)) : runs).map((r) => this.runSummary(r));
+  }
+
+  /** Every finished task, accepted or not, however old: what the person looks back at. The newest ending first. */
+  doneTasks(): DoneTask[] {
+    const names = Object.values(this.defs.processes).filter((p) => p.remark).map((p) => p.name);
+    return this.store.finished(names).flatMap((run) => {
+      const p = this.defs.processes[run.process];
+      const finished = this.finishedOf(run, p);
+      if (!finished) return [];
+      const vars = Object.fromEntries(["title", "project", "pr"].filter((k) => run.vars[k]).map((k) => [k, run.vars[k]]));
+      return [{
+        id: run.id, process: run.process, label: p?.label ?? run.process, labels: p?.labels ?? null, vars,
+        created: this.store.runTimes(run.id)?.created ?? finished.at, first: this.store.firstEnding(run.id) ?? finished.at,
+        remarks: Number(run.vars.remarks) || 0, finished,
+      }];
+    });
   }
 
   runDetail(id: string) {

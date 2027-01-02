@@ -252,3 +252,18 @@ test("unaccepted: every finished run of the processes asked for, newest ending f
   assert.deepEqual(s.unaccepted(["task"]).map((r) => r.id), ["task#2", "task#1"]);
   assert.deepEqual(s.unaccepted([]), []);
 });
+
+test("finished: every finished run of the processes asked for, accepted or not, and when each first ended", () => {
+  const s = new Store(":memory:");
+  s.setAccepted("task#1", done(s, "task#1", 1, 100));
+  done(s, "task#2", 2, 200);
+  done(s, "task#3", 3, 300, { parent: { run: "x#1", entry: "e" } as RunState["parent"] });
+  s.createRun(run("task#4", "task", { status: "stopped" }), 4, 400);
+  s.createRun(run("task#5", "task"), 5, 500);
+  for (let n = 1; n <= 200; n++) done(s, `other#${n}`, n, 1000 + n);
+  assert.deepEqual(s.finished(["task"]).map((r) => r.id), ["task#2", "task#1"]);
+  assert.deepEqual(s.finished([]), []);
+  done(s, "task#1", 1, 5000);
+  assert.deepEqual(s.finished(["task"]).map((r) => r.id), ["task#1", "task#2"], "its last ending places it");
+  assert.deepEqual([s.firstEnding("task#1"), s.firstEnding("task#4")], [100, null]);
+});

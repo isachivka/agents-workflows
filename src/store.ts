@@ -221,10 +221,21 @@ export class Store {
 
   /** Finished runs of these processes the person has not accepted, the newest ending first; nested ones are their parent's. */
   unaccepted(processes: string[]): RunState[] {
+    return this.finished(processes, true);
+  }
+
+  /** Every finished run of these processes, in the same order; `waiting`: only what the person has not accepted. */
+  finished(processes: string[], waiting = false): RunState[] {
     const rows = this.db.prepare(`SELECT state FROM (SELECT state, accepted, (SELECT MAX(id) FROM events WHERE ${ENDING} = runs.id) AS ending FROM runs
       WHERE status = 'done' AND process IN (${processes.map(() => "?").join(", ")}) AND json_extract(state, '$.parent') IS NULL)
-      WHERE ending IS NOT NULL AND ending IS NOT accepted ORDER BY ending DESC`).all(...processes) as Row[];
+      WHERE ending IS NOT NULL ${waiting ? "AND ending IS NOT accepted " : ""}ORDER BY ending DESC`).all(...processes) as Row[];
     return rows.map((r) => JSON.parse(r.state));
+  }
+
+  /** When the run ended for the first time (ms): a remark can bring it back and end it again. */
+  firstEnding(run: string): number | null {
+    const e = this.db.prepare(`SELECT ts FROM events WHERE ${ENDING} = ? ORDER BY id LIMIT 1`).get(run) as Row | undefined;
+    return e ? Number(e.ts) : null;
   }
 
   /**
