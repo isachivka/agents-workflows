@@ -356,6 +356,28 @@ test("the same dialog right after a Yes may be a second call: no second Enter", 
   await t.f.close();
 });
 
+test("agterm takes flowd's own Down for the person's answer: the dialog is still there, so it is still answered", async () => {
+  for (const [screen, verdict, want] of [[PLAIN, "asked", "yes"], [DELETE, "not_asked", "no"]] as const) for (const deaf of [0, 1]) {
+    const t = await at({ screen, verdicts: [verdict] });
+    show(t, screen, undefined, { deaf });
+    const press = t.agterm.press.bind(t.agterm);
+    t.agterm.press = async (s, k) => { await press(s, k); await status(t, "idle"); };
+    await tick(t);
+    assert.deepEqual([t.keys(), answers(t)], [[...Array(deaf + 1).fill(DOWN), ENTER], [`Notes — Delete Notes: ${want}`]]);
+    await t.f.close();
+  }
+});
+
+test("a dialog that flowd leaves after its own key still waits for the person", async () => {
+  const t = await at({ screen: PLAIN, verdicts: ["asked"] });
+  show(t, PLAIN, [PLAIN]);
+  const press = t.agterm.press.bind(t.agterm);
+  t.agterm.press = async (s, k) => { await press(s, k); await status(t, "idle"); };
+  await tick(t);
+  assert.deepEqual([t.keys(), t.f.store.sessionStatus("S9")], [[DOWN, ENTER], "blocked"]);
+  await t.f.close();
+});
+
 test("a terminal that fails right after a Yes does not get it a second time", async () => {
   for (const [screen, keys] of [[PLAIN, [DOWN, ENTER]], [DELETE, [ENTER]]] as const) for (const broken of ["read", "press"]) {
     const t = await at({ screen, verdicts: ["asked"] });

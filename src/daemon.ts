@@ -2880,14 +2880,19 @@ export class Flowd {
     return true;
   }
 
-  /** The agent of a task on autopilot that stands at a question of its own in its terminal now. */
-  private askingAgent(id: string): Asking | undefined {
+  /**
+   * The agent of a task on autopilot that stands at a question of its own in its terminal now. `keyed`: flowd has pressed a
+   * key there, and agterm takes any key for the person's answer and calls the session idle.
+   */
+  private askingAgent(id: string, keyed = false): Asking | undefined {
     const run = this.store.getRun(id);
     if (!run || this.closing || this.off !== null || run.status !== "running" || !this.onAutopilot(run)) return undefined;
     const cur = this.currentEntry(run);
     if (cur?.kind !== "agent" || !cur.role || run.entries[cur.id]?.status !== "active") return undefined;
     const session = run.roles[cur.role];
-    if (!session || agentOf(this.defs.processes[run.process]?.roles[cur.role]?.spawn ?? "") !== "claude" || this.store.sessionStatus(session) !== "blocked") return undefined;
+    if (!session || agentOf(this.defs.processes[run.process]?.roles[cur.role]?.spawn ?? "") !== "claude") return undefined;
+    const status = this.store.sessionStatus(session);
+    if (status !== "blocked" && !(keyed && status === "idle")) return undefined;
     return { entry: cur.id, pass: passOf(run, cur.id), role: cur.role, session };
   }
 
@@ -2912,7 +2917,7 @@ export class Flowd {
     const { session } = at;
     const read = async () => toolPrompt(await this.termOf(session).text(session));
     const pause = () => new Promise((r) => setTimeout(r, this.o.trustPollMs ?? 1_000));
-    let seen = await read();
+    const seen = await read();
     const left = this.leftPrompts.get(session);
     if (seen && left?.key === seen.key && (left.said === undefined || left.said === this.saidKey(run))) return;
     this.leftPrompts.delete(session);
@@ -2920,10 +2925,28 @@ export class Flowd {
     if (!seen?.answer) return;
     const said = this.saidKey(run), checked = seen.answer === "check";
     // asked again before every key: meanwhile the step may have moved on, the person taken over, or taken back what they asked for
-    const still = () => JSON.stringify(this.askingAgent(run)) === JSON.stringify(at) && (!checked || this.saidKey(run) === said);
+    let keyed = false;
+    const still = () => JSON.stringify(this.askingAgent(run, keyed)) === JSON.stringify(at) && (!checked || this.saidKey(run) === said);
     const want = seen.answer === "check" ? this.checkedAnswer(run, at, seen, said) : seen.answer;
     if (!want) return;
-    let moved = false;
+    const press = async (key: string) => { keyed = true; await this.termOf(session).press(session, key); };
+    try {
+      await this.pressAnswer(run, at, seen, want, { checked, read, pause, press, still });
+    } finally {
+      // left with the dialog still there after a key of flowd's: it waits for the person, whatever agterm made of that key
+      if (keyed) {
+        await pause();
+        const there = await read().catch(() => null);
+        if (there && !this.closing && this.store.sessionStatus(session) === "idle") await this.submit({ type: "agterm.status", data: { session, status: "blocked" }, source: "flowd" });
+      }
+    }
+  }
+
+  /** Moves to the answer and presses Enter, each key only after the dialog was read again. */
+  private async pressAnswer(run: string, at: Asking, first: ToolPrompt, want: "yes" | "no",
+    o: { checked: boolean; read: () => Promise<ToolPrompt | null>; pause: () => Promise<unknown>; press: (key: string) => Promise<void>; still: () => boolean }): Promise<void> {
+    const { session } = at, { checked, read, pause, press, still } = o;
+    let seen: ToolPrompt | null = first, moved = false;
     for (let i = 0; i < 3; i++) {
       await pause();
       const p: ToolPrompt | null = await read();
@@ -2931,7 +2954,7 @@ export class Flowd {
       if (p?.key !== seen?.key || !p || !still()) return;
       if (moved ? p.selected !== p.first && p.selected !== want : p.selected !== p.first || p.selected !== seen?.selected) return; // the person moved it
       if (p.selected !== want) {
-        await this.termOf(session).press(session, "\x1b[B"); // from either line to the other one
+        await press("\x1b[B"); // from either line to the other one
         moved = true;
         await pause();
         seen = await read();
@@ -2945,7 +2968,7 @@ export class Flowd {
         this.checks.delete(session);
         this.leftPrompts.set(session, { key: p.key });
       }
-      await this.termOf(session).press(session, "\r");
+      await press("\r");
       await pause();
       seen = await read();
       if (seen?.key === p.key) {
