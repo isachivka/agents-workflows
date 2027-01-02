@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { Cron } from "croner";
 import { linkedDirs, linkedState, loadDefs, type DefCtx } from "./defs.ts";
 import { envName, formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
-import { expandHome, shq, type Hold, type ReviewResult, type SessionInfo, type SessionList, type SpawnOpts, type Terminal } from "./agterm.ts";
+import { composerText, expandHome, shq, type Hold, type ReviewResult, type SessionInfo, type SessionList, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
 import { shrankFromEnd, type DraftBox } from "./input.ts";
 import { currentClaudeSession, findClaudeSession, findCodexSession } from "./transcripts.ts";
@@ -2916,22 +2916,29 @@ export class Flowd {
       seen = await read();
       if (seen?.key === p.key) continue; // not taken, or the same question once more: the answer is the same
       await this.promptAnswered(run, at, p);
+      // a No ends the turn. agterm says so itself; a zmx session has no hook for it, so its input box has to be seen back
+      for (let n = 0; p.answer === "no" && session.startsWith("zmx:") && n < 10 && still(); n++) {
+        const screen = await this.termOf(session).text(session);
+        if (toolPrompt(screen)) return;
+        if (composerText(screen) !== null && still()) await this.submit({ type: "agterm.status", data: { session, status: "idle" }, source: "flowd" });
+        else await pause();
+      }
       return;
     }
     if (seen) this.leftPrompts.set(session, seen.key);
     this.log(`${run} ${at.role}: Claude Code's question in ${session} took no answer; left to the person`);
   }
 
-  private async promptAnswered(id: string, at: { role: string; session: string }, p: ToolPrompt): Promise<void> {
+  private async promptAnswered(id: string, at: { entry: string; pass: string; role: string; session: string }, p: ToolPrompt): Promise<void> {
     const run = this.store.getRun(id);
     if (!run) return;
     await this.submit({ type: "run.prompt", run: this.rootOf(run).id, data: { in: id, role: at.role, tool: p.tool, answer: p.answer }, source: "flowd" });
-    if (p.answer !== "no") return;
+    const now = this.store.getRun(id);
+    // the step moved on, or another agent has it: the line would not be about its work
+    if (p.answer !== "no" || now?.current !== at.entry || passOf(now, at.entry) !== at.pass || now.roles[at.role] !== at.session) return;
     this.store.enqueue(id, at.role, `▶ flow: nobody is asked on autopilot, so flowd answered No to "${p.tool}": it cannot be taken back, or it reaches other people. `
-      + "Do not look for another way to do it. Go on with the step without it, and name it in the task's report.", null, this.now());
-    // a No ends the turn; a zmx session has no hook that says so
-    if (this.store.sessionStatus(at.session) === "blocked") await this.submit({ type: "agterm.status", data: { session: at.session, status: "idle" }, source: "flowd" });
-    void this.flush();
+      + "Do not look for another way to do it. Go on with the step without it, and name it in the task's report.", at.entry, this.now(), false, at.pass);
+    void this.flush(); // it waits for the turn's end
   }
 
   /** A shell entry: run the command as written, the run in its environment; report how it ended. */

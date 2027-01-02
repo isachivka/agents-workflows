@@ -31,12 +31,14 @@ documentation a hook that allows the call does not skip that question. The autop
   runs too, whose session is `blocked`. One way for a new question, the next one in a row, autopilot switched on over one, and a restart.
 - **The reading is strict** (`src/prompts.ts`): from the bottom up, every line accounted for. A line more (a rule, a hook) makes it another question, the person's.
   So no settings file has to be read to know of an ask rule.
-- **The answer** goes by the words of the tool's name. Yes: the first word is one of reading and none is of harm. No: a word of harm. Neither, or both: the person's.
+- **The answer** goes by the words of the tool's name. Yes: the first word is one of reading, and none is of harm, of
+  changing something, or joins two actions. No: a word of harm and not first one of reading. Any other: the person's.
   A claude.ai connector's tool is always the person's: an organization may have set it to ask.
 - **Before every key** the run, step, session, `blocked`, autopilot and the flows switch are checked again, and the dialog has read the same twice. For No, Enter goes
   out only once No is seen selected.
 - **A dialog that stays** is tried three times, then left: the run becomes stuck after 10 minutes and calls the person, as before.
-- **After a No** the agent gets a line: go on without it, by no other way, name it in the report.
+- **After a No** the agent gets a line once its turn is over: go on without it, by no other way, name it in the report. agterm says when that is; for a zmx session
+  flowd waits until the input box is back. Another question on the screen means the turn goes on.
 - **`run.prompt`** on the task keeps each answer that was taken. `flow show` prints them, also after autopilot is off.
 - **The risk is written down**: other people's words reach the agent with nobody looking first.
 

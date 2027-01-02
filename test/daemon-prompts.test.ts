@@ -55,11 +55,69 @@ test("a deletion is refused, and the agent told to go on without it", async () =
   const t = await at({ screen: DELETE });
   await tick(t);
   assert.deepEqual([t.keys(), answers(t)], [[DOWN, ENTER], ["Notes — Delete Notes: no"]]);
-  assert.equal(t.f.store.sessionStatus("S9"), "idle", "the No ended its turn");
+  assert.equal(t.f.store.sessionStatus("S9"), "blocked", "agterm says itself when the turn is over");
+  await status(t, "idle");
   t.clock.t += 60_000;
   await settle(t.f);
   assert.equal(t.agterm.typed().filter((c) => c.includes('flowd answered No to "Notes — Delete Notes"')).length, 1);
   await t.f.close();
+});
+
+test("another question right after a No: the turn has not ended, nothing is typed, and the next read is answered", async () => {
+  const t = await at();
+  const rule = dialog({ extra: ["", " Rule mcp__notes__read from project local settings says to ask.", " /permissions to update rules"] });
+  show(t, DELETE, [rule]);
+  await tick(t);
+  t.clock.t += 60_000;
+  await tick(t);
+  assert.deepEqual([t.keys(), t.f.store.sessionStatus("S9"), t.agterm.typed().filter((c) => c.includes("answered No"))], [[DOWN, ENTER], "blocked", []]);
+  show(t, READ);
+  await tick(t);
+  assert.deepEqual(answers(t), ["Notes — Delete Notes: no", "Notes — Read All Comments: yes"]);
+  await t.f.close();
+});
+
+test("a step that has moved on by the time the No is taken gets no line about it", async () => {
+  const t = await at();
+  show(t, DELETE);
+  const press = t.agterm.press.bind(t.agterm);
+  t.agterm.press = async (s, k) => { await press(s, k); if (k === "\r") await t.f.submit({ type: "entry.report", data: { run: t.id, entry: "b", outcome: "done", by: "human" }, source: "ui" }); };
+  await tick(t);
+  await status(t, "idle");
+  t.clock.t += 60_000;
+  await settle(t.f);
+  assert.deepEqual([answers(t), t.agterm.typed().filter((c) => c.includes("answered No"))], [["Notes — Delete Notes: no"], []]);
+  await t.f.close();
+});
+
+test("a zmx session, which has no hook for it, is free once its input box is back after a No", async () => {
+  const zmx = new FakeAgterm();
+  const home = makeHome({ ...HOME, "processes/work.yaml": TASK["processes/work.yaml"].replace("cwd: /tmp\n", "cwd: /tmp\nterminal: zmx\n") });
+  const s = await startFlowd(home, { zmx });
+  zmx.addSession("zmx:a");
+  const bound = await s.f.submit({ type: "run.start", data: { process: "work", bind: { pm: "zmx:a" } }, source: "ui" });
+  assert.equal(bound.error, undefined);
+  await settle(s.f);
+  await s.f.setAutopilot("work#1", true);
+  const claude = (event: string) => s.f.submit({ type: "claude.status", data: { session: "zmx:a", event }, source: "claude" });
+  await claude("active");
+  await claude("blocked");
+  const rule = "─".repeat(40), box = `${rule}\n❯ \n${rule}\n  ready`;
+  zmx.screens.set("zmx:a", DELETE);
+  let after = 0;
+  zmx.onPress = (_, k) => {
+    if (k === "\x1b[B") zmx.screens.set("zmx:a", dialog({ title: "Notes — Delete Notes", selected: 2 }));
+    else { zmx.screens.set("zmx:a", "…"); after = 1; }
+  };
+  const text = zmx.text.bind(zmx);
+  zmx.text = async (x) => { if (after && ++after === 4) zmx.screens.set("zmx:a", box); return text(x); };
+  await s.f.tickNow();
+  await settle(s.f);
+  assert.equal(s.f.store.sessionStatus("zmx:a"), "idle");
+  s.clock.t += 60_000;
+  await settle(s.f);
+  assert.equal(zmx.typed().filter((c) => c.includes("answered No")).length, 1);
+  await s.f.close();
 });
 
 test("a lost Down never becomes a Yes", async () => {
