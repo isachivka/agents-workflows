@@ -30,7 +30,7 @@ const done = (accepted: boolean) => ({ status: "done", finished: { ending: 1, at
 const shop = { project: "/home/me/code/shop" }, mailer = { pr: "https://github.com/acme/mailer/pull/7" };
 const runs = [
   run("task#1", { title: "Wait shop", ...shop }, { status: "failed", needsYou: true }), run("task#2", { title: "Wait none" }, { status: "failed", needsYou: true }),
-  run("task#3", { title: "Work mailer", ...mailer }), run("task#4", { title: "Work none" }), run("task#5", { title: "Task", ...shop }),
+  run("task#3", { title: "Work mailer", ...mailer }, { roles: { dev: "s1" } }), run("task#4", { title: "Work none" }), run("task#5", { title: "Task", ...shop }),
   run("task#6", { title: "Done shop", ...shop }, done(false)), run("task#7", { title: "Done none" }, done(false)),
   run("task#8", { title: "Past shop", ...shop }, done(true)), run("task#9", { title: "Past none" }, done(true)),
   run("task#10", { title: "Cut shop", ...shop }, { status: "stopped" }),
@@ -79,6 +79,19 @@ test("every list names the project of a run that has one, and leaves no dot for 
   assert.equal(line(9).text, `Past none${clock}`);
   assert.equal(line(10).text, `Cut shopshop · ${clock}`);
   P.render(null, root);
+});
+
+test("the field on a finished task is five lines high, as on Write; the one to a working agent is two", async () => {
+  const rows = async (arg: string, what: string) => {
+    const root = new El(1, "div");
+    P.render(P.html`<${N.Now} arg=${arg} hidden=${new Set()} onHidden=${() => {}} />`, root);
+    await until(root, what);
+    const all = root.all("textarea").map((x) => x.attrs.rows);
+    P.render(null, root);
+    return all;
+  };
+  assert.deepEqual(await rows("task#6", T.t("done.remark")), ["5"]);
+  assert.deepEqual(await rows("task#3", T.t("write.label")), ["2"]);
 });
 
 test("under what was written, the link to the run is followed by its project", async () => {

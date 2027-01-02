@@ -97,7 +97,7 @@ export function DoneTask({ r, now, reload, aside }) {
     ${s.show === "sending" ? html`<${Busy}>${t("back.sending")}<//><${Words} text=${s.text} />` : html`
       <div><button type="button" class=${`btn${accepted ? "" : " primary"}`} onClick=${accept}>${t(accepted ? "done.unaccept" : "done.accept")}</button></div>
       <${Err} msg=${err} />
-      <${TextForm} run=${`back ${r.id}`} start=${s.text} label=${t("done.remark")} button=${t("done.back")} send=${back} />
+      <${TextForm} rows="5" run=${`back ${r.id}`} start=${s.text} label=${t("done.remark")} button=${t("done.back")} send=${back} />
       <${Err} msg=${s.why} />
       <${Choices} r=${r} />`}
     <div class="links"><a class="tl-link" href="#/run/${enc(r.id)}">${t("now.wholeRun")}</a></div>`;

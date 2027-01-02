@@ -138,8 +138,8 @@ export function Choices({ r }) {
 const drafts = new Map();
 
 /** A field for the person's words: takes files, sends on Cmd+Enter, empties only once `send` went through. */
-/** `run`: what its draft is kept under; `start`: the text when there is no draft. */
-export function TextForm({ run, label, button, sent: says, send: post, start }) {
+/** `run`: what its draft is kept under; `start`: the text when there is no draft; `rows`: how many lines high. */
+export function TextForm({ run, label, button, sent: says, send: post, start, rows = "2" }) {
   const [text, setText] = useState(drafts.get(run) || start || "");
   const [err, setErr] = useState(null);
   const [sent, setSent] = useState(false);
@@ -155,7 +155,7 @@ export function TextForm({ run, label, button, sent: says, send: post, start }) 
     setSent(true);
   }, setErr);
   return html`<form class="write" onSubmit=${(e) => { e.preventDefault(); send(); }}>
-    <label>${label}<${DropField} rows="2" value=${text} onText=${(x) => { setText(x); setSent(false); }}
+    <label>${label}<${DropField} rows=${rows} value=${text} onText=${(x) => { setText(x); setSent(false); }}
       onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} take=${take} /></label>
     <${Attach} take=${take} />
     <${Uploading} on=${uploading} />
