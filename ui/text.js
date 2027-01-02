@@ -137,7 +137,7 @@ const EN = {
   "done.list": "Done", "done.yesterday": "yesterday", "done.more": "Show {n} more", "done.accepted": "Accepted", "done.report": "What was done", "done.noReport": "The agent left no report",
   "shipped.title": "What was done", "shipped.every": "All projects", "shipped.projects": "Projects", "shipped.none": "No project", "shipped.noProjects": "No projects yet",
   "shipped.week": "done in 7 days", "shipped.all": "done in all", "shipped.waiting": "wait for you to accept", "shipped.back": "sent back with a remark",
-  "shipped.usual": "from the request to done, usually", "shipped.usualNote": "your part of the wait included", "shipped.byDay": "By day", "shipped.byProject": "By project in 7 days", "shipped.now": "today",
+  "shipped.usual": "usually from request to done", "shipped.usualNote": "your part of the wait included", "shipped.byDay": "By day", "shipped.byProject": "By project in 7 days", "shipped.now": "today",
   "shipped.tasks.one": "{n} task", "shipped.tasks.other": "{n} tasks", "shipped.ofWeek": "{n} in 7 days",
   "shipped.today": "today at {at}", "shipped.yesterday": "yesterday at {at}", "shipped.dayToday": "Today", "shipped.dayYesterday": "Yesterday",
   "shipped.empty": "What was done will be here", "shipped.emptyText": "When the first task is finished, its project appears at the left, and here its numbers and its changelog.",

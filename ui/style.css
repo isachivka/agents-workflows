@@ -401,7 +401,7 @@ table.tech th { color: var(--muted); font-weight: 400; }
   /* four tabs leave it no room */
   .logo { display: none; }
   .nav { gap: 10px; }
-  .nav a:first-child { margin-right: 12px; }
+  .nav a:first-child { margin-right: 20px; }
   .nav a { font-size: 15px; }
   .count { left: calc(100% + 3px); }
   .startbtn { display: none; }
@@ -436,5 +436,6 @@ table.tech th { color: var(--muted); font-weight: 400; }
 }
 @media (max-width: 380px) {
   .nav { gap: 7px; }
+  .nav a:first-child { margin-right: 19px; }
   .nav a { font-size: 14px; }
 }

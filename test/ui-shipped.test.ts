@@ -97,7 +97,7 @@ test("without a project: the numbers over every one of them, and the projects at
   const root = await draw(some(), undefined, "What was done");
   const figures = root.cls("figures")[0].all("div").map((d) => [d.all("dd")[0].text, d.all("dt")[0].text]);
   assert.deepEqual(figures.slice(0, 4), [["3", "done in 7 days"], ["4", "done in all"], ["1", "wait for you to accept"], ["1", "sent back with a remark"]]);
-  assert.match(figures[4].join(" "), /^1 h from the request to done, usuallyyour part of the wait included$/);
+  assert.match(figures[4].join(" "), /^1 h usually from request to doneyour part of the wait included$/);
   assert.equal(root.cls("days")[0].all("li").length, 14);
   assert.deepEqual(root.cls("item").map((a) => [a.attrs.href, a.all("b")[0].text, a.cls("age")[0].text, a.attrs["aria-current"]]),
     [["#/done", "All projects", "4", "true"], ["#/done/%2Fhome%2Fme%2Fcode%2Fshop", "shop", "3", undefined], ["#/done/%2Fx%2Fmailer", "mailer", "1", undefined]]);
