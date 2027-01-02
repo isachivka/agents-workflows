@@ -611,6 +611,8 @@ export class Flowd {
   private async sessionTurn(session: string, status: SessionStatus): Promise<Result> {
     this.store.setSessionStatus(session, status, this.now());
     if (status === "active") this.drafts.delete(session);
+    // somebody else's key, or the next question: what was checked for the last one says nothing of it
+    if (!this.keying.has(session)) this.checks.delete(session);
     for (const r of this.store.openRuns()) {
       if (!Object.values(r.roles).includes(session)) continue;
       if (status === "active") {
@@ -2946,7 +2948,7 @@ export class Flowd {
       try {
         if (keyed) {
           await pause();
-          const there = await read().catch(() => null);
+          const there = await this.termOf(session).text(session).then(atDialog, () => false); // also one that is not flowd's to answer
           if (there && !this.closing && this.store.sessionStatus(session) === "idle") await this.submit({ type: "agterm.status", data: { session, status: "blocked" }, source: "flowd" });
         }
       } finally {
@@ -3404,8 +3406,12 @@ export class Flowd {
     this.stoppedSessions.add(session);
     try {
       const term = this.termOf(session);
-      await term.press(session, "\x1b");
-      await new Promise((r) => setTimeout(r, this.o.pauseKeyDelayMs ?? 1_000));
+      for (let i = 0; i < 3; i++) {
+        await term.press(session, "\x1b");
+        await new Promise((r) => setTimeout(r, this.o.pauseKeyDelayMs ?? 1_000));
+        if (!atDialog(await term.text(session))) break;
+        if (i === 2) throw new Error("its dialog stays after Esc, and a line typed into it would answer it");
+      }
       await term.type(session, line);
       this.lastTyped.set(session, this.now());
       this.log(`${run}: stopped its agent in ${session} (${this.off !== null ? "flows is off" : "switch off"})`);

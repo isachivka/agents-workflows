@@ -401,6 +401,41 @@ test("no line is typed into a dialog, which would take it for an answer: neither
   await u.f.close();
 });
 
+test("an answer checked for a dialog the person has dealt with is not used for the same call again", async () => {
+  const t = await at({ screen: PLAIN, verdicts: ["wait", "not_asked"] });
+  await t.f.tickNow();
+  await until(() => t.j.calls().length > 0);
+  for (const s of ["idle", "active", "blocked"]) await status(t, s); // they allowed it; the agent makes the same call once more
+  t.j.go();
+  await settle(t.f);
+  await tick(t);
+  assert.deepEqual([t.keys(), answers(t)], [[ENTER], ["Notes — Delete Notes: no"]]);
+  await t.f.close();
+});
+
+test("a question of another kind right after flowd's Enter waits for the person", async () => {
+  const t = await at();
+  show(t, READ, [dialog({ extra: [" Hook PreToolUse requires confirmation"] })]);
+  const press = t.agterm.press.bind(t.agterm);
+  t.agterm.press = async (s, k) => { await press(s, k); await status(t, "idle"); };
+  await tick(t);
+  assert.deepEqual([t.keys(), t.f.store.sessionStatus("S9")], [[ENTER], "blocked"]);
+  await t.f.close();
+});
+
+test("switched off over a dialog: Esc until it is gone, and no line into one that stays", async () => {
+  for (const deaf of [1, 99]) {
+    const t = await at({ autopilot: false });
+    let left = deaf;
+    t.agterm.onPress = (_, k) => { if (k === "\x1b" && left-- <= 0) t.agterm.screens.set("S9", "❯ "); };
+    await t.f.turnOff();
+    await settle(t.f);
+    assert.equal(t.keys().length, deaf === 1 ? 2 : 3);
+    assert.equal(t.agterm.typed().filter((c) => c.includes("flows is off")).length, deaf === 1 ? 1 : 0);
+    await t.f.close();
+  }
+});
+
 test("a dialog that flowd leaves after its own key still waits for the person", async () => {
   const t = await at({ screen: PLAIN, verdicts: ["asked"] });
   show(t, PLAIN, [PLAIN]);
