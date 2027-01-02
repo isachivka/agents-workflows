@@ -356,6 +356,25 @@ test("the same dialog right after a Yes may be a second call: no second Enter", 
   await t.f.close();
 });
 
+test("a terminal that fails right after a Yes does not get it a second time", async () => {
+  for (const [screen, keys] of [[PLAIN, [DOWN, ENTER]], [DELETE, [ENTER]]] as const) for (const broken of ["read", "press"]) {
+    const t = await at({ screen, verdicts: ["asked"] });
+    show(t, screen, [screen, screen]);
+    const press = t.agterm.press.bind(t.agterm), text = t.agterm.text.bind(t.agterm);
+    let fail = false;
+    t.agterm.press = async (s, k) => { await press(s, k); if (k === "\r") { if (broken === "press") throw new Error("timed out"); fail = true; } };
+    t.agterm.text = async (s) => { if (fail) { fail = false; throw new Error("no answer"); } return text(s); };
+    for (let i = 0; i < 3; i++) await tick(t);
+    assert.deepEqual([t.keys(), answers(t)], [keys, ["Notes — Delete Notes: yes"]], broken);
+    show(t, "❯ ");
+    await tick(t);
+    show(t, screen);
+    await tick(t);
+    assert.equal(t.j.calls().length, 2, "a later call is checked anew");
+    await t.f.close();
+  }
+});
+
 test("a lost Down never allows, and never refuses, by itself", async () => {
   const t = await at({ screen: PLAIN, verdicts: ["asked"] });
   show(t, PLAIN, undefined, { deaf: 1 });

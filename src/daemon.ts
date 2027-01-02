@@ -2939,19 +2939,23 @@ export class Flowd {
         if (seen.selected !== want) continue; // the key was lost: Enter would give the other answer
       }
       const once = checked && want === "yes";
-      if (once) this.keepPrompt(run, at, p, want); // before the key: the next check has to know of it
+      if (once) {
+        // all before the key, since the terminal may fail after it was taken: the next check knows of this Yes, and this dialog gets no other
+        this.keepPrompt(run, at, p, want);
+        this.checks.delete(session);
+        this.leftPrompts.set(session, { key: p.key });
+      }
       await this.termOf(session).press(session, "\r");
       await pause();
       seen = await read();
       if (seen?.key === p.key) {
         if (!once) continue; // not taken, or the same question once more: the answer is the same
         // a lost key, or the same call again, which may be a second payment: nobody can tell, so no second Enter
-        this.checks.delete(session);
-        this.leftPrompts.set(session, { key: p.key });
         this.log(`${run} ${at.role}: the same question is in ${session} after a Yes; left to the person`);
         return;
       }
       this.checks.delete(session);
+      this.leftPrompts.delete(session);
       if (!once) this.keepPrompt(run, at, p, want);
       if (want === "no") await this.refused(run, at, p, still);
       return;
