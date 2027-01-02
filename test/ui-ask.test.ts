@@ -36,3 +36,18 @@ test("restoring: an ended run's lost window, and where the run comes back with i
   for (const status of ["done", "running"]) assert.deepEqual(gone({ ...lost, status, restores: true }), ["dev"], status);
   assert.deepEqual(gone({ ...lost, restores: true, asleep: ["dev"] }), [], "asleep: it is woken");
 });
+
+test("a run that stands still offers the terminal of the agent that is held, not of the current step's", async () => {
+  const asked: string[] = [];
+  const g = globalThis as unknown as { fetch: unknown };
+  const real = g.fetch;
+  g.fetch = async (url: string) => { asked.push(url); return new Response("{}", { headers: { "content-type": "application/json" } }); };
+  try {
+    const items = A.choices(run({ needsYou: true, lineHeld: { role: "peer", reason: "preview", since: 1 } }), [], () => () => {});
+    assert.equal(items.length, 1);
+    await items[0].go(() => {});
+    assert.match(asked.join(), /S2/);
+    assert.doesNotMatch(asked.join(), /S1/);
+  } finally { g.fetch = real; }
+  assert.deepEqual(A.choices(run({ needsYou: true, lineHeld: { role: "gone", reason: "missing", since: 1 } }), [], () => () => {}), []);
+});

@@ -25,6 +25,7 @@ const EN = {
   "run.finished": "Finished", "run.stopped": "Interrupted by you", "run.stepFailed": "Step “{step}” did not work out",
   "run.stoppedForYou": "The run stopped and waits for you", "run.closesBy": "Closes by itself once {what} arrives",
   "run.lineHeld": "flows cannot write to {role} since {when}", "held.covered": "A window is open over its terminal, close it",
+  "held.preview": "The caret is in a file preview: finish the comment there, if you began one, and press Esc", "run.asks": "{role} waits for an answer in its terminal since {when}", "tag.stuck": "Stands still",
   "held.draft": "Unsent text is in its input box, send or clear it", "held.unclear": "Its input box cannot be read, look into its terminal",
   "held.unreachable": "agterm does not answer or takes no text", "held.missing": "agterm does not have its terminal",
   "run.agentWaitsForYou": "{role} waits for you", "run.agentWaitNote": "waiting: {note}", "run.starting": "Starting",
@@ -202,6 +203,7 @@ const RU = {
   "run.finished": "Готово", "run.stopped": "Прерван тобой", "run.stepFailed": "Шаг «{step}» не получился",
   "run.stoppedForYou": "Процесс остановился и ждёт тебя", "run.closesBy": "Закроется сам, когда дождёмся: {what}",
   "run.lineHeld": "flows не может написать агенту {role} с {when}", "held.covered": "Поверх его терминала открыто окно, закрой его",
+  "held.preview": "Курсор стоит в просмотре файла: закончи там комментарий, если начал, и нажми Esc", "run.asks": "{role} ждёт ответа в своём терминале с {when}", "tag.stuck": "Не идёт",
   "held.draft": "В поле ввода остался неотправленный текст, отправь его или сотри", "held.unclear": "Не получается прочитать поле ввода, загляни в терминал агента",
   "held.unreachable": "agterm не отвечает или не принимает текст", "held.missing": "В agterm нет его терминала",
   "run.agentWaitsForYou": "{role} ждёт тебя", "run.agentWaitNote": "ждёт: {note}", "run.starting": "Запускается",
@@ -506,6 +508,7 @@ export function situation(r) {
   const cur = currentEntry(r);
   if (r.status === "needs-human") return cur && cur.status === "failed" ? "failed" : "stopped";
   if (r.status === "done" || r.status === "stopped") return null;
+  if (r.lineHeld) return "stuck"; // flowd names it only where no question of the run's own comes first
   if (cur && cur.kind === "human" && (cur.status === "active" || cur.status === "waiting")) return "human";
   if (r.agentWait && r.agentWait.human) return "agentAsks";
   if (cur && cur.kind === "inner" && r.needsYou && !cur.child) return "nest";
@@ -521,6 +524,7 @@ export function describeRun(r) {
   switch (situation(r)) {
     case "failed": return { tone: "you", tag: t("tag.stopped"), title: t("run.stepFailed", { step: what }), detail: r.reason };
     case "stopped": return { tone: "you", tag: t("tag.stopped"), title: t("run.stoppedForYou"), detail: r.reason };
+    case "stuck": return { tone: "you", tag: t("tag.stuck"), title: what, detail: lineHeldPhrase(r.lineHeld) };
     case "human": return { tone: "you", tag: t("tag.yourStep"), title: what, detail: r.waitingOn ? t("run.closesBy", { what: eventPhrase(r.waitingOn) }) : null };
     case "agentAsks": return { tone: "you", tag: t("tag.agentAsks"), title: t("run.agentWaitsForYou", { role: cur ? cur.role : "" }), detail: r.agentWait.note };
     case "nest": return { tone: "you", tag: t("tag.nest"), title: t("nest.title", { role: cur.role }), detail: null };
@@ -532,7 +536,6 @@ export function describeRun(r) {
     const n = lang === "ru" ? r.queue.position : ordinalEn(r.queue.position);
     return { tone: "wait", tag: t("tag.queued"), title: t("run.queued", { n, open: r.queue.open, max: r.queue.max }), detail: null };
   }
-  if (r.lineHeld) return { tone: "wait", tag: t("tag.waiting"), title: what, detail: lineHeldPhrase(r.lineHeld) };
   if (cur && cur.kind === "inner" && cur.child) return { tone: "wait", tag: t("tag.waiting"), title: what, detail: null };
   if (r.agentWait) return { tone: "wait", tag: t("tag.agentWaits"), title: what, detail: t("run.agentWaitNote", { note: r.agentWait.note }) };
   if (r.waitUntil) return { tone: "wait", tag: t("tag.waiting"), title: t("wait.until", { when: moment(r.waitUntil, Date.now()) }), detail: null };
@@ -640,6 +643,7 @@ export function headline(r) {
       // one word is no question: say whose word it is
       title: !note ? d.title : /\s/.test(note) ? note : t("ask.bare", { note }) };
   }
+  if (s === "stuck") return { kind: d.tag, title: d.detail, link: null, step }; // why it stands still is the news, not the step
   if (s) return { kind: d.tag, title: d.title, link: null, step: cur ? entryPhrase(cur) : step };
   return { kind: d.tag, title: runTitle(r) || nameOf(r) || runLabel(r.id), link: null, step };
 }
@@ -676,7 +680,7 @@ export function handedBack(child, parent) {
 }
 
 /** A line flowd could not type into an agent's terminal for a while: since when, and why. */
-export const lineHeldPhrase = (h) => sentences([t("run.lineHeld", { role: h.role, when: moment(h.since, Date.now()) }), t(`held.${h.reason}`)]);
+export const lineHeldPhrase = (h) => (h.reason === "asks" ? sentences([t("run.asks", { role: h.role, when: moment(h.since, Date.now()) })]) : sentences([t("run.lineHeld", { role: h.role, when: moment(h.since, Date.now()) }), t(`held.${h.reason}`)]));
 
 export function holdPhrase(h) {
   return h.run ? t("wait.hold", { hold: h.hold, run: h.run }) : t("wait.holdFree", { hold: h.hold });
@@ -686,6 +690,7 @@ export function holdPhrase(h) {
 export function waitingSince(r) {
   const s = situation(r);
   const cur = currentEntry(r);
+  if (s === "stuck") return r.lineHeld.since;
   if (s === "agentAsks") return r.agentWait.since;
   if (s === "human") return (cur && cur.startedAt) || r.updated;
   return r.updated;

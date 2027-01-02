@@ -57,7 +57,7 @@ function Waiting({ r, now, on }) {
   return html`<a class="item" href="#/runs/${enc(r.id)}" title=${lineTitle(r)} aria-current=${on ? "true" : undefined}>
     <b>${listTitle(r)}</b><span class="age">${duration(now - waitingSince(r))}</span>
     <${ProcessLine} r=${r} />
-    <span class="sub">${h.kind} · ${situation(r) === "agentAsks" ? h.title : h.step}</span><span class="cnt">${p.i}/${p.n}</span>
+    <span class="sub">${h.kind} · ${["agentAsks", "stuck"].includes(situation(r)) ? h.title : h.step}</span><span class="cnt">${p.i}/${p.n}</span>
   </a>`;
 }
 
@@ -193,7 +193,7 @@ function Detail({ r, under, now, side, onSide, reload }) {
     ${!r.returned && html`<${CardLines} card=${r.card} />`}
     <${Places} r=${r} />
     ${r.returned && !r.needsYou ? html`<${Returned} r=${r} />` : r.needsYou ? html`<${Said} r=${r} />${r.returned && html`<${Words} text=${r.returned.text} />`}`
-      : html`<p class="body">${live ? sentences([h.step, d.detail, r.lineHeld ? null : t("now.nothingNeeded")]) : t(`now.ended.${r.status}`)}</p>`}
+      : html`<p class="body">${live ? sentences([h.step, d.detail, t("now.nothingNeeded")]) : t(`now.ended.${r.status}`)}</p>`}
     ${situation(r) === "human" && d.detail && html`<p class="body">${d.detail}</p>`}
     <${Choices} r=${r} />
     <${WriteBox} r=${r} />

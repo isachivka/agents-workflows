@@ -2,7 +2,7 @@ import { html, render, useState, useEffect, useRef } from "./vendor/preact-htm.j
 import { api, load, useData, useNow, useRoute, go, attempt, focus, enc, clean, sessionLabel, AskButton, Icon, Err, Loading, ProcessName } from "./lib.js";
 import { repoName } from "./pr.js";
 import { t, setLang, getLang, labelOf, descriptionOf, defaultLang, LANGS, describeRun, situation, currentEntry, headline, entryPhrase, eventPhrase,
-  entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase, lineHeldPhrase, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
+  entryBranch, progress, waitingSince, processFacts, runTitle, duration, moment, runLabel, holdPhrase, thenPhrase, handedBack, entryBadges, entryFacts, roleLine, entryWho } from "./text.js";
 import { CardLines, Choices, isOpen, runName, Said, WorkLinks, WriteBox } from "./ask.js";
 import { needs, later } from "./first.js";
 import { Grip } from "./grip.js";
@@ -162,7 +162,7 @@ function Current({ r, e, now, live, quiet }) {
     <div class="meta"><${Pill} tone=${!live ? "calm" : quiet ? "you" : "work"}>${quiet || !live ? describeRun(r).tag : t("run.now")}<//>
       <span class="muted small">${[live && !quiet && r.status !== "paused" && since ? t("run.running", { d: duration(now - since) }) : "", st.attempts > 1 ? t("run.attempt", { n: st.attempts }) : ""].filter(Boolean).join(" · ")}</span></div>
     <h3>${roleChip(e)}${entryPhrase(e)}</h3>
-    ${quiet || !live ? "" : r.lineHeld ? html`<p class="you-text">${lineHeldPhrase(r.lineHeld)}</p>` : r.agentWait ? html`<p class="muted">${t("run.agentWaitNote", { note: r.agentWait.note })}</p>`
+    ${quiet || !live ? "" : r.agentWait ? html`<p class="muted">${t("run.agentWaitNote", { note: r.agentWait.note })}</p>`
       : r.heldBy ? html`<p class="muted">${holdPhrase(r.heldBy)}</p>`
       : r.waitingOn ? html`<p class="muted">${t("wait.for", { what: eventPhrase(r.waitingOn) })}</p>`
       : e.kind === "agent" && html`<p class="muted">${t("run.agentSilent")}</p>`}

@@ -79,6 +79,11 @@ export function choices(r, sessions, post) {
     if (r.review && terminal) return [{ ...terminal, title: t("act.openReview"), why: t("why.openReview") }];
     return list(link && { title: t("act.openPage"), why: t("why.openPage"), href: link }, terminal);
   }
+  if (s === "stuck") {
+    // the agent that is held back, which need not be the current step's
+    const held = r.roles[r.lineHeld.role];
+    return list(held && { title: t("act.openTerminal"), why: t("why.openTerminal", { role: r.lineHeld.role }), go: (setErr) => focus(held, setErr)() });
+  }
   if (s === "human") return list(openPr, !r.waitingOn && { title: t("act.done"), why: t("why.done"), go: post(`${path}/done`, pinned(r)) });
   if (s === "failed" || s === "stopped") {
     return list({ title: t("act.retry"), why: t("why.retry"), go: post(`${path}/retry`) }, terminal,

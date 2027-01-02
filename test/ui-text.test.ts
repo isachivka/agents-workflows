@@ -99,8 +99,10 @@ test("describeRun covers every situation, and its 'you' tone matches needsYou", 
       { tone: "wait", tag: "Waiting", title: "Waiting for GitHub checks", detail: null }],
     ["queued for a hold", run({ heldBy: { hold: "desk", run: "p#1" } }, [entry("b", { status: "waiting" })]),
       { tone: "wait", tag: "Waiting", title: "Waits for desk: p#1 has it", detail: null }],
-    ["a line held", run({ lineHeld: { role: "dev", reason: "covered", since: new Date(2026, 0, 2, 14, 27).getTime() } }),
-      { tone: "wait", tag: "Waiting", title: "Do b", detail: "flows cannot write to dev since Jan 2, 02:27 PM. A window is open over its terminal, close it." }],
+    ["a line held", run({ needsYou: true, lineHeld: { role: "dev", reason: "covered", since: new Date(2026, 0, 2, 14, 27).getTime() } }),
+      { tone: "you", tag: "Stands still", title: "Do b", detail: "flows cannot write to dev since Jan 2, 02:27 PM. A window is open over its terminal, close it." }],
+    ["an agent asks in its terminal", run({ needsYou: true, lineHeld: { role: "dev", reason: "asks", since: new Date(2026, 0, 2, 14, 27).getTime() } }),
+      { tone: "you", tag: "Stands still", title: "Do b", detail: "dev waits for an answer in its terminal since Jan 2, 02:27 PM." }],
     ["queued", run({ status: "queued", current: null, queue: { position: 2, open: 5, max: 5 } }),
       { tone: "wait", tag: "In line", title: "2nd in line: 5 of 5 runs are working", detail: null }],
     ["paused", run({ status: "paused" }), { tone: "calm", tag: "Paused", title: "Do b", detail: null }],
@@ -132,10 +134,17 @@ test("a run just sent back says what its first agent's turn waits for", () => {
 });
 
 test("every reason a line is held for has its words in both languages", () => {
-  for (const l of T.LANGS) for (const reason of ["covered", "draft", "unclear", "unreachable", "missing"]) assert.ok(T.DICT[l][`held.${reason}`], `${l} ${reason}`);
+  for (const l of T.LANGS) for (const reason of ["covered", "draft", "preview", "unclear", "unreachable", "missing"]) assert.ok(T.DICT[l][`held.${reason}`], `${l} ${reason}`);
+});
+
+test("a run that stands still says why in its headline", () => {
+  const h = T.headline(run({ needsYou: true, lineHeld: { role: "dev", reason: "preview", since: Date.now() } }));
+  assert.match(h.title, /^flows cannot write to dev since .*The caret is in a file preview: .* press Esc\.$/);
+  assert.deepEqual([h.kind, h.step], ["Stands still", "Do b"]);
 });
 
 test("waitingSince is the moment a person was first needed", () => {
+  assert.equal(T.waitingSince(run({ lineHeld: { role: "dev", reason: "draft", since: 6_000 } })), 6_000);
   assert.equal(T.waitingSince(run({ status: "needs-human" })), 9_000);
   assert.equal(T.waitingSince(run({ agentWait: { note: "x", human: true, since: 7_000 } })), 7_000);
   assert.equal(T.waitingSince(run({}, [entry("b", { kind: "human", role: "human", status: "active", startedAt: 5_000 })])), 5_000);
