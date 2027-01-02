@@ -79,10 +79,8 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 /* as wide as when it is the chosen one, so choosing a tab moves nothing */
 .tab { display: inline-grid; }
 .tab::after { content: attr(data-name); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
-/* in the gap after its tab: it comes with the runs, later than the header */
-.nav a:has(.count) { position: relative; }
-.nav a:first-child { margin-right: 14px; }
-.count { position: absolute; left: calc(100% + 5px); color: var(--wait); font-weight: 600; }
+/* takes room only when it is there: the page is drawn with the runs already read, so it does not move the tabs while loading */
+.count { margin-left: 5px; color: var(--wait); font-weight: 600; }
 .theme { display: inline-flex; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; align-items: center; justify-content: center; margin-left: auto; }
 .offbar { background: var(--wait); color: var(--panel); padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-weight: 600; }
 .page { max-width: 1080px; width: 100%; padding: 24px 48px 56px; display: flex; flex-direction: column; gap: 28px; }
@@ -416,9 +414,8 @@ table.tech th { color: var(--muted); font-weight: 400; }
   /* four tabs leave it no room */
   .logo { display: none; }
   .nav { gap: 10px; }
-  .nav a:first-child { margin-right: 20px; }
   .nav a { font-size: 15px; }
-  .count { left: calc(100% + 3px); }
+  .count { margin-left: 3px; }
   .startbtn { display: none; }
   .item.line, .item.past { min-height: 44px; }
   .page { padding: 12px 16px 40px; gap: 22px; }
@@ -451,12 +448,10 @@ table.tech th { color: var(--muted); font-weight: 400; }
 }
 @media (max-width: 380px) {
   .nav { gap: 7px; }
-  .nav a:first-child { margin-right: 19px; }
   .nav a { font-size: 14px; }
 }
 @media (max-width: 350px) {
   .top { gap: 4px; padding: 6px 8px 6px 12px; }
   .nav { gap: 5px; }
-  .nav a:first-child { margin-right: 18px; }
   .nav a { font-size: 13px; }
 }
