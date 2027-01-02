@@ -37,3 +37,11 @@ test("several files go one after another; one that fails says so and the others 
   assert.match(errors[0], /src.*folder/);
   assert.equal(errors[1], "bad.png: the folder is full");
 });
+
+test("chosen files are taken in their order, and the input is emptied so the same file can be chosen again", () => {
+  const files = [file("a.png"), file("b.pdf", "application/pdf")];
+  // a real input's list empties together with its value
+  const input = { files: [...files], set value(v: string) { assert.equal(v, ""); this.files.length = 0; } };
+  assert.deepEqual(D.chosen(input), files);
+  assert.equal(input.files.length, 0);
+});

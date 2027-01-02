@@ -32,7 +32,7 @@ Specs and plans are records: never rewrite an old one to match new code — writ
 | `src/engine.ts` | the pure run state machine: `step(run, input, ctx) → {run, actions}` |
 | `src/store.ts` | SQLite: runs, events, outbox, session statuses |
 | `src/reports.ts` | agents' reports: a copy under an unguessable link, the reports listener (files read-only, a question page's answer), expiry |
-| `src/drops.ts` | files dropped on a message field: a copy under `/tmp/flows` for an agent to open |
+| `src/drops.ts` | files dropped on a message field, or chosen for it on a touch screen: a copy under `/tmp/flows` for an agent to open |
 | `src/ask.ts` | `flow ask`: the question page around an agent's fragment, the answer's shape |
 | `src/translate.ts` | translating a step's prompt for the person reading it: a local command (Codex by default), cached under the state dir's `translations/`, two at a time |
 | `src/command.ts` | runs a local model command (text in, text out), a few at a time, process groups killed on timeout and close |

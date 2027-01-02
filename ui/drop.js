@@ -1,4 +1,4 @@
-// A message field that takes dropped files. A page never learns where a dropped file lies, so each one is
+// A message field that takes files, dropped on it or chosen. A page never learns where such a file lies, so each one is
 // uploaded, and the path of flowd's copy goes into the message for the agent to open.
 import { html, useEffect, useRef } from "./vendor/preact-htm.js";
 import { api } from "./lib.js";
@@ -35,20 +35,14 @@ const base64 = (file) => new Promise((resolve, reject) => {
 // an empty file may read as a bare "data:", with no comma to cut at
 const upload = async (file) => (await api("POST", "/api/drops", { name: file.name, data: file.size ? await base64(file) : "" })).path;
 
-/** The textarea. `onPath` gets each path, `onBusy` whether an upload is under way, `onError` a message or null. */
-export function DropField({ value, rows, onText, onKeyDown, onPath, onBusy, onError }) {
+/** Uploads files for one field: `take(files, folders)`. `onPath` gets each path, `onBusy` whether an upload is under way, `onError` a message or null. */
+export function useUploads({ onPath, onBusy, onError }) {
   const there = useRef(true);
   const waiting = useRef(0);
   useEffect(() => () => { there.current = false; }, []);
   // once the field is gone its message is too: a late path must not land in another run's
   const still = (fn) => (x) => { if (there.current) fn(x); };
-  const over = (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } };
-  const drop = async (e) => {
-    const files = [...e.dataTransfer.files];
-    if (!files.length) return; // dropped text goes where the browser puts it
-    e.preventDefault();
-    // a folder comes as a file that cannot be read; only now, before any await, can the page tell them apart
-    const folders = [...e.dataTransfer.items].filter((x) => x.kind === "file").flatMap((x, i) => (x.webkitGetAsEntry?.()?.isDirectory ? [i] : []));
+  return async (files, folders = []) => {
     onError(null);
     waiting.current++;
     onBusy(true);
@@ -57,7 +51,33 @@ export function DropField({ value, rows, onText, onKeyDown, onPath, onBusy, onEr
     if (errors.length) still(onError)(errors.join("\n"));
     still(onBusy)(waiting.current > 0);
   };
+}
+
+/** The textarea; `take` gets what is dropped on it. */
+export function DropField({ value, rows, onText, onKeyDown, take }) {
+  const over = (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } };
+  const drop = (e) => {
+    const files = [...e.dataTransfer.files];
+    if (!files.length) return; // dropped text goes where the browser puts it
+    e.preventDefault();
+    // a folder comes as a file that cannot be read; only now, before any await, can the page tell them apart
+    take(files, [...e.dataTransfer.items].filter((x) => x.kind === "file").flatMap((x, i) => (x.webkitGetAsEntry?.()?.isDirectory ? [i] : [])));
+  };
   return html`<textarea rows=${rows} value=${value} onInput=${(e) => onText(e.target.value)} onKeyDown=${onKeyDown} onDragOver=${over} onDrop=${drop} />`;
+}
+
+/** What was chosen. Emptied after, or choosing the same file again would be no change. */
+export function chosen(input) {
+  const files = [...input.files];
+  input.value = "";
+  return files;
+}
+
+/** For a touch screen, which has nothing to drop a file with: the system's picker. The style hides it elsewhere. */
+export function Attach({ take }) {
+  const input = useRef(null);
+  return html`<div class="attach"><button type="button" class="btn" onClick=${() => input.current.click()}>${t("drop.attach")}</button>
+    <input ref=${input} type="file" multiple hidden onChange=${(e) => { const files = chosen(e.currentTarget); if (files.length) take(files); }} /></div>`;
 }
 
 export const Uploading = ({ on }) => (on ? html`<p class="small muted" role="status">${t("drop.busy")}</p>` : null);

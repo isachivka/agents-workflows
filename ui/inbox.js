@@ -1,7 +1,7 @@
 // Writing to flows without choosing a run: one field, and under it what became of each message.
 import { html, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, enc, Err, Loading } from "./lib.js";
-import { DropField, Uploading, withPath } from "./drop.js";
+import { Attach, DropField, Uploading, useUploads, withPath } from "./drop.js";
 import { Autopilot, savedAutopilot, saveAutopilot } from "./autopilot.js";
 import { repoName } from "./pr.js";
 import { t, listTitle, moment, runLabel } from "./text.js";
@@ -20,6 +20,7 @@ export function Inbox({ runs, now }) {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const type = (x) => { draft = x; setText(x); };
+  const take = useUploads({ onPath: (p) => type(withPath(draft, p)), onBusy: setUploading, onError: setErr });
   const send = attempt(async () => {
     if (!text.trim() || busy || uploading) return;
     setBusy(true);
@@ -33,8 +34,8 @@ export function Inbox({ runs, now }) {
   const router = runs.find((r) => r.inbox && r.needsYou);
   return html`<h1>${t("inbox.title")}</h1>
     <form class="write" onSubmit=${(e) => { e.preventDefault(); send(); }}>
-      <label>${t("inbox.hint")}<${DropField} rows="5" value=${text} onText=${type} onKeyDown=${keys}
-        onPath=${(p) => type(withPath(draft, p))} onBusy=${setUploading} onError=${setErr} /></label>
+      <label>${t("inbox.hint")}<${DropField} rows="5" value=${text} onText=${type} onKeyDown=${keys} take=${take} /></label>
+      <${Attach} take=${take} />
       <${Uploading} on=${uploading} />
       <${Autopilot} on=${auto} onFlip=${(on) => { setAuto(on); saveAutopilot(on); }} />
       <${Err} msg=${err} />

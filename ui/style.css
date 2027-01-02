@@ -257,6 +257,9 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .autopilot strong { display: block; font-size: 15px; font-weight: 600; }
 .autopilot small { display: block; font-size: 14px; color: var(--muted); }
 .write textarea { font: inherit; font-size: 16px; resize: vertical; }
+/* by what the screen is pressed with, not by its width: a narrow window is common on a computer, where files are dropped */
+.attach { display: none; }
+@media (pointer: coarse) { .attach { display: block; } }
 .where { display: flex; flex-direction: column; gap: 10px; max-width: 640px; margin-top: 10px; }
 .where h2 { font-size: 16px; margin: 0; }
 .links { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 15px; }

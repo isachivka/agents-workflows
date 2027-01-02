@@ -28,7 +28,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `src/engine.ts` | The pure state machine: `step(run, input, ctx) → {run, actions, error?}`. No I/O. |
 | `src/store.ts` | SQLite: runs, events, outbox, session statuses, each run's conversation address. |
 | `src/reports.ts` | Agents' reports: a copy under an unguessable link, the handler of the reports listener (files read-only, a question page's answer and draft), expiry after 30 days. |
-| `src/drops.ts` | Files dropped on a message field: a copy under `/tmp/flows` for an agent to open by its path. |
+| `src/drops.ts` | Files dropped on a message field, or chosen for it on a touch screen: a copy under `/tmp/flows` for an agent to open by its path. |
 | `src/ask.ts` | `flow ask`: the question page around an agent's fragment, and the answer's shape. |
 | `src/translate.ts` | Translating a step's prompt and summary for the person reading it (a prompt on request too, and ahead of time while idle, driven by `src/daemon.ts`): a local command (Codex by default), cached under the state directory's `translations/`, two at a time. |
 | `src/command.ts` | Running a local model command, text in and text out: a few at a time, each in an empty directory, process groups killed on timeout and close. Behind the translator and the cards. |
@@ -51,7 +51,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `ui/now.js`, `ui/ask.js` | The home screen (the runs beside the chosen one, the interrupted ones folded in a list of their own); what a run shows on both it and its own page: the card, what it needs with the buttons for it, the box to write to its agent, buttons to the terminals and the links of the work (with the product's mark where the address tells it), how far along its steps it is. |
 | `ui/done.js` | Finished tasks on the home screen: the ones to accept, in the list, and one of them with its report, accepting it and sending it back. |
 | `ui/shipped.js` | The Done page: every finished task by project and day, and the numbers over them, all counted in the browser from one answer. |
-| `ui/drop.js` | The message field both of them use: a file dropped on it is uploaded, and its path goes into the text. |
+| `ui/drop.js` | The message field both of them use: a file dropped on it, or chosen with the button a touch screen has, is uploaded, and its path goes into the text. |
 | `ui/inbox.js` | Writing without choosing a run: the field, and what the router did with each message. |
 | `ui/autopilot.js` | The autopilot switch, on the "Write" page (its position stays in the browser) and on a task's. |
 | `ui/side.js` | What is behind a run: stepping in by hand (with pausing and stopping it), its data, what happened, as the panel at the right of the home screen; the run's page has the same data and history, and its agents. Remembers in the browser which blocks are open. |
@@ -159,7 +159,7 @@ in the outbox are delivered by the next flush.
   login), so the headers keep the link from spreading (`referrer-policy: no-referrer`,
   `x-robots-tag: noindex`), the Telegram adapter sends no link previews, and copies expire after 30
   days. A report's own JavaScript runs on the reports origin, where nothing of flowd is.
-- A dropped file (`POST /api/drops`) passes the same checks and login as any other write. It lands in `/tmp/flows`, which has to be a
+- A dropped or chosen file (`POST /api/drops`) passes the same checks and login as any other write. It lands in `/tmp/flows`, which has to be a
   folder of flowd's own user, in a folder with a random name, readable by that user only; the name is reduced to letters, digits,
   `_` and `-` before its extension. Any type is taken, and flowd only stores it: it never runs or serves one. It deletes none of them: the system clears `/tmp`.
 - Local processes running as you are trusted: they could edit your files anyway.

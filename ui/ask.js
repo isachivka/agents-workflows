@@ -2,7 +2,7 @@
 // box to write to its agent, and how far along its steps it is.
 import { html, useEffect, useState } from "./vendor/preact-htm.js";
 import { api, useData, attempt, focus, enc, AgentIcon, AskButton, Icon, ProcessName, ProductIcon, Err } from "./lib.js";
-import { DropField, Uploading, withPath } from "./drop.js";
+import { Attach, DropField, Uploading, useUploads, withPath } from "./drop.js";
 import { dotted, issueUrl, productOf, prUrl, repoName, slackUrl } from "./pr.js";
 import { t, getLang, describeRun, situation, currentEntry, headline, progress, filled, waitingSince, duration, runTitle, runLabel, labelOf, descriptionOf, nameOf, agentRole } from "./text.js";
 
@@ -137,7 +137,7 @@ export function Choices({ r }) {
 // unsent words, by run: a finished task can go back to work, or end again, under the person's hands, and its form is another one then
 const drafts = new Map();
 
-/** A field for the person's words: takes dropped files, sends on Cmd+Enter, empties only once `send` went through. */
+/** A field for the person's words: takes files, sends on Cmd+Enter, empties only once `send` went through. */
 /** `run`: what its draft is kept under; `start`: the text when there is no draft. */
 export function TextForm({ run, label, button, sent: says, send: post, start }) {
   const [text, setText] = useState(drafts.get(run) || start || "");
@@ -145,6 +145,7 @@ export function TextForm({ run, label, button, sent: says, send: post, start }) 
   const [sent, setSent] = useState(false);
   const [uploading, setUploading] = useState(false);
   useEffect(() => { if (text) drafts.set(run, text); else drafts.delete(run); }, [text]);
+  const take = useUploads({ onPath: (p) => { setText((x) => withPath(x, p)); setSent(false); }, onBusy: setUploading, onError: setErr });
   const send = attempt(async () => {
     if (!text.trim() || uploading) return;
     // the form may be another one before the answer is here: what is on its way is no draft
@@ -155,8 +156,8 @@ export function TextForm({ run, label, button, sent: says, send: post, start }) 
   }, setErr);
   return html`<form class="write" onSubmit=${(e) => { e.preventDefault(); send(); }}>
     <label>${label}<${DropField} rows="2" value=${text} onText=${(x) => { setText(x); setSent(false); }}
-      onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}
-      onPath=${(p) => { setText((x) => withPath(x, p)); setSent(false); }} onBusy=${setUploading} onError=${setErr} /></label>
+      onKeyDown=${(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} take=${take} /></label>
+    <${Attach} take=${take} />
     <${Uploading} on=${uploading} />
     <${Err} msg=${err} />
     <button class="btn" type="submit" disabled=${!text.trim() || uploading}>${button}</button>
