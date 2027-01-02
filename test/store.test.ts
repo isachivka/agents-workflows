@@ -240,6 +240,19 @@ test("an acceptance survives reopening the database; an older one gets the colum
   again.close();
 });
 
+test("a message keeps whether autopilot was on; an older database gets the column", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "flows-store-")), "flows.db");
+  const old = new DatabaseSync(path);
+  old.exec("CREATE TABLE inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created REAL NOT NULL, state TEXT NOT NULL DEFAULT 'new', run_id TEXT, note TEXT, answer TEXT)");
+  old.exec("INSERT INTO inbox (text, created) VALUES ('old', 1)");
+  old.close();
+  const s = new Store(path);
+  s.addMessage("on", 2, true);
+  s.addMessage("off", 3);
+  assert.deepEqual(s.messages().map((m) => [m.text, m.autopilot]), [["off", false], ["on", true], ["old", false]]);
+  s.close();
+});
+
 test("unaccepted: every finished run of the processes asked for, newest ending first, past the run list's limit", () => {
   const s = new Store(":memory:");
   done(s, "task#1", 1, 100);

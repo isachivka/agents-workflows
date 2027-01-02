@@ -298,10 +298,18 @@ export function makeServer(f: Flowd, uiDir: string, opts: { lan?: boolean; publi
       if ("error" in r) throw new HttpError(409, r);
       return r;
     }],
+    ["POST", /^\/api\/runs\/([^/]+)\/autopilot$/, async ([id], b) => {
+      if (typeof b.on !== "boolean") throw new HttpError(400, { error: "on is true or false" });
+      if (!f.store.getRun(id)) throw new HttpError(404, { error: `no run ${id}` });
+      const r = await f.setAutopilot(id, b.on);
+      if ("error" in r) throw new HttpError(409, r);
+      return r;
+    }],
     ["GET", /^\/api\/inbox$/, () => f.inbox()],
     ["POST", /^\/api\/inbox$/, async (_p, b) => {
       if (typeof b.text !== "string" || !b.text.trim()) throw new HttpError(400, { error: "text is required" });
-      const r = await f.write(b.text.trim());
+      if (b.autopilot !== undefined && typeof b.autopilot !== "boolean") throw new HttpError(400, { error: "autopilot is true or false" });
+      const r = await f.write(b.text.trim(), b.autopilot === true);
       if ("error" in r) throw new HttpError(409, r);
       return r;
     }],

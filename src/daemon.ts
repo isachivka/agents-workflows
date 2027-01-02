@@ -153,6 +153,8 @@ export interface RunSummary {
   agents: Record<string, "claude" | "codex" | "other">;
   /** agent roles run by Claude in agterm: their conversation can be reopened once the session is gone */
   resumable: string[];
+  /** a task of the person's that goes on without asking them; null: not a task, or it has ended */
+  autopilot: boolean | null;
   /** its process has `restore:`: restoring a session brings the run back, and a lost window can be opened again */
   restores: boolean;
   created: number; updated: number;
@@ -172,6 +174,11 @@ export function runName(run: RunState, label: string | undefined, created: numbe
   const d = new Date(created);
   return `${what} · ${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/** What an agent does where it would have asked the person (autopilot). */
+const ALONE = "Decide by your own recommendation and go on with the step; a plan that waited for their yes is approved as written. "
+  + "Leave undone what cannot be taken back and goes beyond the request. Name what you decided, and what only they can do, in the task's report; "
+  + "`flow failed` only when the step cannot be finished without them.";
 
 /** how long every list agterm gives must lack a session before flowd takes it for closed by itself */
 const GONE_MS = 60_000;
@@ -966,6 +973,8 @@ export class Flowd {
         const foreign = d.human === true ? undefined : this.foreignAgent(d, t);
         if (foreign) return { error: foreign };
         const run = this.store.getRun(t.run);
+        const alone = run && d.human === true ? this.nobodyToAsk(run) : undefined;
+        if (alone) return { error: alone };
         const role = run ? this.currentEntry(run)?.role : undefined;
         const bound = run && role ? run.roles[role] : null;
         // Mid-turn (active, or blocked on a prompt) the wait parks on that turn's end, whoever sent it;
@@ -1000,6 +1009,7 @@ export class Flowd {
       case "run.stop":
         return this.stopRun(run);
       case "run.set":
+        if (e.source === "cli" && stringVars(d.vars).autopilot !== undefined) return { error: "only the person turns autopilot on or off, on the task's page" };
         return this.apply(run, { kind: "set", vars: stringVars(d.vars) });
       case "run.ping":
         return this.apply(run, { kind: "ping" });
@@ -1313,6 +1323,59 @@ export class Flowd {
     return { run };
   }
 
+  /** Whether the run is a task the person wrote for, which is what autopilot is offered on: not nested, its process takes remarks. */
+  private isTask(run: RunState): boolean {
+    return !run.parent && Boolean(this.defs.processes[run.process]?.remark);
+  }
+
+  /** The person said this task needs nothing from them; a nested run follows the task it works for. */
+  private onAutopilot(run: RunState): boolean {
+    const root = this.rootOf(run);
+    return root.vars.autopilot === "yes" && this.isTask(root);
+  }
+
+  /** What an agent hears instead of an answer when it asks the person on autopilot. */
+  private nobodyToAsk(run: RunState): string | undefined {
+    if (!this.onAutopilot(run)) return undefined;
+    return `${this.rootOf(run).id} is on autopilot: the person is not asked. ${ALONE}`;
+  }
+
+  /** `POST /api/runs/:id/autopilot`. */
+  setAutopilot(id: string, on: boolean): Promise<{ run: string } | { error: string }> {
+    return this.enqueue(async () => {
+      const why = await this.switchAutopilot(id, on);
+      this.changed("runs");
+      return why ? { error: why } : { run: id };
+    });
+  }
+
+  /** Turned on while an agent of the task waits for the person: what it asked is withdrawn and it is told to go on. Returns why it could not. */
+  private async switchAutopilot(id: string, on: boolean): Promise<string | undefined> {
+    const run = this.store.getRun(id);
+    if (!run) return `no run ${id}`;
+    if (!this.isTask(run) || TERMINAL.includes(run.status)) return `${id} has no autopilot: that is for an open run of a process with \`remark:\` (docs/concepts.md#autopilot) that is not nested`;
+    if (this.onAutopilot(run) === on) return undefined;
+    const r = await this.apply(id, { kind: "set", vars: { autopilot: on ? "yes" : "" } });
+    if (r.error) return r.error;
+    this.log(`${id}: autopilot ${on ? "on" : "off"}`);
+    if (!on) return undefined;
+    let top = this.store.getRun(id)!;
+    for (let c = this.childOf(top); c; c = this.childOf(top)) top = c;
+    const cur = this.currentEntry(top);
+    const wait = cur ? top.entries[cur.id]?.wait : undefined;
+    if (!cur?.role || !wait?.human) return undefined;
+    for (const rv of this.store.openReviews().filter((x) => x.run === top.id && x.entry === cur.id && x.iteration === top.iteration)) {
+      this.store.endReview(rv.id, this.now()); // first: its end is not news for the agent
+      this.background(Promise.resolve(this.agterm.cancelReview?.(rv.id)).catch((e) => this.log(`${top.id}: cancelling review ${rv.id}: ${msg(e)}`)));
+    }
+    this.background(this.closeQuestions());
+    // no longer the person's wait: the line below starts the agent's next turn, which uses it up
+    await this.apply(top.id, { kind: "wait", entry: cur.id, note: "autopilot is on: it goes on by itself", human: false, sessionActive: !wait.parked });
+    this.store.enqueue(top.id, cur.role, `▶ flow: the person turned autopilot on for ${id}: what you asked ("${wait.note}") gets no answer. ${ALONE}`, null, this.now(), true);
+    void this.flush();
+    return undefined;
+  }
+
   /** `POST /api/runs/:id/accept`: the person has looked at what a finished run did, or takes that back. */
   accept(id: string, on: boolean, ending: number): Promise<{ run: string } | Refused> {
     return this.enqueue(async () => {
@@ -1347,7 +1410,7 @@ export class Flowd {
   }
 
   /** `POST /api/inbox`: the person wrote without choosing a run. Kept first, then typed to the router, which is started or brought back. */
-  write(text: string): Promise<{ id: number } | { error: string }> {
+  write(text: string, autopilot = false): Promise<{ id: number } | { error: string }> {
     return this.enqueue(async () => {
       if (this.off !== null) return { error: "flows is off: turn it on, then write" };
       const name = this.inboxProcess();
@@ -1355,7 +1418,7 @@ export class Flowd {
       const at = await this.routerRun(name);
       if ("error" in at) return at;
       const id = this.store.tx(() => {
-        const n = this.store.addMessage(text, this.now());
+        const n = this.store.addMessage(text, this.now(), autopilot);
         this.store.enqueue(at.run, at.role, `▶ flow: message ${n} from the person:\n${text}\n↳ Send it on with \`flow route ${n} …\`; its text goes along by itself.`, null, this.now(), true);
         return n;
       });
@@ -1391,12 +1454,15 @@ export class Flowd {
       if (!hit || !this.defs.processes[hit.run.process]?.inbox) return { error: "only the router's own session routes messages" };
       if ([q.start, q.to, q.offer, q.reply].filter((x) => x !== undefined).length !== 1) return { error: "say one of --start PROCESS, --to RUN, --offer RUN, --reply TEXT" };
       if (!q.ids.length) return { error: "say which message: flow route ID…" };
+      if (q.vars?.autopilot !== undefined) return { error: "only the person turns autopilot on: it goes along with their message by itself" };
       const texts: string[] = [];
+      let autopilot = false;
       for (const id of q.ids) {
         const m = this.store.inboxMessage(id);
         if (!m) return { error: `no message ${id}` };
         if (m.state === "started" || m.state === "passed") return { error: `message ${id} already went to ${m.run}` };
         texts.push(m.text);
+        autopilot ||= m.autopilot;
       }
       const text = texts.join("\n\n");
       const note = q.note?.trim() || null;
@@ -1404,7 +1470,7 @@ export class Flowd {
       if (q.start !== undefined) {
         if (this.defs.processes[q.start]?.inbox) return { error: `${q.start} takes the messages itself: start the process that does the work` };
         if (q.vars?.ask !== undefined || q.vars?.note !== undefined) return { error: "ask is the person's text and note is --note: flowd sets both" };
-        const r = await this.startRun(q.start, {}, undefined, undefined, { ...q.vars, ask: text, ...(note ? { note } : {}) });
+        const r = await this.startRun(q.start, {}, undefined, undefined, { ...q.vars, ask: text, ...(note ? { note } : {}), ...(autopilot && this.defs.processes[q.start]?.remark ? { autopilot: "yes" } : {}) });
         if (!r.run) return { error: r.error ?? `${q.start} did not start` };
         to = { state: "started", run: r.run, note, answer: null };
       } else if (q.reply !== undefined) {
@@ -1422,6 +1488,7 @@ export class Flowd {
           : ended ? (await this.reopen(root.id, at!, "a remark", { text, note: note ?? "" })).error
           : await this.fromInbox(run, text, note);
         if (why) return { error: why };
+        if (autopilot && q.to !== undefined) await this.switchAutopilot(root.id, true);
         to = { state: q.to !== undefined ? "passed" : "offered", run: run.id, note, answer: null };
       }
       this.store.tx(() => { for (const id of q.ids) this.store.routeMessage(id, to); });
@@ -1442,6 +1509,7 @@ export class Flowd {
       const run = this.store.getRun(m.run);
       const why = run ? await this.fromInbox(run, m.text, m.note) : `no run ${m.run}`;
       if (why) return { error: why };
+      if (m.autopilot) await this.switchAutopilot(this.rootOf(run!).id, true);
       this.store.routeMessage(id, { ...m, state: "passed" });
       this.changed("runs");
       return { run: m.run };
@@ -1543,6 +1611,8 @@ export class Flowd {
     const run = this.store.getRun(t.run)!;
     const role = this.currentEntry(run)?.role;
     if (!role || role === "human" || !run.roles[role]) return { error: `${t.run} is at ${t.entry}, which is not an agent's step: only an agent asks` };
+    const alone = this.nobodyToAsk(run);
+    if (alone) return { error: alone };
     let page: { token: string; url: string };
     if (adapter) {
       // the plugin keeps the page; flowd keeps only the question, under an id of its own
@@ -1581,6 +1651,8 @@ export class Flowd {
     const role = this.currentEntry(run)?.role;
     const session = role && role !== "human" ? run.roles[role] : null;
     if (!role || !session || run.current !== t.entry) return { error: `${t.run} is at ${t.entry}, which is not an agent's step: only an agent asks for a review` };
+    const alone = this.nobodyToAsk(run);
+    if (alone) return { error: alone };
     if (session.startsWith("zmx:") || !this.agterm.openReview) return { error: `${role} does not run in agterm, so there is nothing to show a review over: ask on a page with \`flow ask\`` };
     const open = this.store.openReviews().find((r) => r.run === run.id && r.entry === t.entry && r.iteration === run.iteration);
     if (open || this.openingReview.has(run.id)) return { error: `a review of this step is open already${open ? ` (${open.id})` : ""}: end your turn, its answer arrives here` };
@@ -1663,10 +1735,10 @@ export class Flowd {
     void this.flush();
   }
 
-  /** Whether a question still takes answers: the run stands on the entry that asked, in that iteration. */
+  /** Whether a question still takes answers: the run stands on the entry that asked, in that iteration, and not on autopilot. */
   private questionOpen(q: Question): boolean {
     const run = this.store.getRun(q.run);
-    return Boolean(run && !TERMINAL.includes(run.status) && run.current === q.entry && run.iteration === q.iteration);
+    return Boolean(run && !TERMINAL.includes(run.status) && run.current === q.entry && run.iteration === q.iteration && !this.onAutopilot(run));
   }
 
   private questionState(token: string): Record<string, unknown> | null {
@@ -2888,6 +2960,7 @@ export class Flowd {
     if (s?.event) lines.push(`woken by: ${s.event.type}${s.event.outcome ? ` ${s.event.outcome}` : ""} ${JSON.stringify(s.event.data)}`);
     const vars = Object.entries(run.vars);
     if (vars.length) lines.push(`vars: ${vars.map(([k, v]) => `${k}=${v}`).join("  ")}`);
+    if (this.onAutopilot(run)) lines.push(`autopilot: on. The person is not asked anything. ${ALONE}`);
     const skills = entry.step ? this.defs.steps[entry.step]?.skills ?? [] : [];
     if (skills.length) lines.push(`skills: ${skills.join(", ")} (they came with the step's line; load any you do not have yet)`);
     lines.push("", prompt, "", entry.kind === "human"
@@ -3039,6 +3112,7 @@ export class Flowd {
       agents: p ? Object.fromEntries(Object.entries(p.roles).map(([n, r]) => [n, agentOf(r.spawn)])) : {},
       resumable: p && p.terminal !== "zmx" ? Object.keys(p.roles).filter((r) => agentOf(p.roles[r].spawn) !== "other"
         && (!p.restore || (!p.roles[r].beside && !run.parent && Boolean(run.roles[r] || run.asleep?.[r] || this.store.lastSession(run.id, r))))) : [],
+      autopilot: this.isTask(run) && !TERMINAL.includes(run.status) ? this.onAutopilot(run) : null,
       restores: Boolean(p?.restore),
       created: times?.created ?? 0, updated: times?.updated ?? 0,
       plan: (p?.entries ?? []).map((e) => {

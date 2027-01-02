@@ -210,6 +210,8 @@ export interface InboxMessage {
   /** new: the router has it; offered: the person is to send it to `run` */
   state: "new" | "started" | "passed" | "offered" | "answered";
   run: string | null; note: string | null; answer: string | null;
+  /** sent with autopilot on: the task it starts or reaches gets it */
+  autopilot: boolean;
 }
 
 export interface Asleep { agent: "claude" | "codex"; conversation: string; cwd: string; since: number }

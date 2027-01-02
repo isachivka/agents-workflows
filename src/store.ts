@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS cards (
 -- what the person wrote without choosing a run, and where the router sent it
 CREATE TABLE IF NOT EXISTS inbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created REAL NOT NULL, state TEXT NOT NULL DEFAULT 'new',
-  run_id TEXT, note TEXT, answer TEXT);
+  run_id TEXT, note TEXT, answer TEXT, autopilot INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS zmx_close (
   session TEXT PRIMARY KEY, run TEXT NOT NULL, token TEXT NOT NULL, end_event INTEGER NOT NULL,
   state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL);
@@ -82,7 +82,7 @@ const ENDING = "type = 'flow.run.done' AND source = 'flow' AND json_extract(data
 type Row = Record<string, any>;
 const OPEN = `status NOT IN (${TERMINAL.map((s) => `'${s}'`).join(", ")})`;
 
-const toMessage = (r: Row): InboxMessage => ({ id: Number(r.id), text: r.text, created: Number(r.created), state: r.state, run: r.run_id, note: r.note, answer: r.answer });
+const toMessage = (r: Row): InboxMessage => ({ id: Number(r.id), text: r.text, created: Number(r.created), state: r.state, run: r.run_id, note: r.note, answer: r.answer, autopilot: Boolean(r.autopilot) });
 
 function toEvent(row: Row): StoredEvent {
   return {
@@ -122,6 +122,8 @@ export class Store {
     // where the events stood just before a line began to go out, and a zmx spawn's token: closing a done run's zmx agent
     if (!outboxCols.some((c) => c.name === "from_event")) this.db.exec("ALTER TABLE outbox ADD COLUMN from_event INTEGER");
     if (!outboxCols.some((c) => c.name === "spawn_token")) this.db.exec("ALTER TABLE outbox ADD COLUMN spawn_token TEXT");
+    const inboxCols = this.db.prepare("PRAGMA table_info(inbox)").all() as Row[];
+    if (!inboxCols.some((c) => c.name === "autopilot")) this.db.exec("ALTER TABLE inbox ADD COLUMN autopilot INTEGER NOT NULL DEFAULT 0");
     const runCols = this.db.prepare("PRAGMA table_info(runs)").all() as Row[];
     // the flow.run.done event the person accepted: a later ending is another event, so it waits again by itself
     if (!runCols.some((c) => c.name === "accepted")) this.db.exec("ALTER TABLE runs ADD COLUMN accepted INTEGER");
@@ -442,8 +444,8 @@ export class Store {
     this.db.prepare("UPDATE questions SET draft = ? WHERE token = ?").run(JSON.stringify(draft), token);
   }
 
-  addMessage(text: string, now: number): number {
-    return Number(this.db.prepare("INSERT INTO inbox (text, created) VALUES (?, ?)").run(text, now).lastInsertRowid);
+  addMessage(text: string, now: number, autopilot = false): number {
+    return Number(this.db.prepare("INSERT INTO inbox (text, created, autopilot) VALUES (?, ?, ?)").run(text, now, autopilot ? 1 : 0).lastInsertRowid);
   }
 
   /** The person's messages, newest first. */
