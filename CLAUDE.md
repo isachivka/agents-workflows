@@ -42,6 +42,7 @@ Specs and plans are records: never rewrite an old one to match new code — writ
 | `src/transcripts.ts` | finds a role's Claude conversation in `~/.claude/projects` (read-only), for "restore session" |
 | `src/presence.ts` | whether somebody is at this Mac: idle time and the lock screen; whether macOS showed a banner |
 | `src/calls.ts` | when a run's call for the person is a banner, its repeat, or a message in the messenger |
+| `src/prompts.ts` | Claude Code's own question before an MCP tool runs: read off a screen, and its answer on autopilot |
 | `src/plugins.ts` | plugin interface and host: loading, events, watches with backoff, actions |
 | `src/daemon.ts` | `Flowd`: event loop, routing, action execution, outbox flush, ticks, cron, reloads, restart recovery |
 | `src/http.ts` | JSON API, SSE, static UI, hook endpoints, the Host/Origin/content-type guard |

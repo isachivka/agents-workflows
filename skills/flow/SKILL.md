@@ -53,6 +53,8 @@ session and stops the run after the third silent turn end.
 recommended and go on; a plan that waited for their yes is approved as written. Leave undone what cannot be taken back and goes beyond the
 request. Name in the task's report what you decided, and what only they can do. `flow failed` only when the step cannot be
 finished without them. A line `▶ flow: the person turned autopilot on …` means the same for what you have just asked.
+A line `▶ flow: nobody is asked on autopilot, so flowd answered No to …` ends a tool call of yours: go on without it, by no other way, and name it in
+the report. What flowd answered to Claude Code's own questions stands in `flow show`.
 
 ## Talking to the user in the messenger
 

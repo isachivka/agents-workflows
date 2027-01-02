@@ -338,6 +338,12 @@ export class Store {
     return Number((this.db.prepare("SELECT count(*) AS n FROM outbox WHERE run_id = ? AND role = ? AND sent IS NULL").get(runId, role) as Row).n);
   }
 
+  /** What flowd answered Claude Code's own questions in a task on autopilot, nested runs included, oldest first. */
+  prompts(root: string): { ts: number; tool: string; answer: string }[] {
+    return (this.db.prepare("SELECT ts, data FROM events WHERE type = 'run.prompt' AND run_id = ? ORDER BY id").all(root) as Row[])
+      .map((r) => { const d = JSON.parse(r.data); return { ts: Number(r.ts), tool: String(d.tool), answer: String(d.answer) }; });
+  }
+
   /** The session a run's role was bound to last, also once the run has let it go. */
   lastSession(runId: string, role: string): string | null {
     const r = this.db.prepare("SELECT json_extract(data, '$.session') AS session FROM events WHERE type = 'role.bind' AND run_id = ? AND json_extract(data, '$.role') = ? ORDER BY id DESC LIMIT 1").get(runId, role) as Row | undefined;

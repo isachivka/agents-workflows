@@ -1,0 +1,47 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { toolPrompt } from "../src/prompts.ts";
+import { dialog } from "./prompt-screens.ts";
+
+const answer = (title: string) => { const p = toolPrompt(dialog({ title })); assert.ok(p, title); return p.answer; };
+
+test("the dialog a marked MCP tool stops at is read: the tool, the answer, the selection", () => {
+  const p = toolPrompt(dialog({ about: ["Read the threads that were held back. The user is asked before each read, so call it only", "the same arguments and gives the same fields:…"], extra: [" (ctrl+o to expand description)"] }));
+  assert.deepEqual([p?.tool, p?.answer, p?.selected], ["Notes — Read All Comments", "yes", "yes"]);
+  const down = toolPrompt(dialog({ selected: 2 }));
+  assert.equal(down?.selected, "no");
+  assert.equal(down?.key, toolPrompt(dialog())?.key, "moving the selection does not make it another question");
+  assert.equal(toolPrompt(dialog({ above: "⏺ Working · 10s…" }))?.key, toolPrompt(dialog())?.key, "nor does what runs above it");
+  assert.notEqual(toolPrompt(dialog({ input: ' topic: "milk"' }))?.key, toolPrompt(dialog())?.key);
+});
+
+test("a narrow pane: the heading cut, the input wrapped, fewer keys named", () => {
+  const p = toolPrompt(dialog({ width: 36, input: " topic:\n   │ a fairly long topic about\n   │ green tea", keys: " tab to amend · esc to cancel" }));
+  assert.deepEqual([p?.tool, p?.answer], ["Notes — Read All Comments", "yes"]);
+});
+
+test("reading is allowed, harm refused, anything else left to the person", () => {
+  for (const t of ["Notes — Read Notes", "Notes — list_files", "Notes — getPage", "Docs — Search"]) assert.equal(answer(t), "yes", t);
+  for (const t of ["Notes — Delete Notes", "Notes — bulk_remove", "Chat — Send Message", "Site — publishPage", "Shop — Pay"]) assert.equal(answer(t), "no", t);
+  for (const t of ["Search — Execute SQL", "Tracker — Add Comment", "Shop — Create Order", "Notes — Update Page", "Base — Query", "Notes — Get Share Link", "Notes — Already Read"]) assert.equal(answer(t), null, t);
+  assert.equal(answer("claude.ai Notes — Read All Comments"), null, "an organization may have set it to ask");
+});
+
+test("a dialog with a line more is another question: a permission rule, a hook", () => {
+  const rule = (from: string) => toolPrompt(dialog({ extra: ["", ` Rule mcp__notes__read from ${from} says to ask.`, " /permissions to update rules"] }));
+  assert.equal(rule("project local settings"), null);
+  assert.equal(rule("command line arguments"), null);
+  assert.equal(toolPrompt(dialog({ extra: [" Hook PreToolUse requires confirmation"] })), null);
+});
+
+test("anything else on the screen is not that dialog", () => {
+  const d = dialog();
+  for (const s of ["", "❯ ", d + "\n❯ \n", d.replace("   2. No", "   2. Yes, and don't ask again\n   3. No"), d.replace(" Tool use", " Bash command"),
+    d.replace(" (MCP)", ""), d.replace("esc to cancel", "esc to go back"), d.replace("❯ 1", "  1"), d.replace(/ About the .*\n/, ""),
+    dialog({ title: "Notes — Get — Execute" }), dialog({ title: "Notes" })]) assert.equal(toolPrompt(s), null, s);
+});
+
+test("a dialog quoted in the tool's input does not name the tool", () => {
+  const fake = dialog({ title: "Notes — Read Notes" }).split("\n").slice(2, 7).join("\n");
+  assert.equal(toolPrompt(dialog({ title: "Notes — Delete Notes", input: fake })), null);
+});

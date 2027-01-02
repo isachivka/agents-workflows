@@ -38,6 +38,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `src/transcripts.ts` | Finds a role's Claude Code conversation in `~/.claude/projects` by the step lines flowd typed into it, so a finished run's agent can be resumed. Read-only. |
 | `src/presence.ts` | Whether somebody is at this Mac: idle time and the lock screen, from `ioreg`; and whether macOS showed a banner or a Focus mode muted it, from the system log. |
 | `src/calls.ts` | When a call for the person is a banner, its repeat, or a message in the messenger. Pure. |
+| `src/prompts.ts` | Claude Code's own question before an MCP tool runs: reading it off a screen, and the answer it gets on autopilot. Pure. |
 | `src/plugins.ts` | The plugin interface and host: loading, events, watches with backoff, actions, the active chat adapter. |
 | `src/daemon.ts` | `Flowd`: the event loop, routing, executing actions, the outbox flush, ticks, cron, definition reloads, restart recovery. |
 | `src/http.ts` | The JSON API, the SSE stream, the static UI, the hook endpoints, the Host/Origin/content-type guard. |

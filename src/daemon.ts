@@ -14,6 +14,7 @@ import { agentOf, agentSpawn, lineSkills, resumeSpawn } from "./skills.ts";
 import { PluginHost, msg, readPluginConfig, subscriptionKey, type ActiveChat, type ChatMessage, type PageAnswer, type Watch } from "./plugins.ts";
 import { Store, type Call, type OutboxRow, type StoredEvent } from "./store.ts";
 import { decide } from "./calls.ts";
+import { toolPrompt, type ToolPrompt } from "./prompts.ts";
 import type { Presence } from "./presence.ts";
 import { renderTemplate } from "./template.ts";
 import { CardKeeper } from "./card-keeper.ts";
@@ -243,6 +244,9 @@ export class Flowd {
   private zmxClosingPass: Promise<void> | undefined;
   /** the sidebar row's status is being brought up to date (lightRow) */
   private lighting = false;
+  private answering = false;
+  /** sessions whose dialog took no answer, with that dialog: it is the person's from then on */
+  private leftPrompts = new Map<string, string>();
   /** an asking of the terminals for unannounced closes is out (startUnannounced) */
   private unannounced = false;
   private stop!: () => void;
@@ -1060,6 +1064,8 @@ export class Flowd {
       case "role.failed":
       case "run.halt":
         return this.apply(run, { kind: "halt", reason: String(d.reason ?? "role failed") });
+      case "run.prompt": // kept for the task's report
+        return {};
       case "entry.start-blocked":
         return this.apply(run, { kind: "start-blocked", entry, reason: String(d.reason ?? "") });
     }
@@ -2451,6 +2457,7 @@ export class Flowd {
     this.checkLinked();
     this.startUnannounced();
     this.background(Promise.race([this.lightRow(), this.stopping]));
+    this.background(Promise.race([this.answerPrompts(), this.stopping]));
     await this.closeQuestions();
     this.watchReviews();
     this.background(this.callsNow());
@@ -2855,6 +2862,78 @@ export class Flowd {
     return true;
   }
 
+  /** The agent of a task on autopilot that stands at a question of its own in its terminal now. */
+  private askingAgent(id: string): { entry: string; pass: string; role: string; session: string } | undefined {
+    const run = this.store.getRun(id);
+    if (!run || this.closing || this.off !== null || run.status !== "running" || !this.onAutopilot(run)) return undefined;
+    const cur = this.currentEntry(run);
+    if (cur?.kind !== "agent" || !cur.role || run.entries[cur.id]?.status !== "active") return undefined;
+    const session = run.roles[cur.role];
+    if (!session || agentOf(this.defs.processes[run.process]?.roles[cur.role]?.spawn ?? "") !== "claude" || this.store.sessionStatus(session) !== "blocked") return undefined;
+    return { entry: cur.id, pass: passOf(run, cur.id), role: cur.role, session };
+  }
+
+  /**
+   * On autopilot Claude Code's own question before an MCP tool runs gets its answer here (src/prompts.ts says which): no hook
+   * can give it. Looked for on every tick, since a second question right after the first comes with no event. One pass at a time.
+   */
+  private async answerPrompts(): Promise<void> {
+    if (this.answering) return;
+    this.answering = true;
+    try {
+      await Promise.all(this.store.openRuns().map((r) => this.answerPrompt(r.id).catch((e) => this.log(`${r.id}: answering Claude Code's question: ${msg(e)}`))));
+    } finally {
+      this.answering = false;
+    }
+  }
+
+  private async answerPrompt(run: string): Promise<void> {
+    const at = this.askingAgent(run);
+    if (!at) return;
+    const { session } = at;
+    const read = async () => toolPrompt(await this.termOf(session).text(session));
+    const pause = () => new Promise((r) => setTimeout(r, this.o.trustPollMs ?? 1_000));
+    // asked again before every key: meanwhile the step may have moved on, or the person taken over
+    const still = () => JSON.stringify(this.askingAgent(run)) === JSON.stringify(at);
+    let seen = await read();
+    if (!seen || this.leftPrompts.get(session) !== seen.key) this.leftPrompts.delete(session);
+    else return;
+    for (let i = 0; i < 3; i++) {
+      await pause();
+      const p: ToolPrompt | null = await read();
+      // not the same twice: it is being drawn, or somebody is at it; the next tick looks again
+      if (!p?.answer || p.key !== seen?.key || p.selected !== seen.selected || !still()) return;
+      if (p.answer === "yes" && p.selected !== "yes") return; // the person moved it
+      if (p.selected !== p.answer) {
+        await this.termOf(session).press(session, "\x1b[B");
+        await pause();
+        seen = await read();
+        if (seen?.key !== p.key || !still()) return;
+        if (seen.selected !== p.answer) continue; // the key was lost: Enter would allow it
+      }
+      await this.termOf(session).press(session, "\r");
+      await pause();
+      seen = await read();
+      if (seen?.key === p.key) continue; // not taken, or the same question once more: the answer is the same
+      await this.promptAnswered(run, at, p);
+      return;
+    }
+    if (seen) this.leftPrompts.set(session, seen.key);
+    this.log(`${run} ${at.role}: Claude Code's question in ${session} took no answer; left to the person`);
+  }
+
+  private async promptAnswered(id: string, at: { role: string; session: string }, p: ToolPrompt): Promise<void> {
+    const run = this.store.getRun(id);
+    if (!run) return;
+    await this.submit({ type: "run.prompt", run: this.rootOf(run).id, data: { in: id, role: at.role, tool: p.tool, answer: p.answer }, source: "flowd" });
+    if (p.answer !== "no") return;
+    this.store.enqueue(id, at.role, `▶ flow: nobody is asked on autopilot, so flowd answered No to "${p.tool}": it cannot be taken back, or it reaches other people. `
+      + "Do not look for another way to do it. Go on with the step without it, and name it in the task's report.", null, this.now());
+    // a No ends the turn; a zmx session has no hook that says so
+    if (this.store.sessionStatus(at.session) === "blocked") await this.submit({ type: "agterm.status", data: { session: at.session, status: "idle" }, source: "flowd" });
+    void this.flush();
+  }
+
   /** A shell entry: run the command as written, the run in its environment; report how it ended. */
   private runShell(run: string, entry: string, command: string, cwd: string, env: Record<string, string>, timeoutMs: number): Promise<void> {
     const [bin, ...args] = this.o.shell ?? ["/bin/zsh", "-lc"];
@@ -2971,6 +3050,9 @@ export class Flowd {
     const vars = Object.entries(run.vars);
     if (vars.length) lines.push(`vars: ${vars.map(([k, v]) => `${k}=${v}`).join("  ")}`);
     if (this.onAutopilot(run)) lines.push(`autopilot: on. The person is not asked anything. ${ALONE}`);
+    // after the switch is off again too: what was allowed stays allowed, and the report names it
+    const prompts = this.store.prompts(this.rootOf(run).id);
+    if (prompts.length) lines.push("answered without the person, for the task's report (Claude Code asked before these tools ran):", ...prompts.map((p) => `- ${new Date(p.ts).toISOString()} ${p.tool}: ${p.answer === "yes" ? "allowed" : "refused"}`));
     const skills = entry.step ? this.defs.steps[entry.step]?.skills ?? [] : [];
     if (skills.length) lines.push(`skills: ${skills.join(", ")} (they came with the step's line; load any you do not have yet)`);
     lines.push("", prompt, "", entry.kind === "human"
