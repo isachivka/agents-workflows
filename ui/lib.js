@@ -124,7 +124,18 @@ function Asking({ target, label, question, yes, act, onError, cls }) {
 /** A button that asks first, in its own place on the page. Another `target` is another question. */
 export const AskButton = ({ cls = "btn", ...p }) => html`<${Asking} ...${p} cls=${cls} key=${p.target} />`;
 
-export const focus = (sid, onError) => attempt(() => api("POST", `/api/sessions/${enc(sid)}/focus`), onError);
+/** A link that opens an agterm session in agterm-remote on an Android phone; null elsewhere, and for a zmx session, which that app does not have. */
+const phoneLink = (sid) => {
+  const [, id, right] = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(:right)?$/i.exec(sid) || [];
+  // with the package named, Chrome can offer the app's Play page where the app is missing or too old
+  return id && /Android/.test(navigator.userAgent)
+    ? `intent://session/${id}?pane=${right ? "right" : "left"}#Intent;scheme=agterm-remote;package=dev.isachivka.agtermremote;end` : null;
+};
+export const focus = (sid, onError) => attempt(async () => {
+  const link = phoneLink(sid);
+  if (link) location.href = link;
+  else await api("POST", `/api/sessions/${enc(sid)}/focus`);
+}, onError);
 export const isUrl = (v) => /^https?:\/\//.test(String(v));
 export const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== null));
 export const sessionLabel = (s) => `${s.workspace} / ${s.name || s.title || s.id.slice(0, 8)}`;

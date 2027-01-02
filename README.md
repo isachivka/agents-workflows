@@ -113,7 +113,8 @@ flow start demo
 4. The last step is yours. The Now page lists `demo#1` under "Waiting for you"; open it and press
    **Done**. `flow ls --all` shows the run `done`.
 
-The **Agent terminal** button on a run selects that agent's session in agterm.
+The **Agent terminal** button on a run selects that agent's session in agterm. On an Android phone it
+opens the session in [agterm-remote](https://github.com/isachivka/agterm-remote).
 
 ## A process at a glance
 
