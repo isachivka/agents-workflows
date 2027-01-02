@@ -53,7 +53,8 @@ Entry statuses, per iteration: `pending` → `waiting` (for an event) or `active
 A stop ends the run and every run nested in it, then looks at each terminal session their roles hold:
 
 - One flowd spawned for them: an agent in the middle of a turn gets Esc, then the session closes.
-- One bound by hand, or lent by a run that goes on: Esc in the middle of a turn, and it stays open.
+- One bound by hand, or lent by a run that goes on: Esc in the middle of a turn, and the stop leaves it open. With `restore` one
+  bound by hand may close a moment later: [A session and its run](#a-session-and-its-run).
 - One another open run works in: left alone.
 - A split window closes only when flowd spawned both halves for the stopped runs.
 - A zmx session is touched only while its label carries the token of flowd's spawn.
@@ -71,7 +72,9 @@ In a process with [`restore`](processes.md#process-keys) (the sample `task`) a w
 - **Restore session** brings the run back with the conversation, at the human step `restore` names. The run waits for the person
   there; **Done** ends it, and the window closes. Pressed twice it shows the window already open.
 - When agterm cannot say which sessions are open, nothing is opened: press it again.
-- Windows the person opened or bound by hand are never closed.
+- **A window bound by hand** (**rebind**) was handed to the run, so it closes with it too, if it stands in the process's own
+  workspace and the run kept it to the end.
+- Any other window stays: one in another workspace, one no run was given, one with a split pane that is not the run's.
 
 In other processes restoring opens the conversation alone: the run stays ended, and the window is the person's to close.
 

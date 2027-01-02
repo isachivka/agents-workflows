@@ -70,10 +70,11 @@ agterm took longer than a minute to bring its sessions back after a restart, and
 
 ## A window is left in agterm after its run ended
 
-flowd closes only what it opened itself, and only in a process with [`restore`](processes.md#process-keys) (or `hibernate`).
+In a process with [`restore`](processes.md#process-keys) flowd closes what it opened itself, and what was bound to the run by hand
+in the process's own workspace; with `hibernate` only what it opened itself.
 
-- Check: `~/.local/state/flows/flowd.log` says `closing <session> failed` when it tried. Nothing there: the session was opened or
-  bound by hand, was recognised only by its name, has a split pane that is not the run's, or its agent is still in a turn.
+- Check: `~/.local/state/flows/flowd.log` says `closing <session> failed` when it tried. Nothing there: no run was ever given the
+  session, it was bound by hand in another workspace, was recognised only by its name, has a split pane that is not the run's, or its agent is still in a turn.
 - Fix: close it in agterm; the conversation stays on disk.
 
 ## A run stopped with "the agent has not started 2 min after its line was delivered"

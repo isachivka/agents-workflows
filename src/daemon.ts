@@ -800,6 +800,8 @@ export class Flowd {
     } finally {
       this.processingEvent = undefined;
     }
+    // not flowd's own: a stop reads that one to close a window that opened too late
+    if (result.error && e.type === "role.bind" && e.data.by !== "spawn") this.store.markRefused(id);
     this.store.markProcessed(id);
     this.changed("runs");
     return result;
@@ -3303,8 +3305,8 @@ export class Flowd {
   }
 
   /**
-   * `restore:` processes only: a window flowd opened for a run, and that no open run holds any more, closes once its
-   * agents' turns are over. What is flowd's is read from the recorded binds each time, so a restart, a reloaded
+   * `restore:` processes only: a window flowd opened for a run, or the person handed to one, and that no open run holds any
+   * more, closes once its agents' turns are over. Whose it is is read from the recorded binds each time, so a restart, a reloaded
    * definition and a close that failed need nothing of their own.
    */
   private async closeLeftWindows(): Promise<void> {
@@ -3335,7 +3337,15 @@ export class Flowd {
     if (live.split?.working || live.split?.blocked || [live.status, this.store.sessionStatus(session)].some((s) => s === "active" || s === "blocked")) return false;
     const id = this.store.lastBinder(session);
     const run = id ? this.store.getRun(id) : null;
-    if (!run || !this.defs.processes[run.process]?.restore || !this.spawnedFor(session, [run.id])) return false;
+    if (!run) return false;
+    const p = this.defs.processes[run.process];
+    if (!p?.restore) return false;
+    if (!this.spawnedFor(session, [run.id])) {
+      // bound by hand it was handed to the run, if it stands where the process's windows do and the run kept it in that role;
+      // a bind still queued hands over nothing, and the role tells one that was refused before refusals were marked
+      const bind = this.store.lastBindIn(run.id, session);
+      if (!bind || bind.by === "spawn" || !bind.processed || run.roles[bind.role] !== session || live.workspace !== (p.workspace ?? run.process)) return false;
+    }
     // a pane's id comes back with the next split, which may be the person's: it must still be a role's
     return !session.endsWith(":right") || Object.values(run.roles).includes(session);
   }

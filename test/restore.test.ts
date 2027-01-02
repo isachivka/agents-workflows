@@ -247,29 +247,112 @@ test("a definition that gains the key while flowd runs covers the runs already t
   await t.f.close();
 });
 
-test("a window replaced in an open run closes; one the person bound stays when the run ends", async () => {
+const bind = (t: T, role: string, session: string, run = ID) => t.f.submit({ type: "role.bind", run, data: { role, session, by: "human" }, source: "ui" });
+/** the person's own window, in the workspace of the process unless said otherwise */
+const own = (t: T, id: string, workspace = "work") => t.agterm.sessions.push({ id, name: id, cwd: "/", workspace });
+
+test("a window replaced in an open run closes", async () => {
   const t = await up();
-  t.agterm.addSession("H1");
+  own(t, "H1");
   await t.begin();
   await t.until(() => t.run().roles.dev === "S1");
-  await t.f.submit({ type: "role.bind", run: ID, data: { role: "dev", session: "H1", by: "human" }, source: "ui" });
+  await bind(t, "dev", "H1");
   await t.tick();
   assert.deepEqual(closes(t), ["close S1"]);
+  await t.f.close();
+});
+
+test("a window bound by hand in the process's workspace closes with its run, once its agent's turn is over", async () => {
+  for (const how of ["end", "stop", "restart"]) {
+    let t = await up();
+    own(t, "H1");
+    await t.begin();
+    await t.until(() => t.run().roles.dev === "S1");
+    await bind(t, "dev", "H1");
+    await t.tick();
+    t.agterm.calls = [];
+    if (how === "stop") await t.f.submit({ type: "run.stop", run: ID, data: {}, source: "ui" });
+    else await t.finish();
+    await t.status("H1", "active");
+    await t.tick();
+    assert.deepEqual(closes(t), [], `${how}: at work`);
+    await t.status("H1", "completed");
+    if (how === "restart") {
+      await t.f.close();
+      t = await up(undefined, { agterm: t.agterm }, t.home);
+    }
+    await t.tick();
+    assert.deepEqual(closes(t), ["close H1"], how);
+    await t.f.close();
+  }
+});
+
+test("one half flowd's, the other bound by hand: the window closes with the run", async () => {
+  const t = await up();
+  await t.begin();
+  await t.until(() => t.run().roles.dev === "S1");
+  own(t, "S1:right");
+  await bind(t, "peer", "S1:right");
   await t.finish();
   await t.tick();
   assert.deepEqual(closes(t), ["close S1"]);
   await t.f.close();
 });
 
-test("a half that is the person's keeps the window open", async () => {
+test("a window bound by hand stays: in another workspace, replaced in its run, or beside a half nobody bound", async () => {
+  for (const how of ["elsewhere", "replaced", "half"]) {
+    const t = await up();
+    own(t, "H1", how === "elsewhere" ? "W" : "work");
+    await t.begin();
+    await t.until(() => t.run().roles.dev === "S1");
+    await bind(t, "dev", "H1");
+    if (how === "replaced") await bind(t, "dev", "S1");
+    if (how === "half") own(t, "H1:right");
+    await t.f.submit({ type: "run.stop", run: ID, data: {}, source: "ui" });
+    await t.tick();
+    assert.ok(!closes(t).includes("close H1"), how);
+    await t.f.close();
+  }
+  const t = await up();
+  own(t, "H1", "plain");
+  await t.begin({}, "plain");
+  await t.until(() => t.run("plain#1").roles.dev === "S1");
+  await bind(t, "dev", "H1", "plain#1");
+  await t.done("b", "plain#1");
+  await t.tick();
+  assert.deepEqual(closes(t), [], "no restore");
+  await t.f.close();
+});
+
+test("a window known only by its name stays after a bind of it that did not take: refused, queued, or refused before refusals were marked", async () => {
+  for (const how of ["refused", "queued", "queued for its own role", "unmarked"]) {
+    const t = await up(work({ name: "mine" }));
+    t.agterm.sessions.push({ id: "H1", name: "mine", cwd: "/", workspace: "work" });
+    t.agterm.failSpawn = 1;
+    await t.begin();
+    await t.until(() => t.run().roles.dev === "H1");
+    if (how === "refused") assert.match((await bind(t, "peer", "H1")).error ?? "", /already dev/);
+    await t.f.submit({ type: "run.stop", run: ID, data: {}, source: "ui" });
+    if (how !== "refused") {
+      const id = t.f.store.addEvent({ type: "role.bind", run: ID, data: { role: how === "queued for its own role" ? "dev" : "peer", session: "H1", by: "human" }, source: "ui" }, t.clock.t);
+      if (how === "unmarked") t.f.store.markProcessed(id);
+    }
+    await t.tick();
+    assert.deepEqual(closes(t), [], how);
+    await t.f.close();
+  }
+});
+
+test("a refused bind to another run does not take flowd's window from the run that has it", async () => {
   const t = await up();
   await t.begin();
   await t.until(() => t.run().roles.dev === "S1");
-  t.agterm.addSession("S1:right");
-  await t.f.submit({ type: "role.bind", run: ID, data: { role: "peer", session: "S1:right", by: "human" }, source: "ui" });
+  await t.begin();
+  await t.until(() => t.run("work#2").roles.dev === "S2");
+  assert.match((await bind(t, "dev", "S1", "work#2")).error ?? "", /already bound to work#1/);
   await t.finish();
   await t.tick();
-  assert.deepEqual(closes(t), []);
+  assert.deepEqual(closes(t), ["close S1"]);
   await t.f.close();
 });
 

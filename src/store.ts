@@ -99,6 +99,9 @@ function toQuestion(r: Row): Question {
     ...(r.adapter ? { adapter: r.adapter } : {}), ...(r.closed ? { closed: Number(r.closed) } : {}) };
 }
 
+/** a role.bind that was not refused (`markRefused`) */
+const TOOK = "json_extract(data, '$.refused') IS NULL";
+
 export class Store {
   db: DatabaseSync;
   private depth = 0;
@@ -165,6 +168,11 @@ export class Store {
 
   markProcessed(id: number): void {
     this.db.prepare("UPDATE events SET processed = 1 WHERE id = ?").run(id);
+  }
+
+  /** A bind that was answered with an error: it stays on record and says nothing about whose the session is. */
+  markRefused(id: number): void {
+    this.db.prepare("UPDATE events SET data = json_set(data, '$.refused', json('true')) WHERE id = ?").run(id);
   }
 
   runEvents(runId: string, limit = 300): StoredEvent[] {
@@ -337,16 +345,16 @@ export class Store {
   }
 
   /** A run's newest role.bind of a session (a refused bind in another run does not count: it is that run's). */
-  lastBindIn(runId: string, session: string): { id: number; by: string; token: string | null; found: boolean } | null {
-    const r = this.db.prepare("SELECT id, data FROM events WHERE type = 'role.bind' AND run_id = ? AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(runId, session) as Row | undefined;
+  lastBindIn(runId: string, session: string): { id: number; by: string; role: string; token: string | null; found: boolean; processed: boolean } | null {
+    const r = this.db.prepare(`SELECT id, data, processed FROM events WHERE type = 'role.bind' AND run_id = ? AND json_extract(data, '$.session') = ? AND ${TOOK} ORDER BY id DESC LIMIT 1`).get(runId, session) as Row | undefined;
     if (!r) return null;
     const d = JSON.parse(r.data);
-    return { id: Number(r.id), by: String(d.by ?? "human"), token: typeof d.token === "string" ? d.token : null, found: d.found === true };
+    return { id: Number(r.id), by: String(d.by ?? "human"), role: String(d.role ?? ""), token: typeof d.token === "string" ? d.token : null, found: d.found === true, processed: Boolean(r.processed) };
   }
 
   /** The run whose handled role.bind of a session is the newest of all. */
   lastBinder(session: string): string | null {
-    const r = this.db.prepare("SELECT run_id FROM events WHERE type = 'role.bind' AND processed = 1 AND json_extract(data, '$.session') = ? ORDER BY id DESC LIMIT 1").get(session) as Row | undefined;
+    const r = this.db.prepare(`SELECT run_id FROM events WHERE type = 'role.bind' AND processed = 1 AND json_extract(data, '$.session') = ? AND ${TOOK} ORDER BY id DESC LIMIT 1`).get(session) as Row | undefined;
     return r?.run_id ?? null;
   }
 
