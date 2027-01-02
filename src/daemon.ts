@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Cron } from "croner";
 import { linkedDirs, linkedState, loadDefs, type DefCtx } from "./defs.ts";
-import { formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
+import { envName, formatDuration, matches, missingProcess, newRun, ordinal, passOf, renderData, renderPrompt, renderWith, step } from "./engine.ts";
 import { expandHome, shq, type Hold, type ReviewResult, type SessionInfo, type SessionList, type SpawnOpts, type Terminal } from "./agterm.ts";
 import { zmxName } from "./zmx.ts";
 import { shrankFromEnd, type DraftBox } from "./input.ts";
@@ -174,6 +174,10 @@ export function runName(run: RunState, label: string | undefined, created: numbe
   const d = new Date(created);
   return `${what} · ${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/** A step's shell sees every var's name in capitals, so any spelling of this one would pass there for the switch. */
+const setsAutopilot = (vars: unknown): boolean => Object.keys(stringVars(vars)).some((k) => envName(k) === "AUTOPILOT");
+const NOT_A_VAR = "autopilot is not set as a variable: only the person turns it on or off, on the task's page or beside Send";
 
 /** What an agent does where it would have asked the person (autopilot). */
 const ALONE = "Decide by your own recommendation and go on with the step; a plan that waited for their yes is approved as written. "
@@ -881,6 +885,7 @@ export class Flowd {
     const entry = e.entry ?? "";
     switch (e.type) {
       case "run.start":
+        if (setsAutopilot(d.vars)) return { error: NOT_A_VAR };
         return this.startRun(String(d.process ?? ""), stringVars(d.bind), str(d.trigger), undefined, stringVars(d.vars), { inner: strings(d.inner) });
       case "run.nested-end":
         return this.nestedEnd(run);
@@ -1009,7 +1014,7 @@ export class Flowd {
       case "run.stop":
         return this.stopRun(run);
       case "run.set":
-        if (e.source === "cli" && stringVars(d.vars).autopilot !== undefined) return { error: "only the person turns autopilot on or off, on the task's page" };
+        if (setsAutopilot(d.vars)) return { error: NOT_A_VAR };
         return this.apply(run, { kind: "set", vars: stringVars(d.vars) });
       case "run.ping":
         return this.apply(run, { kind: "ping" });
@@ -1454,7 +1459,7 @@ export class Flowd {
       if (!hit || !this.defs.processes[hit.run.process]?.inbox) return { error: "only the router's own session routes messages" };
       if ([q.start, q.to, q.offer, q.reply].filter((x) => x !== undefined).length !== 1) return { error: "say one of --start PROCESS, --to RUN, --offer RUN, --reply TEXT" };
       if (!q.ids.length) return { error: "say which message: flow route ID…" };
-      if (q.vars?.autopilot !== undefined) return { error: "only the person turns autopilot on: it goes along with their message by itself" };
+      if (setsAutopilot(q.vars)) return { error: NOT_A_VAR };
       const texts: string[] = [];
       let autopilot = false;
       for (const id of q.ids) {
@@ -1593,6 +1598,11 @@ export class Flowd {
   async ask(q: { session?: string; run?: string; entry?: string; file?: string; link?: string; note: string }): Promise<{ url: string; chat?: string } | { error: string }> {
     if (q.file && q.link) return { error: "give the question as a FILE or as --link, not both" };
     if (!q.file && !q.link) return { error: "give the question as a FILE (a fragment) or as --link (a page you made)" };
+    // first: on autopilot no refusal below may point to another way to ask
+    const asking = this.resolveTarget({ session: q.session, run: q.run, entry: q.entry });
+    const asker = "error" in asking ? null : this.store.getRun(asking.run);
+    const alone = asker && this.nobodyToAsk(asker);
+    if (alone) return { error: alone };
     const p = this.plugins.pagesAdapter();
     if (p && "error" in p) return p;
     // a fragment goes to the listener while it is on; a page of the agent's own only an adapter can read answers from
@@ -1611,8 +1621,6 @@ export class Flowd {
     const run = this.store.getRun(t.run)!;
     const role = this.currentEntry(run)?.role;
     if (!role || role === "human" || !run.roles[role]) return { error: `${t.run} is at ${t.entry}, which is not an agent's step: only an agent asks` };
-    const alone = this.nobodyToAsk(run);
-    if (alone) return { error: alone };
     let page: { token: string; url: string };
     if (adapter) {
       // the plugin keeps the page; flowd keeps only the question, under an id of its own

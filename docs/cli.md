@@ -260,7 +260,7 @@ Starts a run and prints its id (`pr-loop#3`). `--bind` attaches a role to an exi
 session id; unbound roles are spawned when their first line is due. `--var` (repeatable) sets run
 variables before the first entry starts, so its prompt and a role's `name:` can read them; a value
 may hold spaces and `=`: `flow start triage --var title="Fix the login timeout" --var item=42`. In
-a repeating process they last for the first iteration, like any vars. Refused when the process is
+a repeating process they last for the first iteration, like any vars. Refused for the variable `autopilot` ([autopilot](concepts.md#autopilot)), when the process is
 invalid, when one session is given to two roles (`--bind a=S --bind b=S`: a session plays one
 role of a run), or a session is bound to another open run — unless that run stands on an `inner` entry
 lending that session's agent: then the new run is nested there (see "Nested runs" in

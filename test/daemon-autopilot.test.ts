@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { loadDefs } from "../src/defs.ts";
+import { shellEnv } from "../src/engine.ts";
 import { serve } from "./http-helpers.ts";
 import { makeHome, proc, settle, startFlowd, STEP_FILES } from "./daemon-helpers.ts";
 
@@ -29,7 +32,7 @@ const wait = (t: T, human: boolean) => t.f.submit({ type: "entry.wait", data: { 
 const status = (t: T, s: string) => t.f.submit({ type: "agterm.status", data: { session: "S9", status: s }, source: "agterm" });
 const summary = (t: T, id = t.id) => t.f.runSummary(t.f.store.getRun(id)!);
 
-test("on autopilot a review, a question page and a wait for the person are refused, with what to do instead", async () => {
+test("on autopilot a review and a wait for the person are refused, with what to do instead", async () => {
   const t = await at("work", true);
   for (const r of [await t.f.review({ session: "S9", file: t.file, note: "x" }), await wait(t, true)] as { error: string }[]) {
     assert.match(r.error, /^work#1 is on autopilot: the person is not asked\. Decide by your own recommendation/);
@@ -53,10 +56,39 @@ test("without autopilot all is as before, and a run that is no task has no switc
   await p.f.close();
 });
 
-test("only the person switches it: flow set is refused", async () => {
+test("only the switch sets it: the variable is refused in any case, from every way vars come in, and the plan is still shown", async () => {
+  const s = await serve({ ...HOME });
+  s.agterm.addSession("S9");
+  await s.call("POST", "/api/runs", { process: "work", bind: { pm: "S9" } });
+  await settle(s.f);
+  const file = join(makeHome({}), "plan.md");
+  writeFileSync(file, "# Plan\n");
+  assert.ok("id" in await s.f.review({ session: "S9", file, note: "x" }));
+  const ask = loadDefs(join(import.meta.dirname, "..", "examples"), new Set(), new Set()).processes.task.entries.find((e) => e.id === "ask-person")!.sh!;
+  for (const key of ["autopilot", "AUTOPILOT", "Autopilot"]) {
+    const vars = { [key]: "yes" };
+    for (const r of [
+      await s.call("POST", "/api/vars", { session: "S9", vars }), await s.call("POST", "/api/runs/work%231/vars", { vars }),
+      await s.call("POST", "/api/runs", { process: "work", vars }),
+    ]) assert.deepEqual([r.status, /only the person/.test(r.body.error)], [409, true], `${key}: ${JSON.stringify(r.body)}`);
+  }
+  const run = s.f.store.getRun("work#1")!;
+  const env = shellEnv(run);
+  assert.deepEqual([s.f.store.openRuns().length, s.f.runSummary(run).autopilot, s.f.runSummary(run).review, env.FLOW_VAR_AUTOPILOT], [1, false, "R1", undefined]);
+  execFileSync("/bin/zsh", ["-c", ask], { env }); // exit 0: the next entry shows the plan
+  await s.f.setAutopilot("work#1", true);
+  assert.throws(() => execFileSync("/bin/zsh", ["-c", ask], { env: shellEnv(s.f.store.getRun("work#1")!), stdio: "pipe" }));
+  assert.match((await s.call("POST", "/api/vars", { session: "S9", vars: { autopilot: "" } })).body.error, /only the person/);
+  assert.equal(s.f.runSummary(s.f.store.getRun("work#1")!).autopilot, true);
+  await s.close();
+});
+
+test("flow ask on autopilot says to decide, not where else to ask, when no pages are served", async () => {
   const t = await at("work", true);
-  assert.match((await t.f.submit({ type: "run.set", run: "work#1", data: { vars: { autopilot: "" } }, source: "cli" })).error!, /only the person/);
-  assert.equal(summary(t).autopilot, true);
+  for (const q of [{ file: t.file }, { link: "https://x.example/q" }]) {
+    const r = await t.f.ask({ session: "S9", note: "x", ...q }) as { error: string };
+    assert.match(r.error, /^work#1 is on autopilot: the person is not asked\. Decide by/);
+  }
   await t.f.close();
 });
 
@@ -125,7 +157,7 @@ test("a nested run follows the task it works for, switched before or while it as
   await t.f.close();
 });
 
-test("a question page asked before takes no answer once autopilot is on, and a new one is refused", async () => {
+test("a question page asked before takes no answer once autopilot is on", async () => {
   const s = await serve({ ...HOME });
   s.agterm.addSession("S9");
   await s.f.submit({ type: "run.start", data: { process: "work", bind: { pm: "S9" } }, source: "ui" });
@@ -156,7 +188,7 @@ test("a message takes autopilot to the task it starts or reaches; one without it
   const router = s.f.store.getRun("router#1")!.roles.router;
   const route = (b: object) => s.call("POST", "/api/route", { session: router, ...b });
   const on = (id: string) => s.f.store.getRun(id)!.vars.autopilot === "yes";
-  assert.match((await route({ ids: [2], start: "work", vars: { autopilot: "yes" } })).body.error, /only the person/);
+  for (const key of ["autopilot", "AUTOPILOT"]) assert.match((await route({ ids: [2], start: "work", vars: { [key]: "yes" } })).body.error, /only the person/);
   await route({ ids: [1], start: "work" });
   await route({ ids: [2], start: "work" });
   await later(s);

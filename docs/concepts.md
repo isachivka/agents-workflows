@@ -395,7 +395,8 @@ and keeps its position in the browser. It is off at first.
   task as it is. A task sent back to work keeps it.
 - **It still stops** at a failed step, at an entry of kind `human` and at an agent's own permission prompt: nobody else can move it.
 
-Only the person switches it: `flow set autopilot=…` and `flow route --var autopilot=…` are refused.
+Only the person switches it: a variable `autopilot`, in any case, is refused in `flow set`, `flow start --var`, `flow route --var` and the
+variables over HTTP.
 
 ## The router
 

@@ -10,7 +10,7 @@ export const START_TIMEOUT_MS = 120_000;
 export const LOST_EARLY_MS = 600_000;
 export const SHELL_TIMEOUT_MS = 1_800_000;
 
-const envName = (k: string) => k.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+export const envName = (k: string) => k.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
 
 /** What a shell entry sees of the run: env vars only, so no outside value is ever run as code. */
 export function shellEnv(run: RunState, event?: FlowEvent): Record<string, string> {
