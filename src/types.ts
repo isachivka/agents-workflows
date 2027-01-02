@@ -170,6 +170,8 @@ export interface RunState {
   startedAt?: number;
   /** sent back to work with these words, and no agent has begun on them yet */
   returned?: { text: string };
+  /** it has stood still for 10 minutes and only the person can help: see Stuck */
+  stuck?: Stuck;
   /** a queued run: the event that triggered it, handed to its start */
   queuedEvent?: FlowEvent;
   /** a queued run: the place in line its sessions were last told */
@@ -186,6 +188,12 @@ export interface RunState {
   /** roles put to sleep (`hibernate`): the conversation the next line to the role resumes */
   asleep?: Record<string, Asleep>;
 }
+
+/**
+ * Why a run stands still: flowd cannot type a line to `role` (what holds it), or `asks`: that agent waits for an answer in
+ * its own terminal. `answer`: the line held back is the person's own, so their answer did not arrive.
+ */
+export interface Stuck { role: string; reason: string; since: number; answer: boolean }
 
 /** A question page's answer, as the agterm question overlay returns it: `choice` a list, other names a string or a list. */
 export type Answer = { choice: string[] } & Record<string, string | string[]>;
@@ -236,6 +244,8 @@ export type Input =
   | { kind: "respawn"; role: string }
   | { kind: "sleep"; role: string; session: string; asleep: Asleep }
   | { kind: "halt"; reason: string }
+  /** the daemon's finding, or that it is over */
+  | { kind: "stuck"; stuck?: Stuck }
   | { kind: "start-blocked"; entry: string; reason: string }
   | { kind: "delivered"; entry: string }
   /** a line is about to be typed to the role: flowd types only between turns */

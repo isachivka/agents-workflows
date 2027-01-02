@@ -23,7 +23,7 @@ import { Translator } from "./translate.ts";
 import { Reports } from "./reports.ts";
 import { askPage, parseAnswer } from "./ask.ts";
 import { TERMINAL } from "./types.ts";
-import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, InboxMessage, Input, Notify, OnFail, Process, Remark, Review, RunState, RunStatus, SessionStatus, StepResult, WaitContent } from "./types.ts";
+import type { Answer, Asleep, Defs, Question, Dict, Entry, FlowEvent, InboxMessage, Input, Notify, OnFail, Process, Remark, Review, RunState, RunStatus, SessionStatus, StepResult, Stuck, WaitContent } from "./types.ts";
 
 export interface FlowdOptions {
   home: string;
@@ -126,8 +126,8 @@ export interface RunSummary {
   child: string | null;
   /** queued for a hold: its name and the run that has it */
   heldBy: { hold: string; run: string | null } | null;
-  /** a line for one of its agents has waited LINE_HELD_MS or more: why, and since when */
-  lineHeld: { role: string; reason: Hold; since: number } | null;
+  /** it waits for the person because a line for this agent cannot go out, or the agent asks in its terminal (`asks`): why, and since when */
+  lineHeld: { role: string; reason: string; since: number } | null;
   /** a queued run: its place in line and how full its process is */
   queue: { position: number; open: number; max: number } | null;
   /** it ended and its process takes remarks (`remark:`): which ending, whether the person accepted it, the last agent's report */
@@ -164,6 +164,16 @@ export function runName(run: RunState, label: string | undefined, created: numbe
 const GONE_MS = 60_000;
 /** how long a line waits before the log and the run's page say why */
 const LINE_HELD_MS = 600_000;
+/** what a stuck run tells the person, by reason */
+const STUCK_TEXT: Record<string, (role: string) => string> = {
+  asks: (role) => `${role} waits for an answer in its terminal`,
+  covered: (role) => `flows cannot write to ${role}: a window is open over its terminal`,
+  draft: (role) => `flows cannot write to ${role}: unsent text is in its input box`,
+  preview: (role) => `flows cannot write to ${role}: the caret is in a file preview, finish there and press Esc`,
+  unclear: (role) => `flows cannot write to ${role}: its input box cannot be read`,
+  unreachable: () => "flows cannot write to its agents: agterm does not answer or takes no text",
+  missing: (role) => `flows cannot write to ${role}: agterm does not have its terminal`,
+};
 const AGTERM_STATUSES = new Set(["active", "completed", "idle", "blocked"]);
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 const stepBodies = (d: Defs) => JSON.stringify(Object.values(d.steps).map((s) => [s.id, s.summary, s.body]));
@@ -226,7 +236,7 @@ export class Flowd {
   private listeners = new Set<(what: "runs" | "defs") => void>();
   private lastTyped = new Map<string, number>();
   /** lines that could not go out at the last flush, by outbox row; in memory only, a restart starts the clock over */
-  private holds = new Map<number, { run: string; role: string; reason: Hold; since: number; told: boolean }>();
+  private holds = new Map<number, { run: string; role: string; reason: Hold | "asks"; since: number; told: boolean; answer: boolean }>();
   /** agterm sessions open runs hold that its lists lack, and since when: see noteAgtermList */
   private missingSince = new Map<string, number>();
   /** logOnce: the faults logged and not over */
@@ -1939,7 +1949,9 @@ export class Flowd {
           await a.chat.close(had.address, { outcome: run.status as "done" | "stopped" }, a.ctx);
         });
       }
-    } else if (!a.awayMs && open(run) && this.needsYou(run) && (!(before && open(before) && this.needsYou(before))
+    } else if (!a.awayMs && open(run) && this.needsYou(run) && !this.arrived(before, run) && (!(before && open(before) && this.needsYou(before))
+      // a question they answered, and the answer does not arrive
+      || (this.stuckNow(run)?.answer && !before.stuck?.answer)
       // a new question with something to show is told even in place of a wait the person knows of
       || (this.waitContent(run) && this.callKey(run) !== this.callKey(before)))) {
       const m = this.callOf(run);
@@ -1958,7 +1970,7 @@ export class Flowd {
   private callOf(run: RunState): { text: string; note: string; file?: string } | null {
     const cur = this.currentEntry(run);
     const n = cur ? this.notifyOf(cur) : {};
-    const say = run.status === "needs-human" ? undefined : this.waitContent(run);
+    const say = run.status === "needs-human" || this.stuckNow(run) ? undefined : this.waitContent(run);
     const plain = this.defs.processes[run.process]?.notify?.off === true || n.waits === false; // flowd's own words are off
     if (say ? this.keptOut(run) : plain) return null;
     const note = say?.text ?? this.waitsFor(run);
@@ -1977,8 +1989,15 @@ export class Flowd {
   /** Which wait for the person the run is in: a new question on the same step is another one. null: none. */
   private callKey(run: RunState | null): string | null {
     if (!run || TERMINAL.includes(run.status) || !this.needsYou(run)) return null;
+    const stuck = this.stuckNow(run);
+    if (stuck) return ["stuck", stuck.role, stuck.since].join("/");
     const s = run.current ? run.entries[run.current] : undefined;
     return [run.current, run.iteration, run.status === "needs-human" ? "stopped" : "waits", s?.wait?.since ?? s?.startedAt ?? ""].join("/");
+  }
+
+  /** The person's own answer got through at last: the question it answers waits until the agent starts on it, and is no news. */
+  private arrived(before: RunState | null, run: RunState): boolean {
+    return Boolean(before?.stuck?.answer && !this.stuckNow(run)) && this.callKey({ ...before!, stuck: undefined }) === this.callKey(run);
   }
 
   /** Keeps the run's call in step with its state, in the same transaction: a crash loses neither. */
@@ -1986,6 +2005,7 @@ export class Flowd {
     const key = this.callKey(run);
     if (key === this.callKey(before)) return; // still the same wait: called already, or it began before the setting
     this.store.dropCall(run.id);
+    if (this.arrived(before, run)) return;
     const a = this.plugins.chat();
     if (!key || !a || "error" in a || !a.awayMs) return;
     const c = this.callOf(run);
@@ -2036,7 +2056,7 @@ export class Flowd {
   /** A banner on the session of the step's agent, else of another role of the run or its root; false: none was shown. */
   private async banner(c: Call, sound: boolean): Promise<boolean> {
     const run = this.store.getRun(c.run)!;
-    const role = this.currentEntry(run)?.role;
+    const role = this.stuckNow(run)?.role ?? this.currentEntry(run)?.role;
     const session = [role ? run.roles[role] : null, ...Object.values(run.roles), ...Object.values(this.rootOf(run).roles)].find((s) => s && !s.startsWith("zmx:"));
     if (!session || !this.agterm.notify) return false;
     try {
@@ -2116,6 +2136,16 @@ export class Flowd {
   }
 
   private needsYou(run: RunState): boolean {
+    return this.asksYou(run) || Boolean(this.stuckNow(run));
+  }
+
+  /** The run stands still, and that is what the person is told: a question or a stop of its own comes first, unless it is their answer that did not arrive. */
+  private stuckNow(run: RunState): Stuck | undefined {
+    return run.stuck && run.status === "running" && (run.stuck.answer || !this.asksYou(run)) ? run.stuck : undefined;
+  }
+
+  /** It waits for the person by its own steps: a stop, a step or a question of theirs, a process to choose. */
+  private asksYou(run: RunState): boolean {
     const cur = this.currentEntry(run);
     const s = cur ? run.entries[cur.id] : undefined;
     return run.status === "needs-human" || (cur?.kind === "human" && (s?.status === "active" || s?.status === "waiting")) || Boolean(s?.wait?.human)
@@ -2126,6 +2156,8 @@ export class Flowd {
   private waitsFor(run: RunState): string {
     const cur = this.currentEntry(run);
     const s = cur ? run.entries[cur.id] : undefined;
+    const stuck = this.stuckNow(run);
+    if (stuck) return STUCK_TEXT[stuck.reason]?.(stuck.role) ?? `flows cannot write to ${stuck.role}`;
     if (s?.wait?.human) return s.wait.note;
     if (run.status === "needs-human") return run.reason ?? "it stopped";
     if (cur?.kind === "human") return (cur.step && this.defs.steps[cur.step]?.summary) || cur.id;
@@ -2339,18 +2371,45 @@ export class Flowd {
     try {
       await this.flushRows(held, waiting);
     } finally {
-      for (const [row, h] of [...this.holds]) {
-        if (waiting.has(row)) continue;
-        this.holds.delete(row);
-        if (h.told) this.changed("runs");
-      }
+      for (const row of [...this.holds.keys()]) if (!waiting.has(row)) this.holds.delete(row);
       // a draft's clock runs only while a line waits behind it
       for (const s of [...this.drafts.keys()]) if (!held.has(s)) this.drafts.delete(s);
     }
+    this.noteStuck();
+  }
+
+  /** Why the run stands still now, for run.stuck: a line that has waited LINE_HELD_MS, else an agent that has asked in its terminal for so long. */
+  private stuckOf(run: RunState): Stuck | undefined {
+    if (run.status !== "running") return undefined;
+    const line = [...this.holds.values()].filter((h) => h.run === run.id && h.told)
+      .sort((a, b) => Number(b.answer) - Number(a.answer) || a.since - b.since)[0];
+    const cur = this.currentEntry(run);
+    const session = cur?.kind === "agent" && run.entries[cur.id]?.status === "active" ? run.roles[cur.role!] : null;
+    const asked = session && this.store.sessionStatus(session) === "blocked" ? this.store.sessionStatusAt(session) : null;
+    const asks = asked !== null && this.now() - asked >= LINE_HELD_MS ? { role: cur!.role!, reason: "asks", since: asked, answer: false } : undefined;
+    if (!line) return asks;
+    // a line that came to an agent already asking is the same stop, not a new one to call about
+    const since = asks && line.reason === "asks" && line.role === asks.role ? Math.min(line.since, asks.since) : line.since;
+    return { role: line.role, reason: line.reason, since, answer: line.answer };
+  }
+
+  /** Brings every run's `stuck` up to date; it is kept with the run, so a restart neither loses it nor calls again. */
+  private noteStuck(): void {
+    if (this.closing) return;
+    const differs = (run: RunState) => JSON.stringify(run.stuck ?? null) !== JSON.stringify(this.stuckOf(run) ?? null);
+    if (!this.store.openRuns().some(differs)) return;
+    void this.enqueue(async () => {
+      for (const run of this.store.openRuns()) {
+        if (!differs(run)) continue;
+        await this.apply(run.id, { kind: "stuck", stuck: this.stuckOf(run) });
+        this.changed("runs");
+      }
+    });
   }
 
   /**
-   * A line is held back by input in `session`. True once a person's draft that stayed the same for draftClearMs
+   * A line is held back by input in `session`. An untouched preview of Claude Code's is left first (leavePreview). True
+   * once a person's draft that stayed the same for draftClearMs
    * was cleared and the box read back empty or showing its suggestion: the line goes out now. Anything less sure
    * (no attributed reading, a suggestion or an unknown box, the caret not at the draft's end, a box that changed
    * under the keys) leaves the input alone and the line waiting. A sequence of plain Ctrl+U, each followed by a
@@ -2361,7 +2420,7 @@ export class Flowd {
     const term = this.termOf(session);
     if (!ms || !term.inputBox) return false;
     const box = await term.inputBox(session).catch(() => null);
-    if (!box || box.state !== "draft") { this.drafts.delete(session); return false; }
+    if (!box || (box.state !== "draft" && box.state !== "preview")) { this.drafts.delete(session); return false; }
     const hash = draftHash(box);
     const now = this.now();
     const seen = this.drafts.get(session);
@@ -2371,6 +2430,7 @@ export class Flowd {
     }
     if (seen.given || now - seen.since < ms) return false;
     const waited = Math.round((now - seen.since) / 60_000);
+    if (box.state === "preview") return this.leavePreview(run, row, session, seen, Boolean(box.leave), waited);
     if (!box.atEnd) {
       seen.given = true;
       this.log(`${run.id} ${row.role}: a draft untouched for ${waited} min in ${session} has the caret before its end; left alone, the line waits`);
@@ -2401,14 +2461,38 @@ export class Flowd {
     return false;
   }
 
-  /** A line that cannot go out now and why; once it has waited LINE_HELD_MS, the log and the run's page say so. */
-  private noteHold(row: OutboxRow, session: string, reason: Hold): void {
-    const h = this.holds.get(row.id) ?? { run: row.run_id, role: row.role, reason, since: this.now(), told: false };
+  /**
+   * Claude Code's preview of a file has had the caret, untouched, for draftClearMs: one Escape puts it back into the
+   * input box. True when that is free now. With a comment begun there Escape would throw it away: no key then.
+   */
+  private async leavePreview(run: RunState, row: OutboxRow, session: string, seen: { given: boolean }, leave: boolean, waited: number): Promise<boolean> {
+    seen.given = true;
+    const term = this.termOf(session);
+    const said = `${run.id} ${row.role}: a file preview untouched for ${waited} min in ${session}`;
+    if (!leave) {
+      this.log(`${said} has a comment begun in it; left alone, the line waits`);
+      return false;
+    }
+    await term.press(session, "\x1b");
+    await new Promise((r) => setTimeout(r, this.o.draftKeyMs ?? 400));
+    const next = await term.inputBox!(session).catch(() => null);
+    const free = next?.state === "empty" || next?.state === "placeholder";
+    this.log(`${said}: pressed Escape, ${free ? "the line goes out" : `the line waits (${next?.state ?? "unreadable"})`}`);
+    if (free) this.drafts.delete(session);
+    return free;
+  }
+
+  /**
+   * A line that cannot go out now and why (`asks`: the agent waits for an answer in its terminal); once it has waited
+   * LINE_HELD_MS the log says so and the run is stuck (noteStuck). A run already stuck over this role goes on from there:
+   * flowd was restarted.
+   */
+  private noteHold(row: OutboxRow, session: string, reason: Hold | "asks", stuck?: Stuck): void {
+    const before = stuck?.role === row.role && stuck.answer === row.person ? stuck : undefined;
+    const h = this.holds.get(row.id) ?? { run: row.run_id, role: row.role, reason, since: before?.since ?? this.now(), told: Boolean(before), answer: row.person };
     const due = this.now() - h.since >= LINE_HELD_MS;
-    const news = due && (!h.told || h.reason !== reason);
     if (due && !h.told) this.log(`${row.run_id} ${row.role}: a line has waited ${Math.round((this.now() - h.since) / 60_000)} min for ${session}: ${reason}`);
     this.holds.set(row.id, { ...h, reason, told: due });
-    if (news) this.changed("runs");
   }
 
   private async flushRows(held: Set<string>, waiting: Set<number>): Promise<void> {
@@ -2431,7 +2515,12 @@ export class Flowd {
       if ((run.status === "paused" || run.status === "needs-human") && !(row.person && session)) continue;
       if (!session) { await this.spawnFor(run, row); continue; }
       const busy = this.store.sessionStatus(session);
-      if (busy === "active" || busy === "blocked") continue; // mid-turn, or at a permission prompt
+      if (busy === "active") continue; // mid-turn
+      if (busy === "blocked") { // at a question of its own, a permission prompt
+        waiting.add(row.id);
+        this.noteHold(row, session, "asks", run.stuck);
+        continue;
+      }
       if (this.now() - (this.lastTyped.get(session) ?? -Infinity) < (this.o.gapMs ?? 2_000)) continue;
       try {
         const hold = await this.termOf(session).userInput(session);
@@ -2439,11 +2528,11 @@ export class Flowd {
         if (hold !== "missing") this.missingSince.delete(session);
         if (hold) {
           // the line stays queued, retried on the next flush; a draft nobody touched for draftClearMs is cleared first
-          const box = hold === "draft" || hold === "unclear";
+          const box = hold === "draft" || hold === "preview" || hold === "unclear";
           if (box) held.add(session); // anything else ends a draft's clock: it was not seen untouched all along
           if (!box || !(await this.handOver(run, row, session))) {
             waiting.add(row.id);
-            this.noteHold(row, session, hold);
+            this.noteHold(row, session, hold, run.stuck);
             continue;
           }
         }
@@ -2461,7 +2550,7 @@ export class Flowd {
         // no proof the session is gone: the line stays queued, and the ticks tell whether the session is
         this.logOnce(`type into ${session}`, msg(e));
         waiting.add(row.id);
-        this.noteHold(row, session, "unreachable");
+        this.noteHold(row, session, "unreachable", run.stuck);
       }
     }
   }
@@ -2887,12 +2976,6 @@ export class Flowd {
     return runName(run, this.defs.processes[run.process]?.label, this.store.runTimes(run.id)?.created ?? this.now());
   }
 
-  /** The line of a run that has waited longest, once that is long enough to tell. */
-  private lineHeldOf(run: string): RunSummary["lineHeld"] {
-    const h = [...this.holds.values()].filter((x) => x.run === run && x.told).sort((a, b) => a.since - b.since)[0];
-    return h ? { role: h.role, reason: h.reason, since: h.since } : null;
-  }
-
   private finishedOf(run: RunState, p: Process | undefined): RunSummary["finished"] {
     const e = p?.remark && !run.parent && run.status === "done" ? this.store.ending(run.id) : null;
     if (!e) return null;
@@ -2906,6 +2989,7 @@ export class Flowd {
     const cur = run.current ? p?.entries.find((x) => x.id === run.current) : undefined;
     const s = cur ? run.entries[cur.id] : undefined;
     const times = this.store.runTimes(run.id);
+    const stuck = this.stuckNow(run);
     return {
       id: run.id, name: this.nameOf(run), label: p?.label ?? run.process, labels: p?.labels ?? null, process: run.process, asleep: Object.keys(run.asleep ?? {}), iteration: run.iteration, status: run.status, pausedBy: run.pausedBy ?? null, reason: run.reason ?? null,
       current: run.current, currentStatus: s?.status ?? null, currentKind: cur?.kind ?? null, currentAttempt: s?.attempts ?? null,
@@ -2918,7 +3002,7 @@ export class Flowd {
       review: this.store.openReviews().find((r) => r.run === run.id && r.entry === run.current && r.iteration === run.iteration)?.id ?? null,
       parent: run.parent?.run ?? null, child: s?.child ?? null,
       heldBy: s?.queued ? { hold: s.queued.hold, run: this.holders()[s.queued.hold] ?? null } : null,
-      lineHeld: this.lineHeldOf(run.id),
+      lineHeld: stuck ? { role: stuck.role, reason: stuck.reason, since: stuck.since } : null,
       queue: run.status === "queued" ? this.queueOf(run) : null,
       finished: this.finishedOf(run, p),
       returned: run.returned ?? null,

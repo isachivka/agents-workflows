@@ -142,6 +142,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
       if (run.current && run.entries[run.current]?.status === "waiting") actions.push({ kind: "unwatch", entry: run.current });
       run.status = "stopped";
       delete run.returned;
+      delete run.stuck;
       return done();
     }
     case "pause":
@@ -172,6 +173,10 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
       return done();
     case "halt":
       halt(input.reason);
+      return done();
+    case "stuck":
+      if (input.stuck) run.stuck = input.stuck;
+      else delete run.stuck;
       return done();
     case "start-blocked":
       if (input.entry !== run.current) return done();
@@ -387,6 +392,7 @@ export function step(prev: RunState, input: Input, ctx: StepCtx): StepResult {
     if (!p!.repeat) {
       run.status = "done";
       run.current = null;
+      delete run.stuck;
       emit("flow.run.done", { iteration: run.iteration });
       return;
     }

@@ -30,6 +30,32 @@ test("a draft: plain text, wherever the caret is in it — at its start, on a wr
   assert.deepEqual([r.state, r.rows], ["draft", ["first line", ""]]);
 });
 
+// Claude Code 2.1.358's preview of a file it wrote, in its two places (seen live, 2027-01-02)
+const PROMPT = [RULE, GREY + "❯ " + OFF, RULE, "  footer"];
+const above = (keys: string, ...rows: string[]) => ["⏺ The plan is in the sidebar.", "╭" + "─".repeat(50) + "✕─╮", ...rows.map((r) => `│${r.padEnd(52)}│`), `│    ${keys.padEnd(48)}│`, "╰" + "─".repeat(52) + "╯", ...PROMPT];
+const beside = (keys: string, ...rows: string[]) => [...rows.map((r, i) => `${(i === 1 ? "❯ an old prompt" : "").padEnd(30)}│${r.padEnd(40)}`), `${"✻ Baked for 15s".padEnd(30)}│   ${keys}`, ...PROMPT];
+
+test("a file preview with the caret in it is neither a draft nor an input box; Escape leaves it unless a comment is begun", () => {
+  const box = above("[ Start ]  type to comment · ↑/↓ to move · esc to go back", "    Plan: a to-do page", "  ❯ ", "    Steps");
+  assert.deepEqual([at(box, 3, 3).state, at(box, 3, 3).leave], ["preview", true]);
+  const side = beside("[ Start ]  type to comment · esc to go back", "   Plan: a to-do page", " ❯ Assumptions", "   Steps");
+  assert.deepEqual([at(side, 32, 1).state, at(side, 32, 1).leave], ["preview", true]);
+  assert.equal(at(side, 32, 1, false).leave, false); // the caret hidden: not sure
+  for (const [s, col, row] of [
+    [above("esc to cancel", "  ❯ Plan: a to-do page", "    ▎ > hello note  ⏎ send", "    Steps"), 19, 3],
+    [beside("esc to cancel", " ❯ Plan: a to-do page", "   ▎ > hello note  ⏎ send", "   Steps"), 48, 1],
+  ] as const) assert.deepEqual([at(s, col, row).state, at(s, col, row).leave], ["preview", false]);
+});
+
+test("an open preview without the caret changes nothing: the input box is read as ever", () => {
+  for (const s of [above("[ Start ]  enter to start · → to comment · esc to close", "    Plan"), beside("[ Start ]  enter to start · → to comment", "   Plan", "   Steps")]) {
+    assert.equal(at(s, 2, s.length - 3).state, "empty");
+  }
+  const draft = above("[ Start ]  clear the prompt to comment", "  ❯ Plan");
+  draft[draft.length - 3] = GREY + "❯ " + OFF + "my draft";
+  assert.equal(at(draft, 10, draft.length - 3).state, "draft");
+});
+
 test("unknown or none rather than a guess", () => {
   const s = screen(GREY + "❯ " + OFF + DIM + "Try this" + OFF);
   assert.equal(at(s, 2, 4, false).state, "unknown"); // the caret hidden

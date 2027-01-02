@@ -120,10 +120,17 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   until the pane is shown.
 - flowd types only into an input it knows to be free: when agterm does not answer, or takes no text, the
   line waits too, for as long as that lasts.
-- A line that has waited 10 minutes for any of these says so: one line in flowd's log, and on the run's page
-  the role, since when, and why (a window over the terminal, unsent text, an input box flowd cannot read,
-  agterm not answering). An agent's own turn is not counted. The clock is in memory: a restart of flowd
-  starts it over.
+- Claude Code shows a Markdown file it wrote in a preview of its own, and the caret can be in there instead of the input
+  box. flowd knows that preview by its last line (`esc to go back`) and holds the line.
+- **A run that stands still calls the person.** Once a line has waited 10 minutes, whatever holds it (a window over the
+  terminal, unsent text, the caret in a file preview, an input box flowd cannot read, agterm not answering), or the
+  current step's agent has waited that long for an answer in its own terminal (agterm's `blocked`), the run is among
+  those that wait for the person, with the role, since when, and why, and they are called as for any other wait.
+  It goes on by itself once the line is out or the agent works again. An agent at work is never counted, however
+  long it takes. A question the agent asked with `flow wait --human` or `flow review` comes first and is not called
+  twice; only when the person's own answer is the line held back are they told that. The clock goes on when what holds
+  the line changes, and a turn of the agent ends it. It is in memory, so a restart of flowd starts it over; once the
+  person was called, that is kept with the run.
 - A draft left for long does not hold a line forever. When a line has waited behind the same Claude Code
   draft (read with attributes: plain text, same rows, same caret) for 10 minutes (`FLOWS_DRAFT_CLEAR_MS`;
   `0` turns it off), and the caret is right after the draft's last character, flowd reads the box once
@@ -137,6 +144,10 @@ named inside `flow show`'s output is not. The rules (`src/daemon.ts`, `src/agter
   presses is seen at the next reading at best. flowd never presses Ctrl+C, Escape or Backspace for this.
   The draft's text is never logged or stored; the clock keeps only a hash of it, in memory, and a
   restart starts it over.
+- A file preview left open does not hold a line forever either. When neither the screen above its last line nor the
+  caret changed for the same 10 minutes, flowd presses Escape once, which puts the caret back into the input box and
+  leaves the preview open, reads again, and types only into a free box. With a comment begun in the preview (`esc to
+  cancel`) Escape would throw it away, so flowd presses nothing and the person is called.
 - A line whose step moved on before it went out is dropped, and so is one written for an earlier round or
   attempt of the same step (a retry before the first line went out): only the newest line is typed.
 - Besides step lines a session can get notices that ask nothing of the step: its place in a

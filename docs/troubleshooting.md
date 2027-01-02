@@ -23,9 +23,9 @@ Symptom, what to check, what to do. flowd's log is `~/.local/state/flows/flowd.l
 - Is the session busy? flowd types only into a session whose agterm status is neither `active`
   nor `blocked`, so a line waits for the agent's turn to end, and for a permission prompt to be
   answered. A session that stays `active` or `blocked` holds its lines.
-- Does the run's page say `flows cannot write to <role> since …`? It gives the reason once a line has waited
-  10 minutes; flowd's log has it too (`a line has waited 10 min for <session>: covered | draft | unclear |
-  unreachable | missing`).
+- Is the run among those that wait for you, with `flows cannot write to <role> since …`? It gets there, with the
+  reason, once a line has waited 10 minutes; flowd's log has it too (`a line has waited 10 min for <session>: covered |
+  draft | preview | unclear | unreachable | missing | asks`; `asks`: the agent waits for an answer in its terminal).
 - Was the session just spawned? Nothing is typed into it for 15 s.
 - Is the role bound? The run page shows each role's session and its agterm status. A role whose
   session was closed gets a new one on its next line.
@@ -48,14 +48,15 @@ section).
 
 flowd does not type into a session while you are typing in it (the input box holds typed, not dim,
 text wherever the caret is; read through the zmx daemon behind the pane, else by the caret and, for
-a box of several rows, as maybe a draft) or while it has an overlay
+a box of several rows, as maybe a draft), while the caret is in Claude Code's preview of a file, or while it has an overlay
 open (a review viewer, for example), so a reminder cannot get glued to your half-written message.
 A greyed suggestion in an empty input box does not count. The line
 goes out within a second after you send or clear the draft, or close the overlay. A Claude Code
 draft nobody has touched for 10 minutes, with the caret at its end, is cleared with Ctrl+U and the
 line goes out (see [concepts](concepts.md); `FLOWS_DRAFT_CLEAR_MS=0` turns it off). flowd's log says
 `cleared a draft of N row(s)`, or why it stopped and left the line waiting (`stopped clearing`, `the
-caret before its end`).
+caret before its end`). An untouched file preview is left with Escape after the same time (`a file preview untouched for
+N min … pressed Escape`), unless a comment is begun in it; to do it yourself, press Esc there.
 
 - Check: `agtermctl surface cursor --target surface:<session id>:left` prints 2 for an empty
   input box; `agtermctl tree --json` shows the session's `overlay`.

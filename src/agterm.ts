@@ -38,13 +38,13 @@ export interface SpawnOpts {
 
 /**
  * Why nothing may be typed into a session. `covered`: a window is open over it. `draft`: its input holds text,
- * or maybe does. `unclear`: the input box reads as neither empty nor a draft. `unreachable`: the terminal did not
- * answer. `missing`: it did, and has no such session.
+ * or maybe does. `preview`: the caret is in Claude Code's preview of a file. `unclear`: the input box reads as neither
+ * empty nor a draft. `unreachable`: the terminal did not answer. `missing`: it did, and has no such session.
  */
-export type Hold = "covered" | "draft" | "unclear" | "unreachable" | "missing";
+export type Hold = "covered" | "draft" | "preview" | "unclear" | "unreachable" | "missing";
 
 /** What an input box read with its attributes holds a line back for. */
-export const holdOf = (box: Input): Hold | null => (box.state === "draft" ? "draft" : box.state === "unknown" ? "unclear" : null);
+export const holdOf = (box: Input): Hold | null => (box.state === "draft" || box.state === "preview" ? box.state : box.state === "unknown" ? "unclear" : null);
 
 /** `partial`: the other windows could not be asked, so a session missing from it may be open all the same. */
 export type SessionList = SessionInfo[] & { partial?: boolean };

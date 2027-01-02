@@ -7,9 +7,13 @@
 
 export const GLYPH = "❯";
 
-export type InputState = "empty" | "placeholder" | "draft" | "unknown" | "none";
-/** `col`: the caret's column on the screen it was read from, where the reader gives it */
-export interface Input { state: InputState; rows: string[]; reason?: string; col?: number }
+/** `preview`: the caret is in Claude Code's preview of a file, not in the input box */
+export type InputState = "empty" | "placeholder" | "draft" | "preview" | "unknown" | "none";
+/**
+ * `col`: the caret's column on the screen it was read from, where the reader gives it. `leave`: a preview that Escape
+ * leaves for the input box, with no comment begun in it.
+ */
+export interface Input { state: InputState; rows: string[]; reason?: string; col?: number; leave?: boolean }
 
 interface Cell { c: string; dim: boolean }
 
@@ -54,6 +58,21 @@ const isRule = (s: string) => s.trim() !== "" && /^[\s\u2500-\u257f]+$/.test(s);
 const text = (cs: Cell[]) => cs.map((x) => x.c).join("");
 
 /**
+ * Claude Code's preview of a file with the caret in it (seen live on 2.1.358): a box above the input in a narrow pane,
+ * a column beside the conversation in a wide one. Its last line names the keys: "esc to go back" with the caret on one
+ * of its rows (`❯`), "esc to cancel" while a comment is written there, which Escape would throw away. Another line means
+ * that the caret is in the input box. `rows`: the screen down to that line.
+ */
+function readPreview(rows: string[], row: number, visible: boolean): Input | null {
+  let keys = rows.length - 1;
+  while (keys > row && !/│ .*\besc to (go back|cancel)\b/.test(rows[keys])) keys--;
+  if (keys <= row) return null;
+  const moves = /│ .*\btype to comment · .*\besc to go back\b/.test(rows[keys]) && /│ {1,2}❯( |$)/.test(rows[row]);
+  const writes = /│ +esc to cancel\b/.test(rows[keys]) && rows[row].includes("│");
+  return moves || writes ? { state: "preview", rows: rows.slice(0, keys + 1), leave: moves && visible } : null;
+}
+
+/**
  * The input box the caret is in: a row starting with the prompt glyph with a rule right above it, the rows
  * an entry wraps or breaks onto (continuation rows are indented by two), and a rule closing it. The caret
  * (0-based column and row) must be inside; a glyph elsewhere (an old prompt in the history) never counts.
@@ -61,6 +80,8 @@ const text = (cs: Cell[]) => cs.map((x) => x.c).join("");
 export function readInput(vtRows: string[], col: number, row: number, visible: boolean): Input {
   const rows = vtRows.map(cells);
   if (row < 0 || row >= rows.length) return { state: "unknown", rows: [], reason: "the caret is off the screen" };
+  const preview = readPreview(rows.map(text), row, visible);
+  if (preview) return preview;
   let g = row;
   while (g >= 0 && !text(rows[g]).trimStart().startsWith(GLYPH)) {
     if (isRule(text(rows[g]))) return { state: "none", rows: [], reason: "the caret is not in an input box" };

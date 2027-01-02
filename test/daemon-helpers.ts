@@ -73,7 +73,7 @@ export class FakeAgterm implements Terminal {
     if (!info) return "missing";
     if (info.overlay) return "covered";
     const box = this.boxes.get(session);
-    if (box) return box.state === "draft" ? "draft" : box.state === "unknown" ? "unclear" : null;
+    if (box) return box.state === "draft" || box.state === "preview" ? box.state : box.state === "unknown" ? "unclear" : null;
     if (!info.surface) return null;
     try {
       return (await this.cursorColumn(info.surface)) > EMPTY_INPUT_COLUMN ? "draft" : null;

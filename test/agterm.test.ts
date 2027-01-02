@@ -420,6 +420,8 @@ test("with the pane's attributes: a one-row draft with the caret at its start ho
   assert.equal(await input(box(G + "a long draft that", "  wraps on"), 2, 3), "draft");
   assert.equal(await input(box(G + DIMT("Try running the tests and"), "  " + DIMT("fix what fails")), 2, 2), null);
   assert.equal(await input(box(G), 2, 2), null);
+  const preview = ["╭────✕─╮", "│  ❯ Plan                                         │", "│    type to comment · ↑/↓ to move · esc to go back │", "╰──────╯"];
+  assert.equal(await input([...preview, ...box(G)], 3, 1), "preview"); // past column 2, and no draft
   assert.equal(await input(box(G + DIMT("Try this")), 2, 2, 0), "unclear"); // the caret hidden
 });
 

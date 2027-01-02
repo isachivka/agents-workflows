@@ -84,8 +84,8 @@ waitingOn, roles, vars, needsYou, agentWait, waitUntil, card, said, review, pare
 `"end"` or `{goto}`; `after`: `{goto}` or `null`), `agentWait` is `{note, human, since}` while the
 current entry's agent declared a wait (else `null`), `waitUntil` is when a pause entry ends (ms),
 `heldBy` is `{hold, run}` while the current entry queues for a `hold` (`run`: who has it), `lineHeld` is
-`{role, reason, since}` once a line for one of its agents has waited 10 minutes (`reason`: `covered`, `draft`, `unclear`, `unreachable` or
-`missing`; else `null`), `queue`
+`{role, reason, since}` while the run stands still and that is what it waits for the person with: a line for that agent has waited 10 minutes
+(`reason`: `covered`, `draft`, `preview`, `unclear`, `unreachable` or `missing`), or the agent has waited that long for an answer in its terminal (`asks`); else `null`, `queue`
 is `{position, open, max}` for a run with status `queued` (waiting for a free slot), `finished`
 is `{ending, at, accepted, report}` for a run that is `done`, not nested, and whose process has [`remark`](processes.md#process-keys) (`ending`: the id of
 its last `flow.run.done` event, `at` when that was, `report` the note of the agent step that finished last, or `null`; else `null`), `returned` is `{text}`, the person's words, from a remark until the run's first agent begins on it (else `null`), `inbox` is true for the router's run, `agents` is `{role: "claude" | "codex" | "other"}`, `resumable`
@@ -93,8 +93,8 @@ lists the roles a `restore` can bring back, `card` is `{texts, made}` (`texts`: 
 of the agent's last message, both `null` while cards are off or nothing was read yet ([Run cards](concepts.md#run-cards)), `review` the id of the
 open `flow review` the run waits on (else `null`), `parent` is the run a nested run works in (else
 `null`), `child` the nested run open on the current `inner` entry (also per entry in `plan`), (Claude and Codex agents in agterm), and `needsYou` is true for a `needs-human`
-run, one standing on an open human step, one whose agent waits with `human: true`, or one waiting
-on an `inner` entry with nothing nested and nothing chosen by `--inner`.
+run, one standing on an open human step, one whose agent waits with `human: true`, one waiting
+on an `inner` entry with nothing nested and nothing chosen by `--inner`, or one that stands still (`lineHeld`).
 
 ## Agents and events
 
