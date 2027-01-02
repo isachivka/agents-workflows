@@ -1,9 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+// just enough of a page for Preact to draw the button into
+class El extends EventTarget {
+  childNodes: El[] = []; parentNode: El | null = null; data = ""; style = {}; attributes = []; files = []; value = ""; clicks = 0;
+  nodeType: number; localName: string;
+  onclick = null; oncancel = null; onchange = null; // Preact asks by these how an event is called
+  constructor(nodeType: number, localName = "") { super(); this.nodeType = nodeType; this.localName = localName; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get nextSibling(): El | null { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  get text(): string { return this.data + this.childNodes.map((c) => c.text).join(" "); }
+  insertBefore(el: El, at: El | null) { el.remove(); const i = at ? this.childNodes.indexOf(at) : -1; this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, el); el.parentNode = this; return el; }
+  appendChild(el: El) { return this.insertBefore(el, null); }
+  removeChild(el: El) { this.childNodes = this.childNodes.filter((x) => x !== el); el.parentNode = null; return el; }
+  remove() { this.parentNode?.removeChild(this); }
+  setAttribute() {} removeAttribute() {}
+  click() { this.clicks++; this.dispatchEvent(new Event("click")); }
+  one(name: string): El { return this.localName === name ? this : this.childNodes.map((c) => c.one(name)).find(Boolean)!; }
+}
+const page = Object.assign(new EventTarget(), { hidden: false, createElement: (n: string) => new El(1, n), createElementNS: (_: string, n: string) => new El(1, n), createTextNode: (d: string) => Object.assign(new El(3), { data: d }) });
+const screen = new EventTarget();
 // lib.js opens the event stream as it loads
-Object.assign(globalThis, { EventSource: class { addEventListener() {} } });
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+Object.assign(globalThis, { document: page, EventSource: class { addEventListener() {} },
+  addEventListener: screen.addEventListener.bind(screen), removeEventListener: screen.removeEventListener.bind(screen) });
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const P: any = await import(new URL("../ui/vendor/preact-htm.js", import.meta.url).href);
 const D: any = await import(new URL("../ui/drop.js", import.meta.url).href);
 const file = (name: string, type = "image/png", size = 10) => ({ name, type, size });
 
@@ -82,4 +103,21 @@ test("a picker that did not open is told apart: the choice is cancelled though t
   win.dispatchEvent(new Event("blur"));
   doc.dispatchEvent(new Event("visibilitychange"));
   assert.equal(told.length, before, "a field that is gone hears nothing");
+});
+
+test("the button works from the moment it is drawn, also when it is drawn again", async () => {
+  for (let round = 0; round < 2; round++) {
+    const root = new El(1, "div");
+    P.render(P.html`<${D.Attach} take=${() => {}} />`, root);
+    root.one("button").click(); // before anything drawn had time to settle
+    const input = root.one("input");
+    assert.equal(input.clicks, 1);
+    input.dispatchEvent(new Event("cancel"));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(root.text, /No file picker opened/);
+    screen.dispatchEvent(new Event("blur"));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.doesNotMatch(root.text, /No file picker opened/);
+    P.render(null, root);
+  }
 });

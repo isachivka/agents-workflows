@@ -1,6 +1,6 @@
 // A message field that takes files, dropped on it or chosen. A page never learns where such a file lies, so each one is
 // uploaded, and the path of flowd's copy goes into the message for the agent to open.
-import { html, useEffect, useRef, useState } from "./vendor/preact-htm.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "./vendor/preact-htm.js";
 import { api } from "./lib.js";
 import { t } from "./text.js";
 
@@ -95,7 +95,7 @@ export function Attach({ take }) {
   const input = useRef(null);
   const picker = useRef(null);
   const [shut, setShut] = useState(false);
-  useEffect(() => { picker.current = watchPicker(setShut); return picker.current.stop; }, []);
+  useLayoutEffect(() => { picker.current = watchPicker(setShut); return picker.current.stop; }, []);
   return html`<div class="attach"><button type="button" class="btn" onClick=${() => { picker.current.pressed(); input.current.click(); }}>${t("drop.attach")}</button>
     <input ref=${input} type="file" multiple hidden onCancel=${() => picker.current.cancelled()}
       onChange=${(e) => { const files = chosen(e.currentTarget); if (files.length) take(files); }} />
