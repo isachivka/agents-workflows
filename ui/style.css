@@ -175,15 +175,18 @@ h1 .flow > .ic { vertical-align: -3px; margin-right: 10px; }
 .figures dd { margin: 0; font-size: 34px; line-height: 1.18; font-weight: 600; letter-spacing: -.01em; }
 .figures dt { font-size: 14px; line-height: 1.4; color: var(--muted); }
 .figures small { display: block; font-size: 13px; }
-.period { position: relative; display: flex; max-width: 100%; }
+.period { display: flex; max-width: 100%; }
 .period > .btn { border-radius: 0; margin-left: -1px; padding: 0 12px; white-space: nowrap; }
+.period > .btn[aria-expanded] { min-width: 0; white-space: normal; }
 .period > .btn:first-child { border-radius: 6px 0 0 6px; }
 .period > .btn:nth-of-type(4) { border-radius: 0 6px 6px 0; }
-.choice { position: absolute; top: calc(100% + 6px); right: 0; z-index: 4; display: flex; border: 1px solid var(--ctl); border-radius: 6px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
-.choice form { padding: 16px; display: flex; flex-direction: column; gap: 12px; border-right: 1px solid var(--line); }
+/* held by the whole header: the button's own place changes with its name and with what fits beside the title */
+.shipped .head { position: relative; }
+.choice { position: absolute; top: calc(100% + 6px); right: 0; max-width: 100%; z-index: 4; display: flex; border: 1px solid var(--ctl); border-radius: 6px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
+.choice form { min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; border-right: 1px solid var(--line); }
 .choice label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
-.choice input { min-height: 44px; padding: 0 10px; border: 1px solid var(--ctl); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
-.quick { padding: 8px 0; display: flex; flex-direction: column; }
+.choice input { min-width: 0; width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid var(--ctl); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
+.quick { flex: none; padding: 8px 0; display: flex; flex-direction: column; }
 .quick button { min-height: 40px; padding: 0 20px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 15px; text-align: left; white-space: nowrap; cursor: pointer; }
 .quick button:hover { background: var(--list); }
 .quick button[aria-pressed="true"] { background: var(--sel); font-weight: 600; }
@@ -431,6 +434,11 @@ table.tech th { color: var(--muted); font-weight: 400; }
 @media (max-width: 980px) {
   .detail { padding: 28px 28px 40px; }
 }
+/* no room for the quick periods beside the dates */
+@media (max-width: 380px) {
+  .choice { left: 0; flex-direction: column-reverse; }
+  .choice form { border-right: 0; border-top: 1px solid var(--line); }
+}
 /* a phone: the list, then the page over it */
 @media (max-width: 760px) {
   h1 { font-size: 25px; }
@@ -452,7 +460,6 @@ table.tech th { color: var(--muted); font-weight: 400; }
   .split.shipped:not(.picked) .detail { display: flex; padding: 20px 16px 28px; gap: 24px; }
   .split.shipped:not(.picked) .list { border-top: 1px solid var(--line); }
   .item.every { display: none; }
-  .choice { right: auto; left: 0; }
   .period > .btn { padding: 0 10px; font-size: 14px; }
   .figures { grid-template-columns: 1fr 1fr; padding: 16px 0; }
   .figures dd { font-size: 28px; }
