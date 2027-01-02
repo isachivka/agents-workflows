@@ -46,6 +46,14 @@ add `--human` when the user has to act. Then end your turn. When you come back, 
 give the note — it is what the user sees. Without `flow wait`, flowd types reminders into your
 session and stops the run after the third silent turn end.
 
+## When the task is on autopilot
+
+`flow show` then has a line `autopilot: on`: the person said this task needs nothing from them. `flow review`, `flow ask` and
+`flow wait --human` are refused, in a nested run too. Do not look for another way to ask. Decide by the option you would have
+recommended and go on; a plan that waited for their yes is approved as written. Leave undone what cannot be taken back and goes beyond the
+request. Name in the task's report what you decided, and what only they can do. `flow failed` only when the step cannot be
+finished without them. A line `▶ flow: the person turned autopilot on …` means the same for what you have just asked.
+
 ## Talking to the user in the messenger
 
 When a messenger is set up, your run has a conversation with the user (a Telegram topic).

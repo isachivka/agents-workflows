@@ -379,6 +379,24 @@ accepted, how many were sent back with a remark at least once, and the median ti
 nights and the waiting for the person in it; then the last 14 days and the last week's projects. A task sent back to work leaves the page until it ends
 again, and then stands at its new time. The days are the browser's.
 
+## Autopilot
+
+A task the person is sure needs nothing from them goes to its end without asking. Autopilot is a switch of one task: an open run of a process with
+[`remark`](processes.md#process-keys) that is not nested. It is on the task's page, and on the "Write" page, where it goes with the message
+and keeps its position in the browser. It is off at first.
+
+- **Nothing is asked.** `flow review`, `flow ask` and `flow wait --human` are refused, and the refusal tells the agent to decide by its own
+  recommendation, to leave undone what cannot be taken back and goes beyond the request, and to name both in the task's report. Runs nested in the task follow it.
+- **The process can skip a step** that only asks: the task has the variable `autopilot=yes`, which an `sh` entry sees as
+  `FLOW_VAR_AUTOPILOT`. The sample `task` skips showing the plan this way; the plan is still written, argued over and kept.
+- **Switched on while the agent waits for the person**, it closes the open review, takes no more answers on an open question page, and tells the agent to go on.
+  Switched off, the next question is asked as usual.
+- **With a message**, the task the router starts from it gets autopilot, and so does the one it is passed to. A message without it leaves a
+  task as it is. A task sent back to work keeps it.
+- **It still stops** at a failed step, at an entry of kind `human` and at an agent's own permission prompt: nobody else can move it.
+
+Only the person switches it: `flow set autopilot=…` and `flow route --var autopilot=…` are refused.
+
 ## The router
 
 One process may declare [`inbox: true`](processes.md): it takes what the person writes on the home screen without choosing a

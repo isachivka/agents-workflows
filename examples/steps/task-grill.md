@@ -17,7 +17,7 @@ You are in the project, `{{vars.project}}`. Change no project file in this step.
    One line of it is `Done when: …`: where the task ends for the person, as something that can be seen. Merged, released and
    installed (on what) are different ends: name the right one.
 3. Ask the person only what you cannot find out yourself and what would change the plan at its root. Nothing like
-   that: do not ask. Otherwise write the questions in their language, in plain words, to `{{vars.task_dir}}/questions.md`,
+   that, or `flow show` says `autopilot: on`: do not ask, decide it in the brief. Otherwise write the questions in their language, in plain words, to `{{vars.task_dir}}/questions.md`,
    put options into a cards file (the `flow` skill, "line by line"), run
    `flow review {{vars.task_dir}}/questions.md --note "Questions before the plan" --cards <cards.json>` and end your turn.
    Add the answers to the brief as they were given.

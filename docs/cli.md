@@ -60,7 +60,7 @@ flow set key=value … [--run ID]
 ```
 
 Sets run variables, read by later steps as `{{vars.key}}`. Values that are URLs show as links in
-the UI. Prints `ok`. Vars are cleared at the start of each iteration.
+the UI. Prints `ok`. Vars are cleared at the start of each iteration. `autopilot` is refused: the person switches it on the task's page.
 
 A pull-request URL under any name but `pr` is stored, with a hint on stderr:
 `flow: hint: pull_request looks like a pull request — the standard name is pr (flow set pr=<url>)`.
@@ -81,6 +81,7 @@ agent that ends its turn without reporting and stops the run after the third suc
 - `--note` is required: what you are waiting for. It shows in the UI, `flow ls` and `flow show`.
 - `--human` says a person has to act; the run is then listed under "Waiting for you", and the note goes to
   them as the question.
+- `--human`, `flow ask` and `flow review` are refused for a task on [autopilot](concepts.md#autopilot), which says what to do instead.
 - `--link URL` (repeatable) and `--file PATH`, with `--human` only: what they need to look at, in the same message.
   Checked and sent as by [`flow say`](#flow-say); the note in the UI and `flow show` lists them. Do not
   `flow say` the question first: that part would go to the messenger at once, even when the person is at the computer.
@@ -228,7 +229,8 @@ text as its var `ask` and the note as `note`; `--to` types it to that run's agen
 an ended run back to work when its process says where ([`remark`](processes.md#process-keys));
 `--offer` only shows the person a button that sends it there; `--reply` shows them a text. It also ends the turn on purpose,
 like `flow wait`. Refused from any other session, for a message that has already gone to a run, and
-for an ended run with `--offer`, or with `--to` when its process has no `remark`.
+for an ended run with `--offer`, or with `--to` when its process has no `remark`, and for `--var autopilot=…`: the person's
+switch goes along with the message by itself ([autopilot](concepts.md#autopilot)).
 
 ### `flow inbox`
 

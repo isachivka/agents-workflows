@@ -6,6 +6,8 @@ Do the work: the request `{{vars.task_dir}}/ask.md`, the plan `{{vars.task_dir}}
 
 - By the project's rules. Where it works in branches, make your own worktree; where it works in main, work in main.
   Either way: `flow set worktree=<absolute path you work in>`. Leave other people's uncommitted changes alone.
+- No `answers.md`, and `flow show` says `autopilot: on`: nobody approved the plan and nobody will. Settle each entry of `{{vars.task_dir}}/disputes.md`,
+  if there is one, by the evidence, and go by the plan.
 - Do what the plan says and nothing beyond it. If it turns out wrong at its root, stop and ask:
   `flow wait --human --note "<what>"`. Small deviations: do them and write them to `{{vars.task_dir}}/deviations.md`.
 - The person asks for more, or for something else, while you work: write them the new `Done when: …` line in the session and put

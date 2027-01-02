@@ -25,6 +25,16 @@ test("the shipped examples are valid against the built-in plugins", async () => 
   assert.deepEqual([restore, talk.kind, talk.detour, talk.after], ["task-talk", "human", true, { goto: entries.filter((e) => !e.detour).at(-1)!.id }]);
 });
 
+test("the sample task shows the plan to the person, and on autopilot goes straight to the work", () => {
+  const { entries } = loadDefs(join(ROOT, "examples"), new Set(), new Set()).processes.task;
+  const at = entries.findIndex((e) => e.id === "ask-person");
+  assert.deepEqual([entries[at + 1].id, entries[at].onFail], ["task-show", { goto: "task-work" }]);
+  const asks = (env: Record<string, string>) => {
+    try { execFileSync("/bin/zsh", ["-c", entries[at].sh!], { env, stdio: "pipe" }); return true; } catch { return false; }
+  };
+  assert.deepEqual([asks({}), asks({ FLOW_VAR_AUTOPILOT: "" }), asks({ FLOW_VAR_AUTOPILOT: "yes" })], [true, true, false]);
+});
+
 test("task-grill tells a first round from a remark by the remarks var, and renders in both", () => {
   const body = loadDefs(join(ROOT, "examples"), new Set(), new Set()).steps["task-grill"].body;
   for (const vars of [{ task_dir: "/t", project: "/p" }, { task_dir: "/t", project: "/p", remarks: "2" }]) {

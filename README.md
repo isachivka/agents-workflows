@@ -37,7 +37,7 @@ watch and take over at any time.
 - **One field for anything.** Write what you want without choosing a run: a router agent starts the right process,
   passes a remark to the run it is about, or answers. Your words arrive as you wrote them
   ([the router](docs/concepts.md#the-router)). Drop a screenshot or any other file on the field and the agent gets a path it can open. The examples have a router and the process it starts: Claude plans,
-  Codex argues, you approve, then the work and a check.
+  Codex argues, you approve, then the work and a check. With [autopilot](docs/concepts.md#autopilot) on, a task asks you nothing on its way.
 - **Plugins** for event sources and actions, as waits or as triggers that start a process. `gh`
   is built in: required checks, reviews, and per repo merged PRs, newly opened or labelled PRs
   and CI runs on a branch.

@@ -53,6 +53,7 @@ stripping); state is in `node:sqlite`. The only runtime dependencies are `yaml`,
 | `ui/shipped.js` | The Done page: every finished task by project and day, and the numbers over them, all counted in the browser from one answer. |
 | `ui/drop.js` | The message field both of them use: a file dropped on it is uploaded, and its path goes into the text. |
 | `ui/inbox.js` | Writing without choosing a run: the field, and what the router did with each message. |
+| `ui/autopilot.js` | The autopilot switch, on the "Write" page (its position stays in the browser) and on a task's. |
 | `ui/side.js` | What is behind a run: stepping in by hand (with pausing and stopping it), its data, what happened, as the panel at the right of the home screen; the run's page has the same data and history, and its agents. Remembers in the browser which blocks are open. |
 | `ui/grip.js` | The edge between a list and the page beside it: dragged, moved with the arrow keys; the width is kept in the browser. |
 | `ui/theme.js` | Day, night, or as the system; the choice stays in the browser. |

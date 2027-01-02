@@ -61,6 +61,8 @@ steps:
   - {id: pause-trim, wait: 60s}
   - {step: task-trim, role: peer}
   - {id: pause-show, wait: 60s}
+  # on autopilot the plan is written and kept, not brought to the person (docs/concepts.md#autopilot)
+  - {id: ask-person, sh: '[[ "${FLOW_VAR_AUTOPILOT:-}" != yes ]]', on_fail: {goto: task-work}}
   - {step: task-show, role: dev}
   - {step: task-work, role: dev}
   - {id: pause-check, wait: 60s}
